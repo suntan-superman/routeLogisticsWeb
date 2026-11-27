@@ -50,6 +50,7 @@ import Layout from './components/Layout';
 import ProtectedRoute from './components/ProtectedRoute';
 import { ConfirmProvider } from './components/ConfirmProvider';
 import { UnsavedChangesProvider } from './components/UnsavedChangesProvider';
+import InactivityGuard from './components/InactivityGuard';
 import KeyboardFocusVisibility from './components/KeyboardFocusVisibility';
 import { isChunkLoadError } from './services/chunkRecovery';
 import { captureCompanyAuthorization } from './utils/companyRegistrationIntent';
@@ -95,6 +96,7 @@ function PrivateRouteMetadata() {
 function AppContent() {
   return (
           <UnsavedChangesProvider>
+            <InactivityGuard />
             <KeyboardFocusVisibility />
             <div className="min-h-screen bg-gray-50">
               <PrivateRouteMetadata />

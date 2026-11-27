@@ -12,6 +12,7 @@ import CustomerReviews from '../components/CustomerReviews';
 import { usePrincipalQuery } from '../hooks/usePrincipalQuery';
 import { workspaceAccessError } from '../services/workspaceQueryPolicy';
 import { useConfirmUnsavedChanges } from '../hooks/useUnsavedChanges';
+import { useConfirm } from '../components/ConfirmProvider';
 import { rememberedPortalEmail, rememberPortalEmail } from '../utils/rememberedEmail';
 const call = (name, data) => httpsCallable(portalFunctions, name)(data).then((result) => result.data);
 const money = (amount) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(amount);
@@ -40,6 +41,7 @@ const today = timeZone => {
 };
 
 export default function CustomerPortalPage() {
+  const confirm = useConfirm();
   const confirmDiscard = useConfirmUnsavedChanges();
   const [user, setUser] = useState(null), [accounts, setAccounts] = useState([]);
   const [email, setEmail] = useState(rememberedPortalEmail), [remember, setRemember] = useState(() => Boolean(email)), [code, setCode] = useState(''), [challenge, setChallenge] = useState(null);
@@ -106,7 +108,7 @@ export default function CustomerPortalPage() {
     finally { setBusy(false); }
   };
   const disconnectProvider = async () => {
-    if (!selectedAccount || !await confirmDiscard() || !window.confirm(`Disconnect ${selectedAccount.companyName} from this portal? Your provider's customer records will remain intact.`)) return;
+    if (!selectedAccount || !await confirmDiscard() || !await confirm({ title: 'Disconnect provider?', message: `Disconnect ${selectedAccount.companyName} from this portal? Your provider's customer records will remain intact.`, confirmText: 'Disconnect provider' })) return;
     setBusy(true); setError('');
     try { await call('rlDisconnectPortalLink', { accountId: selectedAccount.id }); clearDetails(); setMessage('Provider disconnected. Your service records remain with the provider.'); await load(); }
     catch (failure) { setError(failure.message || 'Could not disconnect this provider. Please try again.'); }

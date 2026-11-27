@@ -26,3 +26,7 @@ export function useConfirmUnsavedChanges(scope) {
   const { confirmDiscard } = useProtection();
   return useMemo(() => scope === undefined ? confirmDiscard : () => confirmDiscard(scope), [confirmDiscard, scope]);
 }
+
+export function useHasUnsavedChanges() {
+  return useProtection().dirtyCount > 0;
+}

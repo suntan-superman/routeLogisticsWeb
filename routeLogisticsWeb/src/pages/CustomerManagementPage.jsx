@@ -37,11 +37,12 @@ const customerSnapshot = data => JSON.stringify(customerForm(data));
 const EMPTY_CUSTOMERS = [];
 
 function CustomerPortalAccess({ customer }) {
+  const confirm = useConfirm();
   const [status, setStatus] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const invoke = useCallback((action) => httpsCallable(functions, 'rlManagePortalLink')({ action, customerId: customer.id }).then(result => result.data), [customer.id]);
   useEffect(() => { let current = true; invoke('status').then(result => { if (current) setStatus(result.status); }).catch(() => { if (current) setError('Portal status is unavailable.'); }); return () => { current = false; }; }, [invoke]);
   const perform = async action => {
-    if (busy || action === 'revoke' && !window.confirm('Revoke this customer’s portal access? Their service records will be preserved.')) return;
+    if (busy || action === 'revoke' && !await confirm({ title: 'Revoke customer portal access?', message: 'Their service records will be preserved.', confirmText: 'Revoke access' })) return;
     setBusy(true); setError('');
     try { const result = await invoke(action); setStatus(result.status); toast.success(action === 'invite' ? 'Portal invitation queued for the customer email.' : 'Customer portal access revoked.'); }
     catch (failure) { setError(failure.message || 'Portal access could not be updated.'); }

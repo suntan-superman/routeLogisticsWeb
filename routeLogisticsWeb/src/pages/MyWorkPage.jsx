@@ -9,10 +9,12 @@ import WorkLocation from '../components/WorkLocation';
 import { readWorkQueue, updateWorkQueue, settleWorkOperation } from '../utils/workQueue';
 import { useWorkspaceQuery } from '../hooks/useWorkspaceQuery';
 import { workspaceAccessError } from '../services/workspaceQueryPolicy';
+import { useConfirm } from '../components/ConfirmProvider';
 const localDate = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
 const navigation = address => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(address)}`;
 const observedWorkNotes = (job, role) => typeof job?.workNotes === 'string' ? job.workNotes : role === 'technician' && typeof job?.notes === 'string' ? job.notes : '';
 export default function MyWorkPage() {
+  const confirm = useConfirm();
   const { currentUser, company, role } = useAuth();
   const claims = getClaims();
   const scope = `rl-my-work-v2:${currentUser.uid}:${claims?.companyId || 'solo'}:${role}:${claims?.membershipId || ''}`;
@@ -120,6 +122,6 @@ export default function MyWorkPage() {
       {!['completed','cancelled'].includes(selected.status) && <div className="flex flex-wrap gap-3"><button className="btn-secondary" onClick={() => work()}>Save notes</button>{selected.status === 'scheduled' && <button className="btn-secondary" onClick={() => work('en-route')}>En route</button>}{['scheduled','en-route'].includes(selected.status) && <button className="btn-primary" onClick={() => work('in-progress')}>Start work</button>}<button className="btn-primary" onClick={() => work('completed')}>Complete job</button></div>}
       <WorkLocation job={selected} /><JobPhotos job={selected} /><ServiceChecklist key={selected.id} job={selected} /><JobApplicationLog job={selected} />
     </section>}
-    <section className="space-y-2"><h2 className="font-semibold">Saved work · {queue.filter(row => row.state === 'pending').length} awaiting sync</h2><button className="underline" onClick={() => sync().then(load)}>Synchronize now</button>{queue.filter(row => row.state !== 'synced').map(row => <div key={row.id} className="rounded border p-3"><p>{row.state}: {row.message || 'Saved on this device'}</p>{['failed','conflict'].includes(row.state) && <button className="underline" onClick={() => { if (window.confirm('Discard this local change? Your other saved work is retained.')) persist(rows => rows.filter(item => item.id !== row.id)).catch(e => setMessage(e.message)); }}>Discard after review</button>}</div>)}</section>
+    <section className="space-y-2"><h2 className="font-semibold">Saved work · {queue.filter(row => row.state === 'pending').length} awaiting sync</h2><button className="underline" onClick={() => sync().then(load)}>Synchronize now</button>{queue.filter(row => row.state !== 'synced').map(row => <div key={row.id} className="rounded border p-3"><p>{row.state}: {row.message || 'Saved on this device'}</p>{['failed','conflict'].includes(row.state) && <button className="underline" onClick={async () => { if (await confirm({ title: 'Discard local change?', message: 'This saved change will be removed from this device. Your other saved work is retained.', confirmText: 'Discard change' })) persist(rows => rows.filter(item => item.id !== row.id)).catch(e => setMessage(e.message)); }}>Discard after review</button>}</div>)}</section>
   </div>;
 }

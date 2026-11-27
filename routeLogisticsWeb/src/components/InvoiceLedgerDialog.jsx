@@ -2,11 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { callWorkspace } from '../services/workspaceApi';
 import SelectControl from './SelectControl';
+import { useConfirm } from './ConfirmProvider';
 
 const toCents = value => /^\d+(?:\.\d{1,2})?$/.test(value.trim()) ? Number(value.trim().replace('.', '')) * (value.includes('.') ? 10 ** (2 - value.split('.')[1].length) : 100) : NaN;
 const money = cents => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(cents / 100);
 
 export default function InvoiceLedgerDialog({ invoice, invoices = [], onClose, onChanged }) {
+  const confirm = useConfirm();
   const [mode, setMode] = useState('record'), [amount, setAmount] = useState(() => ((invoice.balanceCents || 0) / 100).toFixed(2));
   const [method, setMethod] = useState('cash'), [reason, setReason] = useState('');
   const [otherAllocations, setOtherAllocations] = useState({});
@@ -40,7 +42,7 @@ export default function InvoiceLedgerDialog({ invoice, invoices = [], onClose, o
     finally { lock.current = false; setBusy(false); }
   };
   const reverse = async entry => {
-    if (lock.current || !entry.receiptId || !window.confirm('Reverse this entire payment or credit? The original entry will remain in the audit trail.')) return;
+    if (lock.current || !entry.receiptId || !await confirm({ title: 'Reverse payment or credit?', message: 'The entire entry will be reversed. The original entry will remain in the audit trail.', confirmText: 'Reverse entry' })) return;
     lock.current = true; setBusy(true); setError('');
     try {
       if (!reversalOperations.current.has(entry.receiptId)) reversalOperations.current.set(entry.receiptId, crypto.randomUUID());

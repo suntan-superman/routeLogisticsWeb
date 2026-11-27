@@ -69,6 +69,6 @@ export function UnsavedChangesProvider({ children }) {
     window.addEventListener('beforeunload', beforeUnload);
     return () => window.removeEventListener('beforeunload', beforeUnload);
   }, [dirtyCount]);
-  const value = useMemo(() => ({ register, unregister, confirmDiscard }), [register, unregister, confirmDiscard]);
+  const value = useMemo(() => ({ register, unregister, confirmDiscard, dirtyCount }), [register, unregister, confirmDiscard, dirtyCount]);
   return <UnsavedChangesContext.Provider value={value}>{children}</UnsavedChangesContext.Provider>;
 }

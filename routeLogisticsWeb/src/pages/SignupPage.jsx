@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { returnPath } from '../utils/returnPath';
 import { motion as Motion } from 'framer-motion';
@@ -17,9 +17,16 @@ const SignupPage = () => {
   const [form, setForm] = useState({ name: '', businessName: '', email: '', password: '' });
   const [isLoading, setIsLoading] = useState(false);
   const [registrationPolicy, setRegistrationPolicy] = useState({ mode: 'closed' });
+  const unavailableTracked = useRef(false);
   useEffect(() => {
     if (invitation) return;
-    httpsCallable(functions, 'rlCompanyRegistration')({ action: 'status' }).then(({ data }) => setRegistrationPolicy(data)).catch(() => setRegistrationPolicy({ mode: 'closed' }));
+    httpsCallable(functions, 'rlCompanyRegistration')({ action: 'status' }).then(({ data }) => {
+      setRegistrationPolicy(data);
+      if (data?.mode === 'closed' && !unavailableTracked.current) {
+        unavailableTracked.current = true;
+        window.routeLogisticsAnalytics?.trackEvent('registration_unavailable');
+      }
+    }).catch(() => setRegistrationPolicy({ mode: 'closed' }));
   }, [invitation]);
 
   if (currentUser) return <Navigate to={next || '/onboarding'} replace />;

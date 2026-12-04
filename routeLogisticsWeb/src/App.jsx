@@ -1,4 +1,4 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense, lazy, useEffect } from 'react';
 import { createBrowserRouter, RouterProvider, Routes, Route, Navigate, useLocation, useRouteError } from 'react-router-dom';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createWorkspaceQueryClient } from './services/workspaceQueryClient';
@@ -93,12 +93,21 @@ function PrivateRouteMetadata() {
   const publicPage = pathname === '/' || pathname === '/privacy' || pathname === '/terms' || pathname === '/support' || /^\/(faqs|testimonials|success-stories)(\/|$)/.test(pathname);
   return publicPage ? null : <Helmet><meta name="robots" content="noindex, nofollow" /></Helmet>;
 }
+function MarketingAnalyticsRoute() {
+  const { pathname, search } = useLocation();
+  const { currentUser, loading } = useAuth();
+  useEffect(() => {
+    window.routeLogisticsAnalytics?.setRoute(pathname, search, { authenticated: loading || Boolean(currentUser) });
+  }, [pathname, search, currentUser, loading]);
+  return null;
+}
 function AppContent() {
   return (
           <UnsavedChangesProvider>
             <InactivityGuard />
             <KeyboardFocusVisibility />
             <div className="min-h-screen bg-gray-50">
+              <MarketingAnalyticsRoute />
               <PrivateRouteMetadata />
               <Suspense fallback={<div className="p-8" role="status">Loading…</div>}>
               <Routes>

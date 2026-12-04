@@ -50,7 +50,7 @@ const structuredData = {
     {
       '@type': 'SoftwareApplication', name: 'Route Logistics', url: 'https://route-logistics.com/',
       applicationCategory: 'BusinessApplication', operatingSystem: 'Web, iOS, Android',
-      description: 'Field service operations software for scheduling, dispatch, mobile visit evidence, location history, estimates, and management follow-up.',
+      description: 'Field service management software for customer and job management, scheduling, technician dispatch, service route organization, mobile field visits, completion documentation, and team follow-up.',
       publisher: { '@type': 'Organization', name: 'Route Logistics', url: 'https://route-logistics.com/' },
     },
   ],
@@ -178,12 +178,12 @@ function LandingPage() {
 
   return <div className="marketing-home">
     <Helmet>
-      <title>Route Logistics | Connected Field Service Operations</title>
-      <meta name="description" content="Schedule and dispatch field work, guide technicians through mobile visits, capture offline evidence, review location history, and manage estimates with Route Logistics." />
+      <title>Field Service Management Software | Route Logistics</title>
+      <meta name="description" content="Manage customers, schedule jobs, dispatch technicians, organize service routes, document completed work, and coordinate field teams with Route Logistics software." />
       <link rel="canonical" href="https://route-logistics.com/" />
       <meta property="og:type" content="website" /><meta property="og:site_name" content="Route Logistics" />
-      <meta property="og:title" content="Route Logistics | Connected Field Service Operations" />
-      <meta property="og:description" content="Run scheduling, dispatch, mobile field visits, evidence capture, location history, and management follow-up in one connected platform." />
+      <meta property="og:title" content="Field Service Management Software | Route Logistics" />
+      <meta property="og:description" content="Manage customers, schedule jobs, dispatch technicians, organize service routes, and document field work in one connected platform." />
       <meta property="og:url" content="https://route-logistics.com/" /><meta name="twitter:card" content="summary" />
       <meta name="theme-color" content="#061b16" /><script type="application/ld+json">{JSON.stringify(structuredData).replace(/</g, '\\u003c')}</script>
     </Helmet>
@@ -205,8 +205,8 @@ function LandingPage() {
       <section className="marketing-hero">
         <div className="marketing-hero-glow" aria-hidden="true" />
         <div className="marketing-section-shell marketing-hero-copy">
-          <p className="marketing-eyebrow">FIELD OPERATIONS, CONNECTED</p><h1>Run your field operations from one place.</h1>
-          <p className="marketing-hero-text">Schedule jobs, dispatch technicians, track field activity, capture service evidence, and manage estimates—all in one connected platform.</p>
+          <p className="marketing-eyebrow">FIELD SERVICE MANAGEMENT SOFTWARE</p><h1>Field Service Management Software for Service Businesses</h1>
+          <p className="marketing-hero-text">Manage customers and jobs, schedule service appointments, dispatch technicians, organize daily routes, and document completed field work across a connected web workspace and mobile apps.</p>
           <div className="marketing-hero-actions"><Link className="marketing-primary-cta" to="/signup?intent=company">Add Your Company</Link><a className="marketing-secondary-cta" href="#features">Explore Features</a></div>
           <ul className="marketing-proof-list" aria-label="Platform availability"><li><CheckCircleIcon /> Web management workspace</li><li><CheckCircleIcon /> iOS and Android field apps</li><li><CheckCircleIcon /> Offline-ready visit capture</li></ul>
           <HeroWorkspacePreview />
@@ -258,7 +258,7 @@ function LandingPage() {
       <div><Link className="marketing-logo" to="/" aria-label="Route Logistics home"><BrandMark /><span>Route Logistics</span></Link><p>Connected operations for field service teams.</p></div>
       <nav aria-label="Product links"><strong>Product</strong><a href="#features">Features</a><a href="#how-it-works">How It Works</a><a href="#industries">Industries</a></nav>
       <nav aria-label="Account links"><strong>Account</strong><Link to="/login">Log In</Link><Link to="/signup?intent=company">Add Your Company</Link><Link to="/portal">Customer Portal</Link></nav>
-      <nav aria-label="Resource links"><strong>Resources</strong><Link to="/faqs">FAQs</Link><Link to="/testimonials">Testimonials</Link><Link to="/success-stories">Success Stories</Link></nav>
+      <nav aria-label="Resource links"><strong>Resources</strong><Link to="/articles/what-is-field-service-management-software/">Field service management guide</Link><Link to="/faqs">FAQs</Link><Link to="/testimonials">Testimonials</Link><Link to="/success-stories">Success Stories</Link></nav>
       <nav aria-label="Legal links"><strong>Legal</strong><Link to="/privacy">Privacy</Link><Link to="/terms">Terms</Link><Link to="/support">Support</Link></nav>
     </div><div className="marketing-section-shell marketing-footer-bottom"><span>© {new Date().getFullYear()} Route Logistics</span><span>Field service operations, connected.</span></div></footer>
   </div>;

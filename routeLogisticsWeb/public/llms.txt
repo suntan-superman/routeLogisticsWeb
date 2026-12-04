@@ -1,0 +1,20 @@
+# Route Logistics
+
+> Route Logistics is field service management software for service businesses.
+
+## Product
+
+- Canonical website: https://route-logistics.com/
+- Field service management guide: https://route-logistics.com/articles/what-is-field-service-management-software/
+- Company setup: https://route-logistics.com/signup?intent=company
+- Route Logistics supports customer and job management, appointment scheduling, technician dispatch, daily service route organization, iOS and Android field workflows, visit notes and photos, offline evidence capture, and job completion review.
+- Managers review and control estimate pricing and customer delivery. Technician location history reflects recorded, consented on-duty fixes; it is not a road-matched route or an automated route optimization service.
+- Verify current product terms and exact feature availability on the website. No subscription prices are published here.
+
+## Public resources
+
+- https://route-logistics.com/faqs
+- https://route-logistics.com/testimonials
+- https://route-logistics.com/success-stories
+- https://route-logistics.com/robots.txt
+- https://route-logistics.com/sitemap.xml

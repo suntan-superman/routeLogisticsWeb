@@ -1,5 +1,6 @@
 const { contentPath } = require('./platformCms');
 const ORIGIN = 'https://route-logistics.com';
+const SEO_ARTICLE_PATHS = ['/articles/what-is-field-service-management-software/'];
 const CATALOG = {
   faqs: { type: 'faq', title: 'Frequently asked questions', description: 'Answers about Route Logistics, field service scheduling and the customer portal.', empty: 'Published answers will appear here as our help library grows.' },
   testimonials: { type: 'testimonial', title: 'Customer testimonials', description: 'Customer feedback shared with permission by Route Logistics users.', empty: 'Testimonials will appear here when customers have approved their feedback for publication.' },
@@ -47,7 +48,7 @@ function publicContentHandler(db) {
       if(path==='/sitemap.xml'){
         const items=[],query=db.collection('rlPublicContent').orderBy('__name__');let cursor;
         for(let page=0;page<50;page++){const rows=await(cursor?query.startAfter(cursor):query).limit(500).get();items.push(...rows.docs.map(d=>d.data()).filter(publicItem));if(rows.size<500)break;cursor=rows.docs.at(-1);}
-        const urls=[{path:'/'},{path:'/privacy'},...Object.keys(CATALOG).map(key=>({path:'/'+key})),...items.map(item=>({path:contentPath(item),updated:iso(item.updatedAt)}))];
+        const urls=[{path:'/'},{path:'/privacy'},...Object.keys(CATALOG).map(key=>({path:'/'+key})),...SEO_ARTICLE_PATHS.map(path=>({path})),...items.map(item=>({path:contentPath(item),updated:iso(item.updatedAt)}))];
         return res.type('application/xml').send(req.method==='HEAD'?'':'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+urls.map(item=>`<url><loc>${escape(ORIGIN+item.path)}</loc>${item.updated?`<lastmod>${escape(item.updated)}</lastmod>`:''}</url>`).join('')+'</urlset>');
       }
       const match=path.match(/^\/(faqs|testimonials|success-stories)(?:\/([a-z0-9]+(?:-[a-z0-9]+)*))?\/?$/);

@@ -25,6 +25,7 @@
   let consent = readConsent();
   let route = { pathname: '', eligible: false };
   let initialized = false;
+  let documentPageViewHandled = false;
   let lastPagePath = null;
   let lastPageLocation = null;
   let root = null;
@@ -154,11 +155,18 @@
     lastPagePath = route.pathname;
     const previousLocation = lastPageLocation || safeReferrer();
     window.gtag('set', { page_location: pageLocation(route.pathname) });
-    window.gtag('event', 'page_view', {
-      page_path: route.pathname,
-      page_location: pageLocation(route.pathname),
-      page_referrer: previousLocation,
-    });
+    // The approved GA4 stream sends one Enhanced Measurement page view when the tag
+    // initializes. React Router changes are not auto-measured in the live stream,
+    // so manually send only after this document's initial view.
+    if (documentPageViewHandled) {
+      window.gtag('event', 'page_view', {
+        page_path: route.pathname,
+        page_location: pageLocation(route.pathname),
+        page_referrer: previousLocation,
+      });
+    } else {
+      documentPageViewHandled = true;
+    }
     lastPageLocation = pageLocation(route.pathname);
     if (route.pathname === '/signup') safeEvent('signup_page_view');
   }

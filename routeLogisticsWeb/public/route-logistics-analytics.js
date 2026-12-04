@@ -129,12 +129,21 @@
     if (!route.eligible || !consent?.analytics || !isApprovedHost() || window[`ga-disable-${MEASUREMENT_ID}`] || typeof window.gtag !== 'function') return false;
     const pageEvents = new Set(['signup_page_view', 'registration_unavailable']);
     if (pageEvents.has(name)) {
-      window.gtag('event', name, { page_path: route.pathname });
+      window.gtag('event', name, {
+        page_path: route.pathname,
+        page_location: pageLocation(route.pathname),
+        page_referrer: lastPageLocation || safeReferrer(),
+      });
       return true;
     }
     if (name === 'signup_cta_click') {
       const placement = CTA_LOCATIONS.has(parameters.cta_location) ? parameters.cta_location : 'content';
-      window.gtag('event', name, { page_path: route.pathname, cta_location: placement });
+      window.gtag('event', name, {
+        page_path: route.pathname,
+        page_location: pageLocation(route.pathname),
+        page_referrer: lastPageLocation || safeReferrer(),
+        cta_location: placement,
+      });
       return true;
     }
     return false;
@@ -144,6 +153,7 @@
     if (!route.eligible || !consent?.analytics || !initializeTag() || route.pathname === lastPagePath) return;
     lastPagePath = route.pathname;
     const previousLocation = lastPageLocation || safeReferrer();
+    window.gtag('set', { page_location: pageLocation(route.pathname) });
     window.gtag('event', 'page_view', {
       page_path: route.pathname,
       page_location: pageLocation(route.pathname),

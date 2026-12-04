@@ -174,6 +174,7 @@
     style.textContent = `
       #${ROOT_ID}{position:fixed;z-index:2147483000;left:16px;bottom:16px;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#f5faf7}
       #${ROOT_ID} *{box-sizing:border-box}
+      #${ROOT_ID} [hidden]{display:none!important}
       #${ROOT_ID} button{font:600 13px system-ui,-apple-system,"Segoe UI",sans-serif;cursor:pointer}
       .rl-ga-banner{width:min(620px,calc(100vw - 32px));display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px 22px;align-items:center;padding:18px 20px;border:1px solid #466357;border-radius:12px;background:#061b16;box-shadow:0 14px 42px #00130f55}
       .rl-ga-copy strong{display:block;color:#fff;font-size:14px}.rl-ga-copy p{margin:6px 0 0;color:#c4d6cd;font-size:12px;line-height:1.5}

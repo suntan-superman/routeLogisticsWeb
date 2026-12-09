@@ -14,6 +14,8 @@ test('Route Logistics Scheduler displays fixture jobs and supports date, view an
   await scheduler.getByRole('button', { name: 'Previous' }).click();
   await expect(range).toHaveText(initialRange);
   await scheduler.getByRole('button', { name: 'Today' }).click();
+  await expect.poll(() => scheduler.evaluate(element => element.ej2_instances[0].selectedDate.toDateString()))
+    .toBe(await page.evaluate(() => new Date().toDateString()));
   await scheduler.getByRole('button', { name: 'Week', exact: true }).click();
   await expect(scheduler.locator('.e-week-view')).toBeVisible();
   await scheduler.getByRole('button', { name: 'Work Week' }).click();

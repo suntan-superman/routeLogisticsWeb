@@ -88,6 +88,10 @@ firebase deploy --only hosting
 https://route-logistics.com/platform-admin
 sroy@worksidesoftware.com
 
+# Customer Portal Access
+https://route-logistics.com/portal
+
+
 ## Syncfusion Integration
 
 The web app uses Syncfusion components for advanced UI features:

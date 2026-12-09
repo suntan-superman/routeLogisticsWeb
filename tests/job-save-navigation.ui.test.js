@@ -20,13 +20,14 @@ function useGuard(dirty,{scope}={}) { const key = React.useRef(Symbol()); React.
 function ChildDraft({job,initialMemberId,initialDate}) { const name=job?'Service draft '+job.id:'Route draft '+initialMemberId+':'+initialDate; const [value,setValue]=React.useState('');useGuard(!!value,{scope:job?`job:${job.id}`:'route-planner'});return React.createElement('input',{'aria-label':name,value,onChange:event=>setValue(event.target.value)}); }
 function JobEditorProbe(props){const[draft,setDraft]=React.useState('Open editor input');env.editor=props;return React.createElement('section',{'aria-label':'Scheduling editor probe'},React.createElement('input',{'aria-label':'Still-open scheduling draft',value:draft,onChange:event=>setDraft(event.target.value)}));}
 function reset(kind) {
-  env={kind,dirty:new Map(),allowDiscard:true,confirmCalls:0,calls:[],toasts:[],failSave:false,throwSave:false,saved:false,failListAfterSave:false,savePending:null,foreignDialog:false,jobs:[{id:'job-1',customerName:'First customer',serviceType:'Pest service',status:'scheduled',date:'2026-11-14',createdAt:'2026-11-14T09:00:00Z',time:'09:00',address:'First address',companyId:'company-1'},{id:'job-2',customerName:'Second customer',serviceType:'Inspection',status:'scheduled',date:'2026-11-14',createdAt:'2026-11-14T09:00:00Z',time:'10:00',address:'Second address',companyId:'company-1'}]};
+  env={kind,dirty:new Map(),allowDiscard:true,confirmCalls:0,actionConfirms:0,actionConfirm:true,calls:[],toasts:[],failSave:false,throwSave:false,saved:false,failListAfterSave:false,savePending:null,foreignDialog:false,jobs:[{id:'job-1',customerName:'First customer',serviceType:'Pest service',status:'scheduled',date:'2026-11-14',createdAt:'2026-11-14T09:00:00Z',time:'09:00',address:'First address',companyId:'company-1'},{id:'job-2',customerName:'Second customer',serviceType:'Inspection',status:'scheduled',date:'2026-11-14',createdAt:'2026-11-14T09:00:00Z',time:'10:00',address:'Second address',companyId:'company-1'}]};
   global.window=new EventTarget(); global.document={body:{style:{overflow:'auto'}},activeElement:null,visibilityState:'visible',querySelectorAll:()=>env.foreignDialog?[{}]:[]};
 }
 const service = {
   getJobs:async()=>({success:true,jobs:env.jobs}),getJobStats:async()=>({success:true,stats:{}}),
   getJob:async id=>({success:true,job:env.jobs.find(job=>job.id===id)}),
   updateJobStatus:async(id,status,data)=>{env.calls.push({name:'status',id,status,data});if(env.savePending)await env.savePending.promise;if(env.throwSave)throw Error('Status request failed.');if(env.failSave)return{success:false,error:'Status could not be saved.'};return{success:true,job:{...env.jobs.find(job=>job.id===id),...data}};},
+  cancelJob:async(id,reason,expectedVersion)=>{env.calls.push({name:'cancel',id,reason,expectedVersion});if(env.savePending)await env.savePending.promise;if(env.failSave)return{success:false,error:'Cancellation could not be saved.'};return{success:true,job:{...env.jobs.find(job=>job.id===id),status:'cancelled',cancellationReason:reason}};},
 };
 function useScopedQuery(key,loader,{enabled=true}={}){
   const id=JSON.stringify(key),[state,setState]=React.useState({id,data:undefined,error:null});
@@ -49,7 +50,7 @@ const mock = name => {
   if(name.endsWith('/services/jobManagementService'))return{__esModule:true,default:service};
   if(name.endsWith('/services/customerService'))return{__esModule:true,default:{getCustomers:async()=>({success:true,customers:[]})}};
   if(name.endsWith('/services/invoiceService'))return{createInvoiceFromJob:async()=>({success:true,id:'invoice-1'})};
-  if(name.endsWith('/components/ConfirmProvider'))return{useConfirm:()=>async()=>true};
+  if(name.endsWith('/components/ConfirmProvider'))return{useConfirm:()=>async()=>{env.actionConfirms++;return env.actionConfirm;}};
   if(name.endsWith('/components/ThemedSelect'))return{__esModule:true,default:props=>React.createElement('select',{'aria-label':props.label,value:props.value,disabled:props.disabled,onChange:event=>props.onChange(event.target.value)},(props.options||[]).map(option=>React.createElement('option',{key:option.value,value:option.value},option.label)))};
   if(name.endsWith('/SelectControl'))return{__esModule:true,default:selectControlMock(React)};
   if(name==='react-router-dom')return{useNavigate:()=>()=>{}};
@@ -128,6 +129,24 @@ test('status save failure preserves draft, and double Update submits only once',
   reset('jobs');await render('pages/JobManagementPage.jsx');await openStatus();await act(async()=>dialog('Update Job Status').findByType('select').props.onChange({target:{value:'completed'}}));env.failSave=true;await click('Update Status');assert.ok(dialog('Update Job Status'));assert.equal(env.toasts.at(-1).kind,'error');
   env.failSave=false;env.savePending=deferred();const handler=button('Update Status').props.onClick;let pending;await act(async()=>{pending=handler();handler();});assert.equal(env.calls.filter(row=>row.name==='status').length,2);
   await act(async()=>{env.savePending.resolve();await pending;});assert.equal(dialog('Update Job Status'),undefined);assert.equal(env.toasts.at(-1).kind,'success');assert.equal(hasDirty(),false);
+});
+
+test('status dialog cancels eligible work through the audited cancellation operation',async()=>{
+  reset('jobs');await render('pages/JobManagementPage.jsx');await openStatus();
+  const status=dialog('Update Job Status').findByType('select');assert.equal(status.findAllByType('option').find(option=>option.props.value==='cancelled').props.disabled,false);
+  await act(async()=>status.props.onChange({target:{value:'cancelled'}}));
+  const reason=dialog('Update Job Status').findByType('textarea');await act(async()=>reason.props.onChange({target:{value:'Customer requested a different day'}}));
+  env.actionConfirm=false;await click('Cancel appointment');assert.equal(env.calls.filter(row=>row.name==='cancel').length,0);assert.ok(dialog('Update Job Status'));
+  env.actionConfirm=true;env.failSave=true;await click('Cancel appointment');assert.equal(env.toasts.at(-1).kind,'error');assert.ok(dialog('Update Job Status'));
+  env.failSave=false;env.savePending=deferred();const submit=button('Cancel appointment').props.onClick;let pending;await act(async()=>{pending=submit();submit();});assert.equal(env.calls.filter(row=>row.name==='cancel').length,2);
+  await act(async()=>{env.savePending.resolve();await pending;});assert.equal(dialog('Update Job Status'),undefined);assert.equal(env.toasts.at(-1).message,'Appointment cancelled');
+  assert.equal(env.calls.at(-2).reason,'Customer requested a different day');assert.equal(env.calls.filter(row=>row.name==='status').length,0);
+});
+
+test('status dialog explains that an in-progress job cannot be cancelled',async()=>{
+  reset('jobs');env.jobs[0].status='in-progress';await render('pages/JobManagementPage.jsx');await openStatus();
+  const option=dialog('Update Job Status').findByType('select').findAllByType('option').find(row=>row.props.value==='cancelled');
+  assert.equal(option.props.disabled,true);assert.match(JSON.stringify(tree.toJSON()),/in-progress or completed appointment cannot be cancelled/);
 });
 
 test('dispatch drawer Close, backdrop and Escape cannot silently remove dirty service answers',async()=>{

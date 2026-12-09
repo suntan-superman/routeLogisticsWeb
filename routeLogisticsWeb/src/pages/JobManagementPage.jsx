@@ -202,19 +202,32 @@ const JobManagementPage = () => {
       return;
     }
 
-    const submittedJob = selectedJob, submitted = { ...statusData }; statusSaving.current = true; setIsLoading(true);
+    const submittedJob = selectedJob, submitted = { ...statusData }, cancelling = submitted.status === 'cancelled';
+    if (cancelling && (!can('jobs.cancel') || !['scheduled', 'en-route'].includes(submittedJob.status))) {
+      toast.error('Only a manager or owner can cancel a scheduled or en-route appointment.');
+      return;
+    }
+    statusSaving.current = true;
     try {
-      const result = await JobManagementService.updateJobStatus(submittedJob.id, submitted.status, submitted);
+      if (cancelling && !await confirm({
+        title: 'Cancel this appointment?',
+        message: `${submittedJob.serviceType || 'This appointment'} for ${submittedJob.customerName || 'this customer'} will be cancelled and retained in history.`,
+        confirmText: 'Cancel appointment',
+      })) return;
+      setIsLoading(true);
+      const result = cancelling
+        ? await JobManagementService.cancelJob(submittedJob.id, submitted.cancellationReason.trim(), submittedJob.updatedAt)
+        : await JobManagementService.updateJobStatus(submittedJob.id, submitted.status, submitted);
       if (!live.current || currentJob.current?.id !== submittedJob.id) return;
       if (result.success) {
         setJobs(prev => prev.map(job => 
           job.id === submittedJob.id ? result.job : job
         ));
         localAction.current++; resetStatus();
-        invalidate(['jobs','job','customer-stats']);
-        toast.success('Job status updated successfully!');
+        invalidate(cancelling ? ['jobs','job','customer-stats','route'] : ['jobs','job','customer-stats']);
+        toast.success(cancelling ? 'Appointment cancelled' : 'Job status updated successfully!');
       } else {
-        toast.error(result.error || 'Job status was not saved. Your changes are retained.');
+        toast.error(result.error || (cancelling ? 'The appointment could not be cancelled. Your reason is retained.' : 'Job status was not saved. Your changes are retained.'));
       }
     } catch (error) {
       if (live.current) toast.error(error.message || 'Job status was not saved. Your changes are retained.');
@@ -841,8 +854,13 @@ const JobManagementPage = () => {
                     <option value="scheduled">Scheduled</option>
                     <option value="in-progress">In Progress</option>
                     <option value="completed">Completed</option>
+                    {can('jobs.cancel') && <option value="cancelled" disabled={!['scheduled', 'en-route'].includes(selectedJob.status)}>Cancelled</option>}
                   </SelectControl>
+                  {can('jobs.cancel') && ['in-progress', 'completed'].includes(selectedJob.status) && <p className="mt-2 text-sm text-amber-700">An in-progress or completed appointment cannot be cancelled.</p>}
                 </div>
+                {statusData.status === 'cancelled' && <label className="block text-sm font-medium text-gray-700">Cancellation reason (optional)
+                  <textarea disabled={isLoading} value={statusData.cancellationReason} maxLength={1000} onChange={event => setStatusData(previous => ({ ...previous, cancellationReason: event.target.value }))} rows={3} className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-primary-500 focus:ring-primary-500 sm:text-sm" placeholder="Why is this appointment being cancelled?" />
+                </label>}
                 {isEstimateVisit(selectedJob) && <label className="block text-sm font-medium">Estimate outcome<SelectControl aria-label="Estimate visit outcome" className="input-field mt-1 w-full" disabled={isLoading} value={statusData.estimateOutcome || 'estimate_pending'} onChange={event => setStatusData(previous => ({ ...previous, estimateOutcome: event.target.value }))}>{estimateOutcomes.map(row => <option key={row.value} value={row.value}>{row.label}</option>)}</SelectControl></label>}
                 
                 {statusData.status === 'completed' && (
@@ -900,7 +918,7 @@ const JobManagementPage = () => {
                   disabled={isLoading || !statusChanged}
                   className="px-4 py-2 bg-primary-600 text-white rounded-md hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-500 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  {isLoading ? 'Updating...' : 'Update Status'}
+                  {isLoading ? 'Updating...' : statusData.status === 'cancelled' ? 'Cancel appointment' : 'Update Status'}
                 </button>
               </div>
             </div>

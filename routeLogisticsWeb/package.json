@@ -21,6 +21,7 @@
     "@syncfusion/ej2-data": "^35.1.37",
     "@syncfusion/ej2-react-calendars": "^35.1.37",
     "@syncfusion/ej2-react-schedule": "^35.1.37",
+    "@syncfusion/ej2-tailwind3-theme": "35.2.17",
     "@tanstack/react-query": "^5.83.0",
     "axios": "^1.10.0",
     "firebase": "^11.10.0",

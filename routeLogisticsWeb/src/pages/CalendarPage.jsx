@@ -16,16 +16,7 @@ import {
 import { useWorkspaceQuery, useInvalidateWorkspace } from '../hooks/useWorkspaceQuery';
 import { calendarDay } from '../utils/jobSummary';
 import { workspaceAccessError } from '../services/workspaceQueryPolicy';
-import '@syncfusion/ej2-base/styles/tailwind.css';
-import '@syncfusion/ej2-buttons/styles/tailwind.css';
-import '@syncfusion/ej2-popups/styles/tailwind.css';
-import '@syncfusion/ej2-inputs/styles/tailwind.css';
-import '@syncfusion/ej2-lists/styles/tailwind.css';
-import '@syncfusion/ej2-navigations/styles/tailwind.css';
-import '@syncfusion/ej2-dropdowns/styles/tailwind.css';
-import '@syncfusion/ej2-splitbuttons/styles/tailwind.css';
-import '@syncfusion/ej2-calendars/styles/tailwind.css';
-import '@syncfusion/ej2-react-schedule/styles/tailwind.css';
+import '@syncfusion/ej2-tailwind3-theme/styles/schedule/index.css';
 import './calendar.css';
 import JobFormModal from '../components/JobFormModal';
 import { canManage } from '../services/tenancy';

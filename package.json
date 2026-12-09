@@ -10,7 +10,9 @@
     "test:browser": "node scripts/run-browser-tests.js",
     "test:browser:smoke": "node scripts/run-browser-tests.js --grep @smoke",
     "test:browser:all": "node scripts/run-browser-tests.js --all-browsers",
-    "test:browser:report": "playwright show-report"
+    "test:browser:report": "playwright show-report",
+    "test:syncfusion": "playwright test --config=playwright.syncfusion.config.cjs",
+    "test:syncfusion:production": "playwright test --config=playwright.syncfusion.production.config.cjs"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^4.0.1",

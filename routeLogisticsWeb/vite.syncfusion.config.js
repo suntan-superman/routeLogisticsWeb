@@ -1,0 +1,13 @@
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+import { resolve } from 'node:path';
+const root = process.cwd();
+const mocks = resolve(root, '../tests/syncfusion/mocks');
+export default defineConfig({
+  plugins: [react()],
+  resolve: { alias: [
+    { find: '../hooks/useWorkspaceQuery', replacement: resolve(mocks, 'workspaceQuery.jsx') },
+  ] },
+  server: { host: '127.0.0.1', strictPort: true },
+});
+

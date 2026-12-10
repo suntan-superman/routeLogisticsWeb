@@ -1,12 +1,135 @@
 # Route Logistics
 
-> Route Logistics is field service management software for service businesses. It helps teams organize customers, jobs, appointments, dispatch, and field documentation.
+> Route Logistics is field service management software designed to help small and midsize service businesses manage customers, schedule jobs, dispatch technicians, coordinate field operations and document completed work through a unified web and mobile platform.
 
-Technicians use iOS or Android workflows for assigned visits and job evidence. Recorded location history reflects available on-duty fixes when tracking is enabled. It does not map-match routes or provide automated route optimization.
+Route Logistics is developed by Workside Software LLC.
 
-## Product and resources
+## About Route Logistics
 
-- [Route Logistics](https://route-logistics.com/): Product overview.
-- [Field service management software guide](https://route-logistics.com/articles/what-is-field-service-management-software/): Learn how small service businesses can manage scheduling, dispatch, and field records.
-- [FAQs](https://route-logistics.com/faqs): Product questions and answers.
-- [Company setup](https://route-logistics.com/signup?intent=company): Existing company signup flow.
+Route Logistics connects business owners, managers and field technicians through a centralized field service management platform.
+
+The web application provides administrative and operational tools for managing customers, services, employees, appointments and job assignments.
+
+The companion iOS and Android applications allow field technicians to review assigned work, manage their schedules, access job information and document completed services.
+
+## Core capabilities
+
+### Customer and service management
+
+- Centralized customer records.
+- Customer contact and service location information.
+- Customer service history.
+- Service catalog management.
+- Job creation and assignment.
+- Scheduled service appointments.
+- Job status tracking.
+
+### Scheduling and dispatch
+
+- Centralized job scheduling.
+- Calendar-based appointment management.
+- Technician assignment.
+- Map-based dispatch board.
+- Job and technician location visualization.
+- Current field activity visibility.
+- Scheduled job and service coordination.
+
+### Field technician mobile applications
+
+- Native iOS and Android applications.
+- Assigned job and appointment schedules.
+- Daily, weekly and monthly schedule views.
+- Customer and service location information.
+- Navigation to assigned service locations.
+- Shift start and end controls.
+- Job status updates.
+- Photographic job documentation.
+- Digital job completion records.
+- Offline photo upload and job completion support, where available.
+
+### Team and workforce management
+
+- Business owner and administrator access.
+- Manager access.
+- Field technician access.
+- Role-based permissions.
+- Technician scheduling and job assignments.
+- Configurable on-duty location tracking.
+- Field activity and job progress visibility.
+
+### Job documentation
+
+- Job completion notes.
+- Photographic evidence of completed work.
+- Customer service records.
+- Historical job information.
+- Centralized field documentation.
+
+## Intended audience
+
+Route Logistics is designed for businesses that dispatch employees or technicians to customer locations.
+
+Potential industries include:
+
+- HVAC service and maintenance.
+- Plumbing.
+- Electrical services.
+- Pest control.
+- Landscaping and lawn care.
+- Tree service.
+- Pool maintenance.
+- Property maintenance.
+- Cleaning services.
+- Appliance repair.
+- Equipment maintenance.
+- General field service contractors.
+
+## Business benefits
+
+Route Logistics is designed to help service businesses:
+
+- Reduce dependence on paper-based job records.
+- Centralize customer and service information.
+- Improve scheduling and dispatch coordination.
+- Improve communication between office staff and field technicians.
+- Track assigned work and job completion.
+- Maintain photographic documentation of field services.
+- Improve visibility into daily field operations.
+- Reduce administrative duplication.
+- Support growing teams through role-based access.
+
+Actual operational benefits depend on business configuration, adoption and operating practices.
+
+## Location tracking and routing
+
+Route Logistics supports configurable on-duty technician location tracking.
+
+Recorded location history reflects available location fixes when tracking is enabled and the required device permissions are granted.
+
+Location availability and accuracy depend on device capabilities, permissions, connectivity and application state.
+
+Route Logistics does not map-match recorded routes or provide automated route optimization.
+
+## Public resources
+
+- [Route Logistics](https://route-logistics.com/): Field service management software overview and product capabilities.
+- [Field service management software guide](https://route-logistics.com/articles/what-is-field-service-management-software/): Learn how small service businesses can manage scheduling, dispatch, customers and field records.
+- [Frequently asked questions](https://route-logistics.com/faqs): Product information and common questions.
+- [Company setup](https://route-logistics.com/signup?intent=company): Company registration and account setup.
+
+## Product availability
+
+Route Logistics provides web-based business administration and companion mobile applications for field technicians.
+
+Consult the official website for current product availability, subscription options, mobile application availability and company onboarding requirements.
+
+Available functionality may depend on account permissions, business configuration and enabled integrations.
+
+## Company information
+
+- Product: Route Logistics
+- Developer: Workside Software LLC
+- Industry: Field service management and workforce coordination
+- Website: https://route-logistics.com/
+- Target market: Small and midsize field service businesses
+- Platforms: Web, iOS and Android

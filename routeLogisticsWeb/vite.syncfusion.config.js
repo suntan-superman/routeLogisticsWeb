@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { resolve } from 'node:path';
+import process from 'node:process';
 const root = process.cwd();
 const mocks = resolve(root, '../tests/syncfusion/mocks');
 export default defineConfig({

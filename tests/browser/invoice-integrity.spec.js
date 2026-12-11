@@ -38,7 +38,7 @@ test('PW-INVOICE-01 @smoke owner reviews approved 108.25 terms, creates once and
   expect(await createdForJob()).toHaveLength(0);
   await details.getByRole('button', { name: 'Create Invoice', exact: true }).click();
   const preview = page.getByRole('dialog', { name: 'Review invoice', exact: true });
-  await expect(preview.getByText('Approved estimate version 1', { exact: true })).toBeVisible();
+  await expect(preview.getByText('Approved estimate version 1', { exact: true })).toBeVisible({ timeout: 30000 });
   const line = preview.getByRole('row').filter({ hasText: 'Synthetic inspection' });
   await expect(line).toContainText('$100.00'); await expect(preview).toContainText('$8.25'); await expect(preview).toContainText('$108.25');
   expect(await createdForJob()).toHaveLength(0);

@@ -11,6 +11,7 @@ import { useUnsavedChanges } from '../hooks/useUnsavedChanges';
 import { useWorkspaceQuery } from '../hooks/useWorkspaceQuery';
 import { currentOrNextJob, serviceVehicleMarkerElement, teamLocationPopupElement } from '../utils/teamLocationMap';
 const EMPTY_LOCATIONS = [];
+const EMPTY_JOBS = [];
 const localDay = timeZone => new Date().toLocaleDateString('en-CA', timeZone ? { timeZone } : undefined);
 
 export default function TeamLocationsPage() {
@@ -26,7 +27,7 @@ function TeamLocationsWorkspace() {
   const teamQuery = useWorkspaceQuery(['team-locations'], () => callWorkspace('rlGetTeamLocations'));
   const jobsQuery = useWorkspaceQuery(['jobs', serviceDate, 500], () => readWorkspace('jobs', { date: serviceDate, limit: 500 }), { enabled: mapReady });
   const locations = teamQuery.data?.locations || EMPTY_LOCATIONS;
-  const jobs = jobsQuery.data?.jobs || [];
+  const jobs = jobsQuery.data?.jobs || EMPTY_JOBS;
   const roster = teamQuery.data?.roster || locations.map(row => ({ ...row, dutyStatus: 'unknown', location: row }));
   const policy = teamQuery.data?.policy || { intervalMinutes: 3, retentionHours: 24, freshAfterSeconds: 300, maxShiftHours: 12 };
   const setPolicy = updater => teamQuery.setData(previous => ({ ...previous, policy: typeof updater === 'function' ? updater(previous?.policy || policy) : updater }));

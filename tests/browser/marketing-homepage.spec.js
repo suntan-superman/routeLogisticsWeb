@@ -2,7 +2,7 @@ const { test, expect } = require('./support/fixtures');
 
 test('PW-MARKETING-01 @smoke public homepage presents verified workflows and stable account routes', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { level: 1, name: 'Run your field operations from one place.' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Field Service Management Software for Service Businesses' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Log In', exact: true }).first()).toHaveAttribute('href', '/login');
   await expect(page.getByRole('link', { name: 'Customer Portal', exact: true }).first()).toHaveAttribute('href', '/portal');
   await expect(page.getByRole('link', { name: 'Add Your Company', exact: true }).first()).toHaveAttribute('href', '/signup?intent=company');
@@ -14,7 +14,7 @@ test('PW-MARKETING-01 @smoke public homepage presents verified workflows and sta
   await expect(page.getByText('Pricing is not yet published.')).toBeVisible();
   if (process.env.RL_CAPTURE_MARKETING === 'true') await page.screenshot({ path: 'test-results/five-pillars-desktop.png', fullPage: true });
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://route-logistics.com/');
-  await expect(page.locator('meta[property="og:title"]')).toHaveAttribute('content', /Connected Field Service Operations/);
+  await expect(page.locator('meta[property="og:title"]')).toHaveAttribute('content', /Field Service Management Software/);
   const graph = JSON.parse(await page.locator('script[type="application/ld+json"]').textContent());
   expect(graph['@graph'].map(item => item['@type'])).toEqual(['Organization', 'SoftwareApplication']);
   expect(await page.locator('body').innerText()).not.toMatch(/Acme|tech3@|David Lopez|Luis Gonzales|QuickBooks|live payment/i);
@@ -26,7 +26,7 @@ test('PW-MARKETING-02 mobile navigation is accessible and common viewports do no
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
   }
   await page.setViewportSize({ width: 390, height: 844 }); await page.goto('/');
-  await expect(page.getByRole('heading', { level: 1, name: 'Run your field operations from one place.' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Field Service Management Software for Service Businesses' })).toBeVisible();
   if (process.env.RL_CAPTURE_MARKETING === 'true') await page.screenshot({ path: 'test-results/five-pillars-mobile.png', fullPage: true });
   const menu = page.getByRole('button', { name: 'Open navigation' }); await expect(menu).toBeVisible(); await menu.click();
   await expect(page.getByRole('navigation', { name: 'Mobile navigation' })).toBeVisible();
@@ -39,4 +39,26 @@ test('PW-MARKETING-02 mobile navigation is accessible and common viewports do no
   expect(await page.locator('section[aria-labelledby]').evaluateAll(sections => sections.every(section => document.getElementById(section.getAttribute('aria-labelledby'))))).toBe(true);
   expect(await page.locator('a, button').evaluateAll(elements => elements.every(element => (element.getAttribute('aria-label') || element.textContent || element.getAttribute('title') || '').trim().length > 0))).toBe(true);
   expect(await page.locator('img:not([alt])').count()).toBe(0);
+});
+
+test('PW-MARKETING-03 small crew guide is discoverable, indexable and linked from the article listing', async ({ page }) => {
+  await page.goto('/articles/');
+  await expect(page.getByRole('heading', { level: 1, name: 'Field service guides for small teams' })).toBeVisible();
+  const guide = page.getByRole('link', { name: 'How to Schedule and Dispatch a Small Service Crew Without Spreadsheets' });
+  await expect(guide).toHaveAttribute('href', '/articles/schedule-dispatch-small-service-crew/');
+  await guide.click();
+  await expect(page.getByRole('heading', { level: 1, name: 'How to Schedule and Dispatch a Small Service Crew Without Spreadsheets' })).toBeVisible();
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://route-logistics.com/articles/schedule-dispatch-small-service-crew/');
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'index,follow');
+  await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', /schedule technicians, dispatch jobs/);
+  const graph = JSON.parse(await page.locator('script[type="application/ld+json"]').textContent());
+  expect(graph['@graph'].map(item => item['@type'])).toEqual(['BreadcrumbList', 'Article']);
+  expect(graph['@graph'][1].mainEntityOfPage).toBe('https://route-logistics.com/articles/schedule-dispatch-small-service-crew/');
+  await expect(page.getByRole('link', { name: 'field service management guide' })).toHaveAttribute('href', '/articles/what-is-field-service-management-software/');
+  await expect(page.getByRole('link', { name: 'Explore the platform' })).toHaveAttribute('href', '/#features');
+  expect(await page.locator('h3').count()).toBe(5);
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+  }
 });

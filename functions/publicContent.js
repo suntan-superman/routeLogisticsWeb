@@ -1,6 +1,6 @@
 const { contentPath } = require('./platformCms');
 const ORIGIN = 'https://route-logistics.com';
-const SEO_ARTICLE_PATHS = ['/articles/what-is-field-service-management-software/'];
+const SEO_ARTICLE_PATHS = ['/articles/', '/articles/what-is-field-service-management-software/', '/articles/schedule-dispatch-small-service-crew/'];
 const CATALOG = {
   faqs: { type: 'faq', title: 'Frequently asked questions', description: 'Answers about Route Logistics, field service scheduling and the customer portal.', empty: 'Published answers will appear here as our help library grows.' },
   testimonials: { type: 'testimonial', title: 'Customer testimonials', description: 'Customer feedback shared with permission by Route Logistics users.', empty: 'Testimonials will appear here when customers have approved their feedback for publication.' },

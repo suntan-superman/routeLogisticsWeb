@@ -258,7 +258,7 @@ function LandingPage() {
       <div><Link className="marketing-logo" to="/" aria-label="Route Logistics home"><BrandMark /><span>Route Logistics</span></Link><p>Connected operations for field service teams.</p></div>
       <nav aria-label="Product links"><strong>Product</strong><a href="#features">Features</a><a href="#how-it-works">How It Works</a><a href="#industries">Industries</a></nav>
       <nav aria-label="Account links"><strong>Account</strong><Link to="/login">Log In</Link><Link to="/signup?intent=company">Add Your Company</Link><Link to="/portal">Customer Portal</Link></nav>
-      <nav aria-label="Resource links"><strong>Resources</strong><Link to="/articles/what-is-field-service-management-software/">Field service management guide</Link><Link to="/faqs">FAQs</Link><Link to="/testimonials">Testimonials</Link><Link to="/success-stories">Success Stories</Link></nav>
+      <nav aria-label="Resource links"><strong>Resources</strong><a href="/articles/">Field service articles</a><a href="/articles/what-is-field-service-management-software/">Field service management guide</a><Link to="/faqs">FAQs</Link><Link to="/testimonials">Testimonials</Link><Link to="/success-stories">Success Stories</Link></nav>
       <nav aria-label="Legal links"><strong>Legal</strong><Link to="/privacy">Privacy</Link><Link to="/terms">Terms</Link><Link to="/support">Support</Link></nav>
     </div><div className="marketing-section-shell marketing-footer-bottom"><span>© {new Date().getFullYear()} Route Logistics</span><span>Field service operations, connected.</span></div></footer>
   </div>;

@@ -9,19 +9,21 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 let tree, env;
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const source = relative => fs.readFileSync(path.resolve(__dirname, '../routeLogisticsWeb/src', relative), 'utf8');
-const compile = (relative, resolve) => { const module = {exports:{}}; new Function('React','require','module','exports',transformSync(source(relative),{loader:'jsx',format:'cjs'}).code)(React,resolve,module,module.exports);return module.exports; };
+const compile = (relative, resolve) => { const module = {exports:{}}; new Function('React','require','module','exports',transformSync(source(relative),{loader:'jsx',format:'cjs',define:{'import.meta.env':'{}'}}).code)(React,resolve,module,module.exports);return module.exports; };
 const utilities = name => compile('utils/'+name+'.js', () => { throw Error('Unexpected utility dependency'); });
 const template = {id:'custom-service',name:'Inspection',version:1,fields:[{id:'notes',label:'Notes',type:'notes',maxLength:100},{id:'checks',label:'Checks',type:'checklist',options:['A','B']},{id:'photos',label:'Photos',type:'photos',maxPhotos:3}]};
 const estimate = () => ({id:'estimate-1',title:'Inspection estimate',serviceType:'Pest',scopeOfWork:'Inspect property',customerId:'customer-1',status:'draft',version:1,totalCents:2000,lineItems:[{kind:'labor',description:'Inspection',quantity:1,unitPrice:20}],photoIds:[]});
 function reset(kind) {
-  env={kind,calls:[],toasts:[],dirty:false,confirm:true,confirmCalls:0,failSave:false,failListAfterSave:false,saved:false,estimate:estimate(),delivery:null,pdfPreviews:0,answers:{notes:'Saved note',checks:['A','B'],photos:['photo-1']},version:1};
+  env={kind,calls:[],toasts:[],dirty:false,confirm:true,confirmCalls:0,failSave:false,failListAfterSave:false,saved:false,estimate:estimate(),delivery:null,pdfPreviews:0,answers:{notes:'Saved note',checks:['A','B'],photos:['photo-1']},version:1,mapRequests:[],mapMarkers:[]};
   const memory = new Map(); global.localStorage={getItem:key=>memory.get(key)||null,setItem:(key,value)=>memory.set(key,value),removeItem:key=>memory.delete(key)};
+  global.window={localStorage:global.localStorage,innerHeight:800,addEventListener(){},removeEventListener(){}};
   Object.defineProperty(global,'navigator',{configurable:true,value:{onLine:true}});
 }
 async function routing(name,data) {
   env.calls.push({name,data});
   if(name==='rlGetRoutingTeam')return{team:[{id:'tech-1',name:'Technician'},{id:'tech-2',name:'Another technician'}],startAddress:'Company base'};
-  if(name==='rlGetDailyRoute')return{saved:{jobIds:['job-1','job-2'],startAddress:'Company base',returnToStart:true,revision:1},stops:[{id:'job-1',customerName:'First',address:'First address',time:'09:00',serviceType:'Pest'},{id:'job-2',customerName:'Second',address:'Second address',time:'10:00',serviceType:'Pest'}]};
+  if(name==='rlGetDailyRoute')return env.sixStops ? {saved:null,stops:Array.from({length:6},(_,i)=>({id:`job-${i+1}`,customerName:`Customer ${i+1}`,address:`${i+1} Test Road`,time:`${String(i+9).padStart(2,'0')}:00`,windowStart:`${String(i+9).padStart(2,'0')}:00`,windowEnd:`${String(i+9).padStart(2,'0')}:15`,durationMinutes:20,serviceType:'Pest'}))} : {saved:{jobIds:['job-1','job-2'],startAddress:'Company base',returnToStart:true,revision:1},stops:[{id:'job-1',customerName:'First',address:'First address',time:'09:00',serviceType:'Pest'},{id:'job-2',customerName:'Second',address:'Second address',time:'10:00',serviceType:'Pest'}]};
+  if(name==='rlGetTeamLocations')return{locations:[]};
   if(name==='rlSaveDailyRoute'){if(env.failSave)throw Error('Route could not be saved.');return{revision:2};}
   throw Error('Unexpected route operation');
 }
@@ -51,8 +53,17 @@ const mock = name => {
   if(name==='firebase/functions')return{httpsCallable:(_functions,name)=>async data=>({data:await routing(name,data)})};
   if(name.endsWith('/services/firebase'))return{functions:{}};
   if(name.endsWith('/services/tenancy'))return{can:()=>true,getClaims:()=>({membershipId:'membership-1'})};
-  if(name.endsWith('/services/maps'))return{loadMaps:()=>{throw Error('Maps must not be called during save tests');}};
-  if(name.endsWith('/utils/routePlanning'))return{googleNavigation:()=>'',appointmentWarnings:()=>[]};
+  if(name.endsWith('/services/maps'))return{loadMaps:async()=>{
+    if(!env.sixStops)throw Error('Maps must not be called during save tests');
+    return {importLibrary:async kind=>kind==='maps'?{Map:class{fitBounds(){} getCenter(){return {lat:35,lng:-119};}getZoom(){return 10;}setCenter(){}setZoom(){}},}:kind==='marker'?{AdvancedMarkerElement:class{constructor(options){Object.assign(this,options);}}}:{Route:{computeRoutes:async request=>{
+      env.mapRequests.push(request);
+      const count=request.intermediates.length+2;
+      const markers=Array.from({length:count},()=>({map:true}));env.mapMarkers=markers;
+      return{routes:[{durationMillis:2*3600000,distanceMeters:16093.44,optimizedIntermediateWaypointIndices:request.optimizeWaypointOrder?[...request.intermediates.keys()].reverse():[],legs:Array.from({length:count-1},()=>({durationMillis:30*60000})),createPolylines:()=>[{setMap(){},getPath:()=>[{lat:35,lng:-119}]}],createWaypointAdvancedMarkers:async()=>markers}]};
+    }}},LatLngBounds:class{extend(){}isEmpty(){return false;}}};
+  }};
+  if(name.endsWith('/utils/routePlanning'))return utilities('routePlanning');
+  if(name.endsWith('/utils/routeLayout'))return utilities('routeLayout');
   if(name.endsWith('/utils/teamLocationMap'))return utilities('teamLocationMap');
   if(name==='./MyWorkPage'||name==='./ServiceTemplateEditor')return{__esModule:true,default:()=>null};
   if(name.endsWith('/contexts/AuthContext'))return{useAuth:()=>({currentUser:{uid:'user-1'},company:{id:'company-1',ownerId:'user-1',serviceCategories:['Pest Control','Pool Cleaning']},role:env.kind==='estimates-geography'?'owner':'technician',can:capability=>env.kind.startsWith('estimates')&&(capability==='estimates.manage'||env.kind==='estimates-geography'&&['customers.manage','jobs.schedule'].includes(capability))})};
@@ -108,6 +119,34 @@ test('route departure time selection stays local until an explicit route operati
   assert.equal(departure().props.value,'08:15');assert.equal(env.calls.length,callsBefore);
   await act(async()=>departure().props.onChange({target:{value:previous}}));
   assert.equal(departure().props.value,previous);assert.equal(env.calls.length,callsBefore);
+});
+
+test('six-stop optimization keeps warning data and numbered markers through layout changes',async()=>{
+  reset('route');env.sixStops=true;
+  const previousDocument=global.document,previousFrame=global.requestAnimationFrame;
+  global.document={createElement:()=>({setAttribute(){},style:{}})};
+  global.requestAnimationFrame=callback=>callback();
+  try {
+    await render('pages/RoutesPage.jsx');await click('Load jobs');
+    const checkboxes=tree.root.findAll(node=>node.type==='input'&&node.props.type==='checkbox');
+    await act(async()=>checkboxes[1].props.onChange({target:{checked:false}}));
+    await click('Calculate route');
+    assert.equal(env.mapRequests.length,1,JSON.stringify(tree.root.findAll(node=>node.props.role==='alert').map(node=>node.children)));
+    assert.equal(env.mapRequests[0].optimizeWaypointOrder,true);
+    assert.equal(env.mapRequests[0].intermediates.length,6);
+    assert.deepEqual(env.mapMarkers.map(marker=>marker.content?.textContent),['S/R','1','2','3','4','5','6','R']);
+    assert.match(text(),/Appointment conflicts/);
+    const requests=env.mapRequests.length;
+    await click('Collapse job list');
+    assert.equal(env.mapRequests.length,requests);
+    assert.match(text(),/"6"," selected of ","6"/);
+    await click('Expand job list');
+    assert.equal(env.mapRequests.length,requests);
+    const separator=tree.root.findByProps({'aria-label':'Resize route map'});
+    await act(async()=>separator.props.onKeyDown({key:'ArrowDown',preventDefault(){}}));
+    assert.equal(tree.root.findByProps({'aria-label':'Resize route map'}).props['aria-valuenow'],475);
+    assert.equal(env.mapRequests.length,requests);
+  } finally {global.document=previousDocument;global.requestAnimationFrame=previousFrame;}
 });
 
 test('checklist compares saved values and unordered selections so reverting removes its dirty warning',async()=>{

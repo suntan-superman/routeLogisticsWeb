@@ -1,0 +1,36 @@
+import { test, expect, signIn } from './support/fixtures.js';
+import { selectValue } from './support/select.js';
+
+test('Daily Routes layout persists for one user and resets without changing route selections', async ({ page, scenario }) => {
+  await signIn(page, scenario.accounts.manager);
+  await page.goto('/routes');
+  const jobs = page.getByRole('region', { name: 'Route jobs' });
+  const map = page.getByLabel('Daily route map');
+  await expect(jobs.getByRole('button', { name: 'Collapse job list' })).toBeVisible();
+  await expect(jobs).toContainText('selected of');
+  const selectedCount = await jobs.locator('input[type="checkbox"]:checked').count();
+  const resize = page.getByRole('separator', { name: 'Resize route map' });
+  await resize.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(resize).toHaveAttribute('aria-valuenow', '475');
+  await expect(map).toHaveCSS('height', '475px');
+  await jobs.getByRole('button', { name: 'Collapse job list' }).click();
+  await expect(jobs.getByRole('button', { name: 'Expand job list' })).toBeVisible();
+  await expect(page.getByText('Appointment conflicts', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(jobs.getByRole('button', { name: 'Expand job list' })).toBeVisible();
+  await expect(resize).toHaveAttribute('aria-valuenow', '475');
+  await jobs.getByRole('button', { name: 'Expand job list' }).click();
+  await expect(jobs.locator('input[type="checkbox"]:checked')).toHaveCount(selectedCount);
+  await page.getByRole('button', { name: 'Reset layout' }).click();
+  await expect(resize).toHaveAttribute('aria-valuenow', '450');
+  await expect(jobs.getByRole('button', { name: 'Collapse job list' })).toBeVisible();
+  await page.setViewportSize({ width: 820, height: 900 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+  await selectValue(page.getByRole('combobox', { name: 'Appearance', exact: true }), 'dark');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.setViewportSize({ width: 390, height: 700 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+  await selectValue(page.getByRole('combobox', { name: 'Appearance', exact: true }), 'light');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+});

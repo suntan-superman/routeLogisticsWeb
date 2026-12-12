@@ -27,6 +27,13 @@ test('branded PDF generation stays local, produces a readable bounded PDF and ne
   const {PDFRawStream,decodePDFRawStream}=require('pdf-lib');const content=Buffer.concat(document.context.enumerateIndirectObjects().map(([,object])=>object).filter(object=>object instanceof PDFRawStream).map(stream=>Buffer.from(decodePDFRawStream(stream).decode()))).toString('ascii').toUpperCase(),hex=value=>Buffer.from(value).toString('hex').toUpperCase();
   assert.match(content,new RegExp(hex('Approved service scope')));assert.match(content,new RegExp(hex('Service property address')));assert.doesNotMatch(content,new RegExp(hex('PRIVATE TECHNICIAN NOTE')));assert.doesNotMatch(content,new RegExp(hex('PRIVATE REVIEW NOTE')));
 });
+test('unnumbered estimate draft heading retains its WinAnsi em dash', async () => {
+  const draft = { ...estimateTotals([{ kind: 'service', description: 'Synthetic service', quantity: 1, unitPrice: 25 }]), title: 'Synthetic draft', serviceType: 'Service', version: 1, recipient: { name: 'Example customer' }, validUntil: '2026-12-13T00:00:00.000Z' };
+  const document = await PDFDocument.load(await createEstimatePdf(draft, { name: 'Example provider' }));
+  const { PDFRawStream, decodePDFRawStream } = require('pdf-lib');
+  const content = Buffer.concat(document.context.enumerateIndirectObjects().map(([, object]) => object).filter(object => object instanceof PDFRawStream).map(stream => Buffer.from(decodePDFRawStream(stream).decode()))).toString('ascii').toUpperCase();
+  assert.match(content, /455354494D4154452044524146542097204E4F5420415050524F564544/);
+});
 test('a genuine JPEG attachment and caption are embedded as a PDF image, including a pooled Node Buffer',async()=>{
   // A two-pixel test image generated locally with the OS JPEG encoder. It has
   // no customer content and keeps this unit test portable without native tools.

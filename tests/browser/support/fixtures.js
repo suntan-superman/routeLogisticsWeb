@@ -85,6 +85,12 @@ async function seed(info) {
     functionUrl: name => `http://127.0.0.1:5001/${PROJECT}/us-central1/${name}`,
     readDoc, read: (collection, key) => readDoc(`${collection}/${key}`),
     list: async collection => (await db.collection(collection).get()).docs.map(row => ({ id: row.id, ...row.data() })),
+    configureService: async service => {
+      const companyRef = db.doc(`companies/${ids.companyId}`);
+      const company = (await companyRef.get()).data();
+      const categories = company.serviceCategories || [];
+      if (!categories.includes(service)) await companyRef.update({ serviceCategories: [...categories, service] });
+    },
     seedPropertyProfile: async () => {
       await db.doc(`customers/${ids.customerId}`).update({ serviceProperties: [
         { id: 'home', label: 'Home', address: insideAddress, accessInstructions: 'Synthetic front gate', alerts: [{ id: 'entry-alert', version: 1, active: true, severity: 'important', title: 'Gate', description: 'Call before entering' }] },

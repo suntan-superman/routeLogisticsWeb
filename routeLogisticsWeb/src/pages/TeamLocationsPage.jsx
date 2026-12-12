@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import { callWorkspace, readWorkspace } from '../services/workspaceApi';
 import { useAuth } from '../contexts/AuthContext';
 import { loadMaps } from '../services/maps';
+import { useMapWorkspace } from '../hooks/useMapWorkspace';
+import MapResizeHandle from '../components/MapResizeHandle';
 import TeamLocationStatus from '../components/TeamLocationStatus';
 import StaffAvailabilityEditor from '../components/StaffAvailabilityEditor';
 import { locationState, LOCATION_LABELS } from '../utils/workLocations';
@@ -21,6 +23,7 @@ export default function TeamLocationsPage() {
 
 function TeamLocationsWorkspace() {
   const { company, currentUser, role } = useAuth();
+  const mapLayout = useMapWorkspace('team-locations', currentUser?.uid, company?.id);
   const [intervalMinutes, setIntervalMinutes] = useState(3), [hours, setHours] = useState(24);
   const [error, setError] = useState(''), [message, setMessage] = useState(''), [busy, setBusy] = useState(false), [mapReady, setMapReady] = useState(false), [now, setNow] = useState(Date.now);
   const serviceDate = localDay(company?.timeZone);
@@ -123,8 +126,10 @@ function TeamLocationsWorkspace() {
     <div className="flex flex-wrap items-center gap-4"><button onClick={load} className="underline">Refresh list</button>{!mapReady && <button onClick={showMap} disabled={busy || !locations.length} className="underline disabled:opacity-50">Show team locations on map</button>}</div>
     {message && <p role="status" className="text-emerald-800">{message}</p>}
     {(error || teamQuery.error || jobsQuery.error || teamQuery.data?.truncated) && <p role="alert" className="text-red-700">{error || teamQuery.error?.message || jobsQuery.error?.message || 'Showing the first 500 location records.'}</p>}
-    <div ref={element} className={mapReady ? 'h-96 rounded border bg-gray-100' : 'h-0'} aria-label="Team location map" />
-    <ul className="divide-y rounded border bg-white">{roster.map(member => <li className="flex flex-wrap items-start gap-3 p-3" key={member.memberId}><strong className="min-w-36 flex-1">{member.name}</strong><div className="min-w-56 flex-[2]"><TeamLocationStatus member={member} now={now} freshAfterSeconds={policy.freshAfterSeconds} /></div><StaffAvailabilityEditor companyId={company?.id} member={member} allowed={['owner', 'manager'].includes(role)} onChanged={load} /></li>)}</ul>
+    <div ref={element} className={mapReady ? 'rounded border bg-gray-100' : 'h-0'} style={mapReady ? { height: mapLayout.height } : undefined} aria-label="Team location map" />
+    {mapReady && <MapResizeHandle height={mapLayout.height} onResize={mapLayout.resize} onReset={mapLayout.reset} />}
+    <div className="flex items-center justify-between gap-2"><h2 className="font-semibold">Team locations ({roster.length})</h2><button type="button" className="underline" aria-expanded={mapLayout.listOpen} onClick={mapLayout.toggleList}>{mapLayout.listOpen ? 'Collapse team list' : 'Expand team list'}</button></div>
+    {mapLayout.listOpen && <ul className="divide-y rounded border bg-white">{roster.map(member => <li className="flex flex-wrap items-start gap-3 p-3" key={member.memberId}><strong className="min-w-36 flex-1">{member.name}</strong><div className="min-w-56 flex-[2]"><TeamLocationStatus member={member} now={now} freshAfterSeconds={policy.freshAfterSeconds} /></div><StaffAvailabilityEditor companyId={company?.id} member={member} allowed={['owner', 'manager'].includes(role)} onChanged={load} /></li>)}</ul>}
     {!roster.length && !error && <p>No active team members are available to display.</p>}
   </div>;
 }

@@ -57,6 +57,7 @@ test('PW-INVOICE-01 @smoke owner reviews approved 108.25 terms, creates once and
   await expect(preview.getByRole('button', { name: 'Create draft invoice', exact: true })).toHaveCount(0);
   await preview.getByRole('button', { name: 'Open existing invoice', exact: true }).click();
   await expect(invoiceRow).toBeVisible(); expect(await createdForJob()).toHaveLength(1);
+  await invoiceRow.locator('summary').click();
   await invoiceRow.getByRole('button', { name: 'Submit for approval', exact: true }).click();
   await expect(invoiceRow.getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
   await invoiceRow.getByRole('button', { name: 'Approve', exact: true }).click();
@@ -64,7 +65,7 @@ test('PW-INVOICE-01 @smoke owner reviews approved 108.25 terms, creates once and
   await invoiceRow.getByRole('button', { name: 'Issue', exact: true }).click();
   await expect(invoiceRow.getByText('Issued', { exact: true })).toBeVisible();
   await expect(invoiceRow).toContainText(/\d{8}-I\d{3}/);
-  await expect(invoiceRow.getByRole('button', { name: 'View PDF', exact: true })).toBeVisible();
+  await expect(invoiceRow.getByRole('button', { name: 'View invoice', exact: true })).toBeVisible();
   await invoiceRow.getByRole('button', { name: 'Void', exact: true }).click();
   await page.getByRole('dialog', { name: 'Void this invoice?', exact: true }).getByRole('button', { name: 'Void invoice', exact: true }).click();
   await expect(invoiceRow.getByText('Void', { exact: true })).toBeVisible();

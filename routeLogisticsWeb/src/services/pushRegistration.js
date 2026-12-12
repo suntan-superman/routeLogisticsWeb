@@ -15,6 +15,9 @@ export function getUnsupportedWebPushBrowser(browser = globalThis.navigator, bro
   const isWindows = /Windows/i.test(userAgent) || /^Win/i.test(platform);
   if (!isWindows) return null;
   if (isDuckDuckGo) return 'duckduckgo-windows';
+  // Some supported Chromium hosts expose a WebView bridge while still
+  // providing PushManager and a service worker. Prefer those capabilities.
+  if (browser?.serviceWorker && browserWindow?.PushManager) return null;
 
   // DuckDuckGo for Windows deliberately uses a Chromium-style user agent, so
   // its name is not always visible to a website. It is hosted in WebView2,

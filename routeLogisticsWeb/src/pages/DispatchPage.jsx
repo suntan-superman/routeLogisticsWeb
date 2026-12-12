@@ -3,6 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { readWorkspace, callWorkspace } from '../services/workspaceApi';
 import { loadMaps } from '../services/maps';
+import { useMapWorkspace } from '../hooks/useMapWorkspace';
+import MapResizeHandle from '../components/MapResizeHandle';
 import { STATUS_COLORS, scheduleWarning, jobPosition, jobAddress } from '../utils/dispatch';
 import { googleNavigation } from '../utils/routePlanning';
 import RoutesPage from './RoutesPage';
@@ -29,7 +31,8 @@ const today = () => new Date().toLocaleDateString('en-CA');
 const locationLabels = LOCATION_LABELS;
 const EMPTY_ROWS = [];
 export default function DispatchPage() {
-  const { company, can, role } = useAuth();
+  const { company, currentUser, can, role } = useAuth();
+  const mapLayout = useMapWorkspace('dispatch', currentUser?.uid, company?.id);
   const confirmDiscard = useConfirmUnsavedChanges();
   const confirm = useConfirm(), invalidate = useInvalidateWorkspace();
   const [date, setDate] = useState(today), [nearbyJob, setNearbyJob] = useState(null);
@@ -166,13 +169,15 @@ export default function DispatchPage() {
     <div className="rounded border bg-white p-4 space-y-3">
       <div className="flex flex-wrap items-center gap-3">{!mapReady && <button className="rounded bg-primary-600 px-4 py-2 text-white" disabled={mapBusy} onClick={openMap}>{mapBusy ? 'Opening dispatch map…' : 'Show dispatch map'}</button>}{mapReady && lookup.pending > 0 && <button className="rounded border px-4 py-2" disabled={mapBusy} onClick={() => setLookupRequest(previous => ({ id: previous.id + 1, retry: false }))}>Locate next 25 service addresses</button>}{mapReady && lookup.failed > 0 && <button className="rounded border px-4 py-2" disabled={mapBusy} onClick={() => setLookupRequest(previous => ({ id: previous.id + 1, retry: true }))}>Retry unresolved addresses</button>}<span className="whitespace-nowrap">{filtered.length} jobs · {jobs.filter(job => !job.assignedTo).length} unassigned</span></div>
       {mapError && <p role="alert" className="text-red-700">{mapError}</p>}
-      <div className="relative"><div ref={element} className={mapReady ? 'h-96 rounded bg-gray-100' : 'h-0'} aria-label="Dispatch map" />
+      <div className="relative"><div ref={element} className={mapReady ? 'rounded bg-gray-100' : 'h-0'} style={mapReady ? { height: mapLayout.height } : undefined} aria-label="Dispatch map" />
         {mapReady && markerCount === 0 && <div role="status" className="absolute inset-0 flex items-center justify-center rounded bg-gray-100 p-6 text-center text-gray-700">{mapBusy ? 'Locating service addresses…' : mapError || 'No mapped jobs or shared team positions are available. Check service addresses or retry unresolved addresses.'}</div>}
       </div>
+      {mapReady && <MapResizeHandle height={mapLayout.height} onResize={mapLayout.resize} onReset={mapLayout.reset} />}
       <div className="flex flex-wrap gap-4 text-sm">{Object.entries(STATUS_COLORS).map(([label, color]) => <span key={label}><span style={{ color }}>●</span> {label}</span>)}</div>
       <p role="status" className="text-sm text-gray-600">{mapBusy && mapReady ? 'Locating up to 25 service addresses… ' : ''}{filtered.filter(job => position(job)).length} of {filtered.length} jobs mapped. {filtered.filter(job => !position(job)).length} jobs need a mapped address.{mapReady && lookup.pending > 0 ? ` ${lookup.pending} addresses remain for the next batch.` : ''}{mapReady && lookup.failed > 0 ? ` ${lookup.failed} addresses need review or retry.` : ''} Address lookup begins when you show the map; each batch contains at most 25 unique addresses. Map points resolved from driving routes are approximate road access points. Team positions use a distinct T marker.</p>
     </div>
-    <div className="grid gap-5 lg:grid-cols-3"><div className="lg:col-span-2 space-y-3">
+    <div className="flex items-center justify-between"><h2 className="font-semibold">Dispatch jobs ({filtered.length})</h2><button type="button" className="underline" aria-expanded={mapLayout.listOpen} onClick={mapLayout.toggleList}>{mapLayout.listOpen ? 'Collapse job and team lists' : 'Expand job and team lists'}</button></div>
+    {mapLayout.listOpen && <div className="grid gap-5 lg:grid-cols-3"><div className="lg:col-span-2 space-y-3">
       {more && <p role="status">Showing the first 500 jobs for this date.</p>}
       {!filtered.length && <p>No jobs match these filters.</p>}
       {filtered.map(job => <article key={job.id} className="rounded border bg-white p-4 space-y-2" style={{ borderLeft: `5px solid ${STATUS_COLORS[job.status] || '#6b7280'}` }}>
@@ -195,7 +200,7 @@ export default function DispatchPage() {
       </article>)}
     </div><aside className="space-y-3"><h2 className="font-semibold">Team shifts, locations and routes</h2><p className="text-sm text-gray-600">Staff start and end their shift in the mobile app. GPS updates target every {policy.intervalMinutes} minutes while on duty, including between jobs. Shift status and GPS freshness are separate. This board refreshes every 30 seconds.</p>
       {team.map(row => { const staff = { ...row, ...(roster.find(item => item.memberId === row.id) || { memberId: row.id, dutyStatus: 'unknown', location: locations.find(item => item.memberId === row.id) }) }; return <div key={row.id} className="space-y-2 rounded border bg-white p-3"><strong>{row.name}</strong><TeamLocationStatus member={staff} now={now} freshAfterSeconds={policy.freshAfterSeconds} /><button className="underline" onClick={() => changeRoute(row.id)}>Open daily route</button><StaffAvailabilityEditor companyId={company?.id} member={staff} allowed={['owner', 'manager'].includes(role)} onChanged={load} /></div>; })}
-    </aside></div>
+    </aside></div>}
     {routeMember && <section className="rounded border bg-white p-5"><button className="mb-4 underline" onClick={() => changeRoute('')}>Close route planner</button><RoutesPage key={`${date}:${routeMember}`} initialDate={date} initialMemberId={routeMember} /></section>}
   </div>{currentSelection && <DispatchJobDetails job={currentSelection} onClose={closeDetails} returnFocus={opener.current} fallbackFocus={heading.current} destination={position(currentSelection)} exceptionState={exceptions.get(currentSelection.id) || deriveJobExceptions(currentSelection, { now, timeZone: company?.timeZone })} canManageRequests={can('jobs.assign')} onExceptionChanged={exceptionChanged} onAssign={assign} assignmentTeam={assignableTeam} assigning={busy} />}</>;
 }
@@ -256,11 +261,11 @@ function DispatchJobDetails({ job, onClose, returnFocus, fallbackFocus, destinat
         else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = previousOverflow; const target = returnFocus?.isConnected === false ? fallbackFocus : returnFocus || fallbackFocus; target?.focus?.({ preventScroll: true }); };
+    window.addEventListener('keydown', onKey, true);
+    return () => { window.removeEventListener('keydown', onKey, true); document.body.style.overflow = previousOverflow; const target = returnFocus?.isConnected === false ? fallbackFocus : returnFocus || fallbackFocus; target?.focus?.({ preventScroll: true }); };
   }, [onClose, returnFocus, fallbackFocus]);
   return <div className="fixed inset-0 z-50 flex justify-end bg-gray-900/50" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }} data-testid="job-details-backdrop">
-    <section ref={panel} role="dialog" aria-modal="true" aria-labelledby="dispatch-job-title" tabIndex={-1} className="h-[100dvh] w-full max-w-lg overflow-y-auto bg-white p-5 shadow-2xl sm:p-6">
+    <section ref={panel} role="dialog" aria-modal="true" aria-labelledby="dispatch-job-title" tabIndex={-1} onKeyDown={event => { if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); onClose(); } }} className="h-[100dvh] w-full max-w-lg overflow-y-auto bg-white p-5 shadow-2xl sm:p-6">
       <div className="mb-5 flex items-start justify-between gap-4"><div><p className="text-sm text-gray-500">Job details</p><h2 id="dispatch-job-title" className="text-xl font-bold">{job.customerName || 'Customer'} · {job.serviceType || 'Service visit'}</h2></div><button ref={close} className="min-h-11 rounded border px-3 py-2" onClick={onClose}>Close details</button></div>
       <div className="space-y-5"><div className="space-y-2 rounded border p-4"><p className="font-semibold" style={{ color: STATUS_COLORS[job.status] || '#374151' }}>Status: {job.status || 'Not set'}</p><p>{job.date} · {job.time || 'Time not set'}</p><p>{jobAddress(job) || 'Service address not set'}</p>{(destination || jobAddress(job)) && <a className="inline-block underline" href={googleNavigation([{ ...job, address: jobAddress(job), location: destination }])} target="_blank" rel="noreferrer">Navigate to service location</a>}</div>
         <JobExceptionReview key={'exception-' + job.id} job={job} value={exceptionState} allowed={canManageRequests} onChanged={onExceptionChanged} onAssign={onAssign} assignmentTeam={assignmentTeam} assigning={assigning} />

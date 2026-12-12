@@ -7,6 +7,8 @@ global.IS_REACT_ACT_ENVIRONMENT=true;
 let tree,failure=null,pending=null,queries=[],invoiceCalls=[],invoiceCall=async()=>{throw Error('No invoice mutation is authorized in this suite.');};
 const record={id:'synthetic-invoice',invoiceNumber:'INV-SYNTHETIC',customerName:'Synthetic customer',dueDate:'2030-01-02',status:'sent',total:100};
 const importer=name=>{
+ if(name.endsWith('/PdfPreviewDialog'))return{__esModule:true,default:()=>null};
+ if(name.endsWith('/SelectControl'))return{__esModule:true,default:props=>React.createElement('select',props)};
  if(name==='react')return React;
  if(name==='react-hot-toast')return{__esModule:true,default:{success(){},error(){}}};
  if(name.endsWith('/useWorkspaceQuery'))return workspaceHooks;

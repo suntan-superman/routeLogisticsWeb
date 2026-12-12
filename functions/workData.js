@@ -9,7 +9,7 @@ const { schedulingHandlers } = require('./scheduling');
 const { buildInitialPlan } = require('./recurring');
 const { prepareAssignmentException, commitAssignmentException, summary: exceptionSummary } = require('./jobExceptions');
 const { appointmentPatch, isEstimateVisit } = require('./shared/appointments');
-const { propertyFor, lifecycleFor, customerArchived } = require('./shared/customerLifecycle');
+const { propertyFor, propertiesFor, normalized, lifecycleFor, customerArchived } = require('./shared/customerLifecycle');
 const { alertsForJob, propertyIdForJob, missingCriticalAcknowledgments } = require('./shared/operationalAlerts');
 const { prepareAppointmentLinks, commitAppointmentLinks } = require('./appointmentLinks');
 const { summarizeManagementAttention } = require('./shared/managementAttention');
@@ -17,7 +17,7 @@ const { checkCompanyCreation, recordCompanyCreation } = require('./companyRegist
 
 const JOB_FIELDS = ['userId', 'companyId', 'customerId', 'customerName', 'customerPhone', 'serviceType', 'serviceCategory', 'title', 'address', 'city', 'state', 'zipCode', 'serviceArea', 'date', 'time', 'windowStart', 'windowEnd', 'estimatedDuration', 'duration', 'priority', 'status', 'assignedTo', 'assignedToUid', 'assignedToName', 'assignmentNeedsAttention', 'assignmentReview', 'rescheduleRequired', 'servicePlanId', 'servicePlanDate', 'workNotes', 'actualWorkDone', 'actualHours', 'completionNotes', 'departureExceptionReason', 'completedAt', 'cancelledAt', 'cancellationReason', 'cancelledBy', 'createdAt', 'updatedAt', 'appointmentKind', 'billable', 'estimateOutcome', 'inquiryId', 'servicePropertyId', 'propertyAccessInstructions'];
 const PRICING_FIELDS = ['totalCost', 'estimatedCost', 'laborRate', 'laborHours', 'materialCost', 'materials', 'scopeOfWork', 'notes', 'description', 'servicePlanId'];
-const CUSTOMER_FIELDS = ['userId', 'companyId', 'name', 'firstName', 'lastName', 'email', 'emailNormalized', 'phone', 'phoneNumber', 'address', 'city', 'state', 'zipCode', 'postalCode', 'isActive', 'status', 'createdAt', 'updatedAt', 'lastServiceDate', 'totalJobs', 'emailConsent', 'notes', 'serviceInstructions'];
+const CUSTOMER_FIELDS = ['userId', 'companyId', 'name', 'firstName', 'lastName', 'email', 'emailNormalized', 'phone', 'phoneNumber', 'address', 'city', 'state', 'zipCode', 'postalCode', 'isActive', 'status', 'deletedAt', 'createdAt', 'updatedAt', 'lastServiceDate', 'totalJobs', 'emailConsent', 'notes', 'serviceInstructions'];
 const APPLICATION_FIELDS = ['product', 'epaRegNo', 'activeIngredient', 'amount', 'unit', 'targetPest', 'areaTreated', 'method', 'applicatorLicense', 'notes'];
 function customerVersion(value) {
   if (value instanceof Date || typeof value === 'number') {
@@ -52,9 +52,12 @@ function projectJob(id, data, role) {
     ...(hasCapability(role, 'jobs.pricing') ? pick(data, [...PRICING_FIELDS, 'invoiceBalance']) : { notes: typeof data.workNotes === 'string' ? data.workNotes : '' }) };
 }
 function projectCustomer(id, data, role) {
-  if (role === 'owner' || role === 'admin') return { ...data, lifecycle: lifecycleFor(data), id, updatedAt: customerVersion(data.updatedAt) };
+  const properties = propertiesFor(data), unique = new Set(properties.map(row => normalized(row.address)));
+  const primary = properties.find(row => row.isPrimary) || properties[0];
+  const propertySummary = { count: unique.size, primaryAddress: primary?.address || '' };
+  if (role === 'owner' || role === 'admin') return { ...data, propertySummary, lifecycle: lifecycleFor(data), id, updatedAt: customerVersion(data.updatedAt) };
   const fields = role === 'technician' ? ['name', 'firstName', 'lastName', 'phone', 'phoneNumber', 'address', 'city', 'state', 'zipCode', 'postalCode', 'serviceInstructions'] : CUSTOMER_FIELDS;
-  return { id, ...pick(data, fields), ...(role !== 'technician' ? { lifecycle: lifecycleFor(data), updatedAt: customerVersion(data.updatedAt) } : {}), ...(data.address && typeof data.address === 'object' ? { address: pick(data.address, ['street', 'line1', 'city', 'state', 'zipCode', 'postalCode']) } : {}), ...coordinates(data) };
+  return { id, ...pick(data, fields), ...(role !== 'technician' ? { propertySummary, lifecycle: lifecycleFor(data), updatedAt: customerVersion(data.updatedAt) } : {}), ...(data.address && typeof data.address === 'object' ? { address: pick(data.address, ['street', 'line1', 'city', 'state', 'zipCode', 'postalCode']) } : {}), ...coordinates(data) };
 }
 function projectCompany(id, data, role) {
   if (role === 'owner' || role === 'admin') return { ...data, id };

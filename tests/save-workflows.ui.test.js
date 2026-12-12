@@ -42,6 +42,8 @@ async function estimates(name,data) {
   throw Error('Unexpected estimate operation');
 }
 const mock = name => {
+  if(name.endsWith('/components/EstimateListPanel'))return compile('components/EstimateListPanel.jsx',mock);
+  if(name.endsWith('/components/PdfPreviewDialog'))return{__esModule:true,default:()=>null};
   if (name.endsWith('/NoteVisibilityBadge')) return { __esModule: true, default: ({ audience }) => React.createElement('span', { 'aria-label': audience === 'management' ? 'Management only' : audience === 'customer' ? 'Customer-facing' : 'Internal — management and assigned technicians' }) };
   if(name==='react')return React;
     if(name.endsWith('/useWorkspaceQuery'))return workspaceHooks;

@@ -169,21 +169,22 @@ const CalendarPage = () => {
             {/* Status Legend */}
             <div className="flex items-center space-x-4 text-sm">
               <div className="flex items-center">
-                <div className="w-3 h-3 rounded-full bg-blue-500 mr-2"></div>
+                <div className="w-3 h-3 rounded-full mr-2" style={{ backgroundColor: statusColors.scheduled }}></div>
                 <span className="text-gray-600">Scheduled</span>
               </div>
               <div className="flex items-center">
-                <div className="w-3 h-3 rounded-full bg-amber-500 mr-2"></div>
+                <div className="w-3 h-3 rounded-full mr-2" style={{ backgroundColor: statusColors['in-progress'] }}></div>
                 <span className="text-gray-600">In Progress</span>
               </div>
               <div className="flex items-center">
-                <div className="w-3 h-3 rounded-full bg-green-500 mr-2"></div>
+                <div className="w-3 h-3 rounded-full mr-2" style={{ backgroundColor: statusColors.completed }}></div>
                 <span className="text-gray-600">Completed</span>
               </div>
               <div className="flex items-center">
-                <div className="w-3 h-3 rounded-full bg-red-500 mr-2"></div>
+                <div className="w-3 h-3 rounded-full mr-2" style={{ backgroundColor: statusColors.cancelled }}></div>
                 <span className="text-gray-600">Cancelled</span>
               </div>
+              <div className="flex items-center"><div className="w-3 h-3 rounded-full mr-2" style={{ backgroundColor: statusColors['on-hold'] }}></div><span className="text-gray-600">On hold</span></div>
             </div>
           </div>
         </div>

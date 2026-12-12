@@ -13,6 +13,7 @@ const {
   StandardFonts,
   rgb
 } = require('pdf-lib');
+const { pdfText, documentDate, rightText, documentFooters } = require('./shared/documentPresentation');
 const {
   accessScope,
   requireCapability,
@@ -133,7 +134,7 @@ const scoped = (scope, data) => !!data && (scope.companyId ? data.companyId === 
 const managed = (scope, row) => {
   if (!row.exists || !scoped(scope, row.data())) fail('permission-denied', 'Estimate is not available in your workspace.');
 };
-const printable = value => String(value || '').replace(/[^\x20-\x7e\xa0-\xff\n]/g, '?');
+const printable = value => pdfText(value, { multiline: true });
 const brandColor = (value, fallback = '#087c60') => {
   const hex = /^#[0-9a-f]{6}$/i.test(value || '') ? value : fallback;
   return rgb(...[1, 3, 5].map(index => parseInt(hex.slice(index, index + 2), 16) / 255));
@@ -222,11 +223,8 @@ async function createEstimatePdf(estimate, company, photos = [], logo = null) {
   line(`Prepared for: ${estimate.recipient.name}`);
   if (estimate.recipient.address) line(estimate.recipient.address);
   if (estimate.serviceProperty?.address) line(`Service property: ${estimate.serviceProperty.address}`);
-  if (dateString(estimate.createdAt)) {
-    const day = require('./shared/documentNumbers').localDocumentDay(estimate.createdAt, company.timeZone || 'America/Los_Angeles');
-    line(`Created: ${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6)}`);
-  }
-  line(`Valid until: ${estimate.validUntil.slice(0, 10)}`);
+  if (dateString(estimate.createdAt)) line(`Created: ${documentDate(estimate.createdAt, company.timeZone)}`);
+  line(`Valid until: ${documentDate(estimate.validUntil.slice(0, 10))}`);
   line('Scope of work', {
     strong: true
   });
@@ -256,9 +254,9 @@ async function createEstimatePdf(estimate, company, photos = [], logo = null) {
   const tableHead = () => {
     if (pdf.getPageCount() > 1) line(`Estimate ${estimate.estimateNumber || 'draft'} · continued`, { size: 9, color: secondary });
     page.drawText('DESCRIPTION', { x: 44, y, size: 8, font: bold, color: secondary });
-    page.drawText('QTY', { x: 392, y, size: 8, font: bold, color: secondary });
-    page.drawText('RATE', { x: 442, y, size: 8, font: bold, color: secondary });
-    page.drawText('AMOUNT', { x: 518, y, size: 8, font: bold, color: secondary });
+    rightText(page, 'QTY', 425, y, bold, 8, secondary);
+    rightText(page, 'RATE', 490, y, bold, 8, secondary);
+    rightText(page, 'AMOUNT', 568, y, bold, 8, secondary);
     y -= 17;
   };
   tableHead();
@@ -268,11 +266,11 @@ async function createEstimatePdf(estimate, company, photos = [], logo = null) {
     const rowHeight = description.length * 14 + (item.discountCents ? 13 : 0) + 10;
     if (y < 56 + rowHeight || estimate.lineItems.length - index <= 4 && y < 280) { next(); tableHead(); }
     const top = y;
-    page.drawText(printable(String(item.quantity)), { x: 392, y: top, size: 9, font, color: secondary });
-    page.drawText(`$${item.unitPrice.toFixed(2)}`, { x: 442, y: top, size: 9, font, color: secondary });
+    rightText(page, String(item.quantity), 425, top, font, 9, secondary);
+    rightText(page, `$${item.unitPrice.toFixed(2)}`, 490, top, font, 9, secondary);
     const amount = `$${(item.amountCents / 100).toFixed(2)}`;
-    page.drawText(amount, { x: 568 - bold.widthOfTextAtSize(amount, 10), y: top, size: 10, font: bold, color: primary });
-    for (const part of description) { page.drawText(part, { x: 44, y, size: 10, font, color: rgb(.12, .16, .18) }); y -= 14; }
+    rightText(page, amount, 568, top, bold, 10, primary);
+    for (const part of description) { if (y < 60) { next(); tableHead(); } page.drawText(part, { x: 44, y, size: 10, font, color: rgb(.12, .16, .18) }); y -= 14; }
     if (item.discountCents) { page.drawText(`Includes $${(item.discountCents / 100).toFixed(2)} discount`, { x: 44, y, size: 8, font, color: secondary }); y -= 13; }
     y -= 10;
   }
@@ -282,13 +280,17 @@ async function createEstimatePdf(estimate, company, photos = [], logo = null) {
     line(`${estimate.estimateNumber || 'Draft'} · Version ${estimate.version} · ${estimate.recipient.name}`, { size: 9, color: secondary });
     y -= 10;
   }
-  if (estimate.discountCents) line(`Services: $${((estimate.grossSubtotalCents || estimate.subtotalCents + estimate.discountCents) / 100).toFixed(2)}    Discounts: -$${(estimate.discountCents / 100).toFixed(2)}`);
-  line(`Subtotal: $${(estimate.subtotalCents / 100).toFixed(2)}`);
-  line(`Tax (${estimate.taxRate}%): $${(estimate.taxCents / 100).toFixed(2)}`);
-  line(`Total: $${(estimate.totalCents / 100).toFixed(2)} USD`, {
-    size: 16,
-    strong: true
-  });
+  const amountLine = (label, amount, prominent = false) => {
+    if (y < 85) next();
+    const size = prominent ? 16 : 11, selected = prominent ? bold : font;
+    page.drawText(label, { x: 330, y, size, font: selected, color: prominent ? primary : secondary });
+    rightText(page, amount, 568, y, selected, size, prominent ? primary : secondary);
+    y -= size + 9;
+  };
+  if (estimate.discountCents) { amountLine('Services', `$${((estimate.grossSubtotalCents || estimate.subtotalCents + estimate.discountCents) / 100).toFixed(2)}`); amountLine('Discounts', `-$${(estimate.discountCents / 100).toFixed(2)}`); }
+  amountLine('Subtotal', `$${(estimate.subtotalCents / 100).toFixed(2)}`);
+  amountLine(`Tax (${estimate.taxRate}%)`, `$${(estimate.taxCents / 100).toFixed(2)}`);
+  amountLine('Estimated total', `$${(estimate.totalCents / 100).toFixed(2)}`, true);
   if (estimate.notes) {
     line('Notes', {
       strong: true
@@ -317,11 +319,7 @@ async function createEstimatePdf(estimate, company, photos = [], logo = null) {
   line('Customer approval confirms the scope and quoted total for this version. Scheduling is confirmed separately.', {
     size: 9
   });
-  pdf.getPages().forEach((sheet, index) => {
-    sheet.drawLine({ start: { x: 44, y: 43 }, end: { x: 568, y: 43 }, thickness: 0.6, color: secondary });
-    sheet.drawText(printable(companyName).slice(0, 60), { x: 44, y: 28, size: 8, font, color: secondary });
-    sheet.drawText(`Page ${index + 1} of ${pdf.getPageCount()}`, { x: 510, y: 28, size: 8, font, color: secondary });
-  });
+  documentFooters(pdf, { name: companyName, number: estimate.estimateNumber, font, color: secondary, left: 44, right: 568 });
   const bytes = Buffer.from(await pdf.save());
   if (bytes.length > PDF_LIMIT) fail('resource-exhausted', 'Estimate PDF is too large. Reduce the attached photos.');
   return bytes;

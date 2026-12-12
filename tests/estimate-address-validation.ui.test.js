@@ -26,6 +26,8 @@ function compile(relative) {
   if (cache.has(relative)) return cache.get(relative);
   const module = { exports: {} };
   const mock = name => {
+    if (name.endsWith('/components/EstimateListPanel')) return compile('components/EstimateListPanel.jsx');
+    if (name.endsWith('/components/PdfPreviewDialog')) return { __esModule: true, default: () => null };
     if (name === 'react') return React;
     if (name.endsWith('/NoteVisibilityBadge')) return { __esModule: true, default: ({ audience }) => React.createElement('span', { 'aria-label': audience === 'management' ? 'Management only' : audience === 'customer' ? 'Customer-facing' : 'Internal — management and assigned technicians' }) };
     if(name.endsWith('/useWorkspaceQuery'))return workspaceHooks;

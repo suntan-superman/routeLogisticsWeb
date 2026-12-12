@@ -33,6 +33,7 @@ import { httpsCallable } from 'firebase/functions';
 import { functions } from '../services/firebase';
 
 const customerForm = (customer = {}) => ({name:customer.name || '',email:customer.email || '',phone:displayPhone(customer.phone),address:customer.address || '',city:customer.city || '',state:customer.state || '',zipCode:customer.zipCode || '',notes:customer.notes || '',isActive:customer.isActive !== false,emailConsent:customer.emailConsent === true});
+const notArchived = customer => customer.isActive !== false && !customer.deletedAt && !['inactive', 'deleted', 'archived'].includes(customer.status);
 const customerSnapshot = data => JSON.stringify(customerForm(data));
 const EMPTY_CUSTOMERS = [];
 
@@ -150,9 +151,9 @@ const CustomerManagementPage = () => {
 
     // Apply active/inactive filter
     if (activeFilter === 'active') {
-      filtered = filtered.filter(customer => customer.isActive);
+      filtered = filtered.filter(notArchived);
     } else if (activeFilter === 'inactive') {
-      filtered = filtered.filter(customer => !customer.isActive);
+      filtered = filtered.filter(customer => !notArchived(customer));
     }
 
     // Apply sorting
@@ -408,7 +409,7 @@ const CustomerManagementPage = () => {
               </div>
               <div className="ml-5 w-0 flex-1">
                 <dl>
-                  <dt className="text-sm font-medium text-gray-500 truncate">Unarchived customers</dt>
+                  <dt className="text-sm font-medium text-gray-500 truncate">Not archived</dt>
                   <dd className="text-lg font-medium text-gray-900">{stats.activeCustomers}</dd>
                 </dl>
               </div>
@@ -458,7 +459,7 @@ const CustomerManagementPage = () => {
               className="px-3 py-2 border border-gray-300 rounded-md focus:ring-primary-500 focus:border-primary-500"
             >
               <option value="all">All Customers</option>
-              <option value="active">Unarchived only</option>
+              <option value="active">Not archived only</option>
               <option value="inactive">Archived only</option>
             </SelectControl>
             
@@ -546,16 +547,17 @@ const CustomerManagementPage = () => {
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
                       <div className="text-sm text-gray-900">
-                        {customer.address ? `${customer.address}, ${customer.city}, ${customer.state} ${customer.zipCode}` : '-'}
+                        {customer.propertySummary?.primaryAddress || (customer.address ? `${customer.address}, ${customer.city}, ${customer.state} ${customer.zipCode}` : 'No service property')}
                       </div>
+                      {customer.propertySummary?.count > 1 && <div className="text-xs text-gray-500">{customer.propertySummary.count} service properties</div>}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
                       <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${
-                        customer.isActive 
+                        notArchived(customer)
                           ? 'bg-green-100 text-green-800' 
                           : 'bg-gray-100 text-gray-800'
                       }`}>
-                        {customer.isActive ? 'Unarchived' : 'Archived'}
+                        {notArchived(customer) ? 'Not archived' : 'Archived'}
                       </span>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
@@ -572,7 +574,7 @@ const CustomerManagementPage = () => {
                         >
                           <PencilIcon className="h-4 w-4" />
                         </button>}
-                        {canManage() && (customer.isActive ? (
+                        {canManage() && (notArchived(customer) ? (
                           <button
                             onClick={() => handleDeleteCustomer(customer.id)}
                             className="text-red-600 hover:text-red-900"
@@ -930,11 +932,11 @@ const CustomerManagementPage = () => {
                       <dt className="text-sm font-medium text-gray-500">Archive status</dt>
                       <dd className="text-sm">
                         <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${
-                          selectedCustomer.isActive 
+                          notArchived(selectedCustomer)
                             ? 'bg-green-100 text-green-800' 
                             : 'bg-gray-100 text-gray-800'
                         }`}>
-                          {selectedCustomer.isActive ? 'Unarchived' : 'Archived'}
+                          {notArchived(selectedCustomer) ? 'Not archived' : 'Archived'}
                         </span>
                       </dd>
                     </div>

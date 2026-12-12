@@ -77,9 +77,7 @@ const Layout = ({ children }) => {
           <div className="flex h-16 shrink-0 items-center justify-between px-4">
             <div className="flex items-center">
               <div className="flex-shrink-0">
-                <div className="h-8 w-8 bg-primary-500 rounded-lg flex items-center justify-center">
-                  <span className="text-white font-bold text-sm">RL</span>
-                </div>
+                <img src="/logos/route-logistics-approved-circular-logo.png" alt="" className="h-8 w-8 rounded-full object-contain" />
               </div>
               <div className="ml-3">
                 <h1 className="text-lg font-semibold text-gray-900">Route Logistics</h1>
@@ -143,9 +141,7 @@ const Layout = ({ children }) => {
           <div className="flex h-16 shrink-0 items-center px-4">
             <div className="flex items-center">
               <div className="flex-shrink-0">
-                <div className="h-8 w-8 bg-primary-500 rounded-lg flex items-center justify-center">
-                  <span className="text-white font-bold text-sm">RL</span>
-                </div>
+                <img src="/logos/route-logistics-approved-circular-logo.png" alt="" className="h-8 w-8 rounded-full object-contain" />
               </div>
               <div className="ml-3">
                 <h1 className="text-lg font-semibold text-gray-900">Route Logistics</h1>

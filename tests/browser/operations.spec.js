@@ -14,7 +14,7 @@ const laterDate = () => {
 };
 const annotate = (...ids) => test.info().annotations.push({ type: 'acceptance', description: ids.join(', ') });
 const customerRow = (page, name) => page.getByRole('row').filter({ has: page.getByText(name, { exact: true }) });
-const estimateCard = (page, title) => page.locator('article').filter({ has: page.getByRole('heading', { name: title, exact: true }) });
+const estimateCard = (page, title) => page.locator('tr').filter({ hasText: title });
 
 test('PW-NOTES-01 technician note replay is idempotent and Jobs/Dispatch share work details', async ({ page, scenario }) => {
   annotate('DSP-003', 'SEC-002', 'SEC-003', 'FR-001');
@@ -156,7 +156,7 @@ test('PW-UI-01 @smoke dropdowns use green searchable options and preserve keyboa
   await expect(form.getByRole('tab',{name:'Job & Property'})).toHaveAttribute('aria-selected','true');
   await chooseCustomer(form,scenario.customerName);
   await selectValue(form.getByRole('combobox',{name:'Service type',exact:true}),'Pest Control');
-  await expect(form.getByText('Loading service properties…')).toHaveCount(0);
+  await expect(form.getByRole('combobox', { name: 'Saved service property', exact: true })).toBeVisible();
   await page.screenshot({path:'test-results/schedule-new-job-desktop.png'});
   await page.setViewportSize({width:390,height:844});
   await expect(form).toBeVisible();
@@ -217,16 +217,19 @@ test('PW-SYNC-01 @smoke an authorized field completion refreshes Jobs counts wit
 
 async function openSeedEstimate(page, scenario) {
   await page.goto('/estimates');
-  await expect(page.getByRole('heading', { name: 'Photo estimates', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Estimate Management', exact: true })).toBeVisible();
   await estimateCard(page, scenario.estimateTitle).getByRole('button', { name: 'Open estimate', exact: true }).click();
-  await expect(page.getByRole('heading', { name: /^Version 1 · / })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Estimate Details', exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: /Review & Send/ }).click();
 }
 
 async function checkProperty(scope, address, outcome) {
   const input = scope.getByLabel('Service property address', { exact: true });
   const unlock = scope.getByRole('button', { name: 'Enable Editing', exact: true });
-  if (await input.isDisabled() && await unlock.count()) await unlock.click();
-  await input.fill(address);
+  if (await input.inputValue() !== address) {
+    if (await input.isDisabled() && await unlock.count()) await unlock.click();
+    await input.fill(address);
+  }
   await scope.getByRole('button', { name: 'Check service property', exact: true }).click();
   await expect(scope.getByText(outcome, { exact: true })).toBeVisible();
 }
@@ -251,13 +254,16 @@ async function setSyntheticCustomerAddress(page, scenario) {
 }
 
 async function openAddressJob(page, scenario, title) {
+  await scenario.configureService(title);
   await page.goto('/jobs');
   await page.getByRole('button', { name: 'New Job', exact: true }).click();
   const form = page.locator('form').filter({ has: page.getByRole('heading', { name: 'Schedule New Job', exact: true }) });
   await chooseCustomer(form, scenario.customerName);
-  await form.getByPlaceholder('e.g. General Pest Control', { exact: true }).fill(title);
+  await selectValue(form.getByRole('combobox', { name: 'Service type', exact: true }), title);
+  await form.getByRole('tab', { name: 'Schedule', exact: true }).click();
   await form.locator('input[type="date"]').fill(laterDate());
   await chooseTime(form, 'Start time', '10:45');
+  await form.getByRole('tab', { name: 'Job & Property', exact: true }).click();
   return form;
 }
 
@@ -396,17 +402,19 @@ test('PW-OPS-06 manager schedules an eligible property and the job appears on di
   annotate('DSP-002', 'DSP-003', 'DEF-JOBS-DATE');
   expect(await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone)).toBe('America/Los_Angeles');
   await signIn(page, scenario.accounts.manager);
+  const service = `Browser scheduled service ${scenario.ids.companyId}`;
+  await scenario.configureService(service);
   await page.goto('/jobs');
   await page.getByRole('button', { name: 'New Job', exact: true }).click();
   const form = page.locator('form').filter({ has: page.getByRole('heading', { name: 'Schedule New Job', exact: true }) });
-  const service = `Browser scheduled service ${scenario.ids.companyId}`;
   const date = '2026-11-14';
   const displayedDate = 'Nov 14, 2026';
   await chooseCustomer(form, scenario.customerName);
-  await form.getByPlaceholder('e.g. General Pest Control', { exact: true }).fill(service);
+  await selectValue(form.getByRole('combobox', { name: 'Service type', exact: true }), service);
+  await checkProperty(form, insideAddress(scenario), 'Property is inside coverage');
+  await form.getByRole('tab', { name: 'Schedule', exact: true }).click();
   await form.locator('input[type="date"]').fill(date);
   await chooseTime(form, 'Start time', '14:30');
-  await checkProperty(form, insideAddress(scenario), 'Property is inside coverage');
   await form.getByRole('button', { name: 'Schedule Job', exact: true }).click();
   const savedMessage = page.getByText('Job scheduled', { exact: true });
   const pastDateConfirmation = form.getByRole('button', { name: 'Schedule anyway', exact: true });
@@ -482,15 +490,18 @@ test('PW-OPS-08 owner saves service coverage and receives inside and outside pro
   const existingJob = await scenario.read('jobs', scenario.ids.jobId);
   await signIn(page, scenario.accounts.owner);
   await page.goto('/company-setup');
+  await page.getByRole('tab', { name: /Service Areas/ }).click();
   const settings = page.getByRole('region', { name: 'Service area settings', exact: true });
   await expect(settings.getByRole('button', { name: 'Save service areas', exact: true })).toBeDisabled();
   await settings.getByLabel('Default company coverage ZIP codes', { exact: true }).fill('94043, 94040');
   await settings.getByRole('button', { name: 'Save service areas', exact: true }).click();
   await expect(settings.getByText('Service areas saved. Existing appointments and history are unchanged.', { exact: true })).toBeVisible();
   await expect(settings.getByRole('button', { name: 'Save service areas', exact: true })).toBeDisabled();
+  await settings.getByText('Check a service property', { exact: true }).click();
   await checkProperty(settings, insideAddress(scenario), 'Property is inside coverage');
   await checkProperty(settings, outsideAddress(scenario), 'Property is outside coverage');
   await page.reload();
+  await page.getByRole('tab', { name: /Service Areas/ }).click();
   // The server normalizes and sorts ZIP codes before persisting the policy.
   await expect(settings.getByLabel('Default company coverage ZIP codes', { exact: true })).toHaveValue('94040, 94043');
   expect(await scenario.read('jobs', scenario.ids.jobId)).toEqual(existingJob);
@@ -505,9 +516,10 @@ test('PW-OPS-09 owner creates an estimate with server-calculated tax and persist
   await selectValue(page.getByRole('combobox', { name: 'Company customer', exact: true }), scenario.ids.customerId);
   await page.getByLabel('Estimate title', { exact: true }).fill(title);
   await page.getByLabel('Service type', { exact: true }).fill('Synthetic browser maintenance');
+  await checkProperty(page, insideAddress(scenario), 'Property is inside coverage');
+  await page.getByRole('tab', { name: /Scope & Pricing/ }).click();
   await page.getByLabel('Scope of work', { exact: true }).fill('Synthetic emulator-only scope. No actual service or accounting export.');
   await page.getByLabel('Tax rate (%)', { exact: true }).fill('7.5');
-  await checkProperty(page, insideAddress(scenario), 'Property is inside coverage');
   await page.getByLabel('Description', { exact: true }).nth(0).fill('Synthetic labor');
   await page.getByLabel('Quantity', { exact: true }).nth(0).fill('2');
   await page.getByLabel('Unit price ($)', { exact: true }).nth(0).fill('75.25');
@@ -516,14 +528,15 @@ test('PW-OPS-09 owner creates an estimate with server-calculated tax and persist
   await page.getByLabel('Unit price ($)', { exact: true }).nth(1).fill('10.10');
   await page.getByRole('button', { name: 'Save estimate version', exact: true }).click();
   await expect(page.getByText('Estimate saved. Totals and version were calculated on the server.', { exact: true })).toBeVisible();
-  await expect(page.getByText('Server total $194.36', { exact: true })).toBeVisible();
+  await expect(page.getByText('Saved total: $194.36', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save estimate version', exact: true })).toBeDisabled();
   const records = (await scenario.list('estimates')).filter(estimate => estimate.title === title);
   expect(records).toHaveLength(1);
   expect(records[0]).toMatchObject({ companyId: scenario.ids.companyId, status: 'draft', version: 1, subtotalCents: 18080, taxCents: 1356, totalCents: 19436 });
   await page.reload();
   await estimateCard(page, title).getByRole('button', { name: 'Open estimate', exact: true }).click();
-  await expect(page.getByText('Server total $194.36', { exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: /Scope & Pricing/ }).click();
+  await expect(page.getByText('Saved total: $194.36', { exact: true })).toBeVisible();
 });
 
 test('PW-OPS-10 estimate PDF downloads from the authorized callable as an actual PDF', async ({ page, scenario }) => {
@@ -533,7 +546,7 @@ test('PW-OPS-10 estimate PDF downloads from the authorized callable as an actual
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download estimate PDF', exact: true }).click();
   const download = await downloadPromise;
-  expect(download.suggestedFilename()).toBe(`estimate-${scenario.ids.estimateId}-v1.pdf`);
+  expect(download.suggestedFilename()).toBe(`${(await scenario.read('estimates', scenario.ids.estimateId)).estimateNumber}-v1.pdf`);
   expect(await download.failure()).toBeNull();
   const file = await readFile(await download.path());
   expect(file.subarray(0, 5).toString('ascii')).toBe('%PDF-');

@@ -589,7 +589,7 @@ const JobManagementPage = () => {
               <option value="date">Sort by Date</option>
               <option value="status">Sort by Status</option>
               <option value="customer">Sort by Customer</option>
-              <option value="cost">Sort by Cost</option>
+              <option value="cost">Sort by Customer Price</option>
             </SelectControl>
           </div>
         </div>
@@ -624,7 +624,7 @@ const JobManagementPage = () => {
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Schedule</th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Assigned To</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Cost</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Customer Price</th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
                 </tr>
               </thead>
@@ -786,7 +786,7 @@ const JobManagementPage = () => {
                 </div>
                 
                 {!isEstimateVisit(selectedJob) && <div className="bg-gray-50 p-4 rounded-md">
-                  <h5 className="text-sm font-medium text-gray-700 mb-2">Total Cost</h5>
+                  <h5 className="text-sm font-medium text-gray-700 mb-2">Customer Price</h5>
                   <p className="text-lg font-semibold text-gray-900">{formatCurrency(selectedJob.totalCost)}</p>
                 </div>}
                 <OperationalAlerts key={`alerts-${selectedJob.id}`} target="job" jobId={selectedJob.id} assigneeName={selectedJob.assignedToName} initialAlerts={selectedJob.operationalAlerts || []} canManage={can('jobs.schedule')} />

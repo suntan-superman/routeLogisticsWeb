@@ -7,9 +7,10 @@ const { documentId, rateLimit } = require('./security');
 const { publicSnapshot, assertCurrentInvoice } = require('./shared/invoiceV2');
 const { fingerprint } = require('./shared/invoiceMath');
 const { loadLogo } = require('./companyLogo');
+const { pdfText, documentDate, rightText, documentFooters } = require('./shared/documentPresentation');
 
 const dollars = cents => `$${(cents / 100).toFixed(2)}`;
-const text = value => String(value ?? '').replace(/[\r\n\t]+/g, ' ').normalize('NFKD').replace(/[^\x20-\x7e]/g, '?').slice(0, 2000);
+const text = value => pdfText(String(value ?? '').replace(/[\r\n\t]+/g, ' ')).slice(0, 2000);
 function wrap(value, font, size, width) {
   const words = text(value).split(/\s+/).flatMap(word => {
     const pieces = [], chars = [...word]; let part = '';
@@ -65,7 +66,7 @@ async function buildInvoicePdf(snapshot, { preview = false, photoProvider = null
   y -= 16;
   line(preview ? 'INVOICE PREVIEW — NOT ISSUED' : 'INVOICE', { size: 18, bold: true, color: green });
   line(`Number: ${snapshot.invoiceNumber || 'Assigned when issued'}`);
-  line(`Issued: ${snapshot.issueDate}    Due: ${snapshot.dueDate}`);
+  line(`Issued: ${documentDate(snapshot.issueDate)}    Due: ${documentDate(snapshot.dueDate)}`);
   y -= 12;
   line('BILL TO', { bold: true, color: green });
   line(snapshot.customer.name);
@@ -74,27 +75,46 @@ async function buildInvoicePdf(snapshot, { preview = false, photoProvider = null
   if (snapshot.propertyAddress) { y -= 8; line('SERVICE PROPERTY', { bold: true, color: green }); line(snapshot.propertyAddress); }
   if (snapshot.serviceSummary) { y -= 8; line('SERVICE SUMMARY', { bold: true, color: green }); line(snapshot.serviceSummary); }
   y -= 18;
-  line('ITEMIZED SERVICES', { bold: true, color: green });
+  const itemHeader = () => {
+    if (y < 85) newPage();
+    page.drawText('SERVICE', { x: 50, y, size: 8, font: bold, color: muted });
+    rightText(page, 'QTY', 410, y, bold, 8, muted);
+    rightText(page, 'RATE', 478, y, bold, 8, muted);
+    rightText(page, 'AMOUNT', 562, y, bold, 8, muted);
+    y -= 18;
+  };
+  itemHeader();
   for (const item of snapshot.lineItems) {
-    const amount = dollars(item.amountCents), qty = `${item.quantity} x ${dollars(item.unitPriceCents)}`;
-    const parts = wrap(`${item.description}  (${qty}${item.discountCents ? `, discount ${dollars(item.discountCents)}` : ''})`, regular, 10, 400);
-    if (y < 65 + Math.min(parts.length, 3) * 15) newPage();
-    page.drawText(amount, { x: width - 50 - bold.widthOfTextAtSize(amount, 10), y, size: 10, font: bold, color: dark });
-    for (const part of parts) line(part, { size: 10, width: 400 });
-    y -= 3;
+    const parts = wrap(item.description, regular, 10, 310);
+    if (y < 85) { newPage(); itemHeader(); }
+    rightText(page, String(item.quantity), 410, y, regular, 9, muted);
+    rightText(page, dollars(item.unitPriceCents), 478, y, regular, 9, muted);
+    rightText(page, dollars(item.amountCents), 562, y, bold, 10, dark);
+    for (const part of parts) {
+      if (y < 65) { newPage(); itemHeader(); }
+      page.drawText(part, { x: 50, y, size: 10, font: regular, color: dark }); y -= 15;
+    }
+    if (item.discountCents) { if (y < 65) { newPage(); itemHeader(); } line(`Discount included: ${dollars(item.discountCents)}`, { size: 8, color: muted, width: 310 }); }
+    y -= 5;
   }
   y -= 12;
-  if (snapshot.discountCents) { line(`Services: ${dollars(snapshot.grossSubtotalCents)}`); line(`Discounts: -${dollars(snapshot.discountCents)}`); }
-  line(`Subtotal: ${dollars(snapshot.subtotalCents)}`, { bold: true });
-  line(`Tax (${snapshot.taxRate}%): ${dollars(snapshot.taxCents)}`);
-  line(`Total: ${dollars(snapshot.totalCents)} USD`, { size: 14, bold: true, color: green });
+  const amountLine = (label, amount, { prominent = false } = {}) => {
+    if (y < 75) newPage();
+    const size = prominent ? 14 : 10, selected = prominent ? bold : regular, ink = prominent ? green : dark;
+    page.drawText(text(label), { x: 350, y, size, font: selected, color: ink });
+    rightText(page, amount, 562, y, selected, size, ink); y -= size + (prominent ? 12 : 8);
+  };
+  if (snapshot.discountCents) { amountLine('Services', dollars(snapshot.grossSubtotalCents)); amountLine('Discounts', `-${dollars(snapshot.discountCents)}`); }
+  amountLine('Subtotal', dollars(snapshot.subtotalCents));
+  amountLine(`Tax (${snapshot.taxRate}%)`, dollars(snapshot.taxCents));
+  amountLine('Total', dollars(snapshot.totalCents), { prominent: true });
   if (!preview && paymentSummary && Number.isSafeInteger(paymentSummary.paidCents) && Number.isSafeInteger(paymentSummary.creditCents)
     && Number.isSafeInteger(paymentSummary.balanceCents) && paymentSummary.paidCents >= 0 && paymentSummary.creditCents >= 0
     && paymentSummary.balanceCents >= 0 && paymentSummary.paidCents + paymentSummary.creditCents + paymentSummary.balanceCents === snapshot.totalCents) {
     y -= 8;
-    line(`Applied payments: -${dollars(paymentSummary.paidCents)}`);
-    if (paymentSummary.creditCents) line(`Applied credits: -${dollars(paymentSummary.creditCents)}`);
-    line(`Remaining balance: ${dollars(paymentSummary.balanceCents)}`, { size: 12, bold: true, color: green });
+    amountLine('Applied payments', `-${dollars(paymentSummary.paidCents)}`);
+    if (paymentSummary.creditCents) amountLine('Applied credits', `-${dollars(paymentSummary.creditCents)}`);
+    amountLine('Balance due', dollars(paymentSummary.balanceCents), { prominent: true });
   }
   if (snapshot.paymentTerms) { y -= 10; line('PAYMENT TERMS', { bold: true, color: green }); line(snapshot.paymentTerms); }
   if (photoProvider) for (const photo of snapshot.approvedPhotos || []) {
@@ -107,11 +127,7 @@ async function buildInvoicePdf(snapshot, { preview = false, photoProvider = null
     const scaled = image.scale(Math.min(500 / image.width, 620 / image.height));
     page.drawImage(image, { x: 50, y: Math.max(65, y - scaled.height), width: scaled.width, height: scaled.height });
   }
-  pdf.getPages().forEach((sheet, index) => {
-    sheet.drawLine({ start: { x: 50, y: 43 }, end: { x: 562, y: 43 }, thickness: .6, color: muted });
-    sheet.drawText(text(snapshot.business.name || 'Service provider').slice(0, 60), { x: 50, y: 28, size: 8, font: regular, color: muted });
-    sheet.drawText(`Page ${index + 1} of ${pdf.getPageCount()}`, { x: 500, y: 28, size: 9, font: regular, color: muted });
-  });
+  documentFooters(pdf, { name: snapshot.business.name, number: snapshot.invoiceNumber, font: regular, color: muted, left: 50, right: 562 });
   return Buffer.from(await pdf.save());
 }
 

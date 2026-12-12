@@ -23,6 +23,7 @@ test('masked Windows WebView2 hosts are identified without blocking Chrome or Ed
   assert.equal(getUnsupportedWebPushBrowser(maskedBrowser, { chrome: { webview: {} } }), 'windows-webview2');
   assert.equal(getUnsupportedWebPushBrowser(maskedBrowser, { chrome: {} }), null);
   assert.match(getUnsupportedWebPushMessage('windows-webview2'), /WebView2.*does not support web push/i);
+  assert.equal(getUnsupportedWebPushBrowser({ ...maskedBrowser, serviceWorker: {} }, { chrome: { webview: {} }, PushManager: function PushManager() {} }), null);
 });
 
 test('DuckDuckGo client hints are recognized when the regular user agent is masked', () => {

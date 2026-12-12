@@ -24,6 +24,16 @@ test('customer service instructions remain available while private customer note
   const view = projectCustomer('test-customer', { name: 'Synthetic customer', notes: 'PRIVATE BILLING', serviceInstructions: 'Keep the gate closed', invoiceBalance: 50, history: ['PRIVATE'] }, 'technician');
   assert.equal(view.serviceInstructions, 'Keep the gate closed'); assert.equal(view.notes, undefined); assert.equal(view.invoiceBalance, undefined); assert.equal(view.history, undefined);
 });
+test('customer property summary uses selected primary and deduplicates legacy address', () => {
+  const customer = { companyId: 'tenant-a', address: '100 Example St', city: 'Bakersfield', state: 'CA', serviceProperties: [
+    { id: 'duplicate', address: '100 Example St, Bakersfield, CA' },
+    { id: 'second', address: '200 Example St, Bakersfield, CA' },
+  ], primaryPropertyId: 'second' };
+  const view = projectCustomer('customer-a', customer, 'manager');
+  assert.equal(view.propertySummary.primaryAddress, '200 Example St, Bakersfield, CA');
+  assert.equal(view.propertySummary.count, 2);
+  assert.equal(view.serviceProperties, undefined);
+});
 
 test('closed-day scheduling reason reaches management without leaking private metadata to technicians', () => {
   const job = { status: 'scheduled', date: '2030-01-06', rescheduleRequired: true, schedulingAttention: { code: 'closed-day', reason: 'Company closed on Sunday', suggestedDate: '2030-01-07', privateNote: 'PRIVATE' } };

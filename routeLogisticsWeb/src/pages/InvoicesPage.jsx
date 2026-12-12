@@ -13,6 +13,8 @@ import InvoiceLedgerDialog from '../components/InvoiceLedgerDialog';
 import InvoiceEditorDialog from '../components/InvoiceEditorDialog';
 import { useWorkspaceQuery, useInvalidateWorkspace } from '../hooks/useWorkspaceQuery';
 import { workspaceAccessError } from '../services/workspaceQueryPolicy';
+import PdfPreviewDialog from '../components/PdfPreviewDialog';
+import SelectControl from '../components/SelectControl';
 
 const money = (n) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(n || 0);
 
@@ -37,6 +39,7 @@ const InvoicesPage = () => {
   const invoices = invoiceQuery.data?.invoices || EMPTY_INVOICES, loading = invoiceQuery.isPending;
   const invalidate = useInvalidateWorkspace();
   const [filter, setFilter] = useState('all');
+  const [search, setSearch] = useState(''), [dateFrom, setDateFrom] = useState(''), [dateTo, setDateTo] = useState(''), [sort, setSort] = useState('newest');
   const [paymentInvoice, setPaymentInvoice] = useState(null);
   const [historyInvoice, setHistoryInvoice] = useState(null);
   const [ledgerInvoice, setLedgerInvoice] = useState(null);
@@ -124,7 +127,26 @@ const InvoicesPage = () => {
     return s;
   }, [invoices]);
 
-  const shown = invoices.filter((i) => filter === 'all' || (filter === 'overdue' ? isOverdue(i) : i.status === filter));
+  const shown = invoices.filter(i => {
+    const query = search.trim().toLowerCase();
+    const date = String(i.issueDate || i.createdAt || '').slice(0, 10);
+    return (filter === 'all' || (filter === 'overdue' ? isOverdue(i) : i.status === filter))
+      && (!query || [i.invoiceNumber, i.customerName].some(value => String(value || '').toLowerCase().includes(query)))
+      && (!dateFrom || date >= dateFrom) && (!dateTo || date <= dateTo);
+  }).sort((a, b) => {
+    if (sort === 'customer') return String(a.customerName || '').localeCompare(String(b.customerName || ''));
+    if (sort === 'due') return String(a.dueDate || '').localeCompare(String(b.dueDate || ''));
+    return (sort === 'oldest' ? 1 : -1) * String(a.issueDate || a.createdAt || '').localeCompare(String(b.issueDate || b.createdAt || ''));
+  });
+  const exportCsv = () => {
+    const cell = value => {
+      const safe = String(value ?? '').replace(/^[=+\-@\t\r]/, match => `'${match}`);
+      return `"${safe.replaceAll('"', '""')}"`;
+    };
+    const lines = [['Invoice number', 'Customer', 'Issue date', 'Due date', 'Status', 'Total', 'Balance due'], ...shown.map(row => [row.invoiceNumber || '', row.customerName || '', row.issueDate || '', row.dueDate || '', row.status || '', row.total ?? '', row.financialVersion === 2 ? (row.balanceCents || 0) / 100 : ''])];
+    const url = URL.createObjectURL(new Blob([lines.map(row => row.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a'); link.href = url; link.download = 'invoices.csv'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
 
   return (
     <div className="p-6 space-y-6">
@@ -149,6 +171,13 @@ const InvoicesPage = () => {
             {STATUS_LABELS[f]}
           </button>
         ))}
+      </div>
+      <div className="flex flex-wrap items-end gap-3 rounded-lg border bg-white p-3 text-sm">
+        <label className="min-w-[12rem] flex-1">Search invoice or customer<input className="mt-1 w-full rounded border-gray-300" value={search} onChange={event => setSearch(event.target.value)} /></label>
+        <label>From<input aria-label="Invoice date from" type="date" className="mt-1 block rounded border-gray-300" value={dateFrom} onChange={event => setDateFrom(event.target.value)} /></label>
+        <label>To<input aria-label="Invoice date to" type="date" className="mt-1 block rounded border-gray-300" value={dateTo} onChange={event => setDateTo(event.target.value)} /></label>
+        <label>Sort<SelectControl aria-label="Sort invoices" className="mt-1 block rounded border-gray-300" value={sort} onChange={event => setSort(event.target.value)}><option value="newest">Newest</option><option value="oldest">Oldest</option><option value="due">Due date</option><option value="customer">Customer</option></SelectControl></label>
+        <button type="button" className="btn-secondary" onClick={exportCsv} disabled={!shown.length}>Download CSV</button>
       </div>
       {invoiceQuery.error && <p role="alert" className="rounded border border-red-200 bg-red-50 p-3 text-red-800">{invoiceQuery.error.message} <button className="underline" onClick={() => invoiceQuery.refetch()}>Retry invoice refresh</button></p>}
 
@@ -176,13 +205,13 @@ const InvoicesPage = () => {
                     <td className="px-4 py-3"><span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${BADGE[status]}`}>{STATUS_LABELS[status] || status}</span></td>
                     <td className="px-4 py-3 text-right">{money(inv.total)}{inv.financialVersion === 2 && inv.issuedSnapshot && <p className="text-xs">Due {money((inv.balanceCents || 0) / 100)}</p>}</td>
                     <td className="px-4 py-3"><div className="flex min-w-[12rem] flex-wrap items-center gap-x-3 gap-y-2">
+                      {inv.financialVersion === 2 && <button className="font-medium text-primary-700 underline" onClick={() => showPdf(inv, !inv.issuedSnapshot)}>View invoice</button>}
+                      <details className="relative"><summary className="cursor-pointer rounded border px-2 py-1 text-primary-700">Actions</summary><div className="mt-2 flex min-w-52 flex-col gap-2 rounded border bg-white p-3 shadow-sm">
                       {manage && inv.financialVersion === 2 && ['issued','partially_paid'].includes(inv.status) && paymentsConfigured && <button disabled={busy} className="text-primary-700 underline disabled:opacity-50" onClick={() => setPaymentInvoice(inv.id)}>{paymentMode === 'test' ? 'Test card payment' : 'Card payment'}</button>}
                       {manage && inv.financialVersion === 2 && ['issued','partially_paid','paid'].includes(inv.status) && <button className="text-primary-700 underline" onClick={() => setLedgerInvoice(inv)}>Payments & credits</button>}
                       {manage && inv.financialVersion !== 2 && <button className="text-primary-700 underline" onClick={() => setHistoryInvoice(inv.id)}>Legacy payment history</button>}
                       {manage && inv.paymentLock && <button className="text-amber-700 underline" onClick={async () => { if (!(await confirm({ title: 'Cancel payment attempt?', message: 'This cancels an uncompleted card payment and unlocks invoice changes. It does not issue a refund.', confirmText: 'Cancel attempt' }))) return; try { await callWorkspace('rlCancelInvoicePayment', { invoiceId: inv.id }); await load(); } catch (error) { toast.error(error.message); } }}>Cancel payment attempt</button>}
                       {inv.testPaymentStatus && <span className="text-xs text-gray-500">Test: {inv.testPaymentStatus}</span>}
-                      {inv.financialVersion === 2 && inv.issuedSnapshot && <button className="text-primary-600 underline" onClick={() => showPdf(inv)}>View PDF</button>}
-                      {manage && inv.financialVersion === 2 && !inv.issuedSnapshot && <button className="text-primary-600 underline" onClick={() => showPdf(inv, true)}>Preview PDF</button>}
                       {manage && inv.financialVersion === 2 && inv.status === 'draft' && <button className="text-primary-600 underline" onClick={() => setEditingInvoice(inv)}>Edit draft</button>}
                       {manage && inv.financialVersion === 2 && ['issued', 'partially_paid', 'paid'].includes(inv.status) && <button disabled={busy} className="text-primary-600 underline disabled:opacity-50" onClick={() => openEmailReview(inv)}>Email PDF</button>}
                       {manage && inv.financialVersion === 2 && inv.status === 'draft' && <button disabled={busy} className="text-primary-600 underline disabled:opacity-50" onClick={() => act(inv, 'submit', options => submitInvoiceForApproval(inv.id, options), 'Sent for management approval')}>Submit for approval</button>}
@@ -193,6 +222,7 @@ const InvoicesPage = () => {
                         <button disabled={busy || !!inv.paymentLock} title={inv.paymentLock ? 'Cancel the payment attempt first' : undefined} className="text-red-600 hover:underline disabled:opacity-50" onClick={async () => { const submittedScope = scope.current; if (await confirm({ title: 'Void this invoice?', message: 'The invoice will be retained as void with its audit history. It can no longer be paid or edited.', confirmText: 'Void invoice' }) && submittedScope === scope.current) await act(inv, 'void', options => voidInvoice(inv.id, options), 'Invoice voided'); }}>Void</button>
                       )}
                       {manage && inv.status === 'void' && inv.jobId && <button disabled={busy} className="text-primary-700 underline disabled:opacity-50" onClick={() => setReplacementInvoice({ invoiceId: inv.id, jobId: inv.jobId, revision: inv.revision ?? 0, scopeId: invoiceQuery.scopeId })}>Review replacement</button>}
+                      </div></details>
                       {busy && <span role="status" className="text-xs text-gray-600">Confirming invoice…</span>}
                       {actionErrors[inv.id] && <div className="max-w-sm whitespace-normal text-red-800"><p role="alert">{actionErrors[inv.id]}</p><button type="button" disabled={busy} className="underline" onClick={() => invoiceQuery.refetch()}>Refresh invoice before retrying</button></div>}
                     </div></td>
@@ -208,7 +238,7 @@ const InvoicesPage = () => {
       {ledgerInvoice && <InvoiceLedgerDialog invoice={ledgerInvoice} invoices={invoices} onClose={() => setLedgerInvoice(null)} onChanged={load} />}
       {editingInvoice !== undefined && <InvoiceEditorDialog key={editingInvoice?.id || 'manual'} invoice={editingInvoice} onClose={() => setEditingInvoice(undefined)} onSaved={() => { setEditingInvoice(undefined); toast.success('Invoice draft saved'); load(); }} />}
       {unlockingInvoice && <div role="dialog" aria-modal="true" aria-label="Unlock approved invoice" className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4"><div className="w-full max-w-md rounded-xl bg-white p-6 space-y-4 text-gray-900"><h2 className="text-lg font-semibold">Unlock approved invoice?</h2><p>This revokes approval and returns the unissued invoice to a draft. Review and approve any changes before issuing it. Issued invoices remain immutable.</p><label className="block">Reason for correction<textarea autoFocus value={unlockReason} onChange={event => setUnlockReason(event.target.value)} maxLength={500} className="mt-1 w-full rounded border p-2" /></label><div className="flex justify-end gap-2"><button type="button" className="btn-secondary" onClick={() => setUnlockingInvoice(null)}>Keep locked</button><button type="button" className="btn-primary" disabled={unlockReason.trim().length < 5 || busyIds.includes(unlockingInvoice.id)} onClick={async () => { const result = await act(unlockingInvoice, 'unlock', options => unlockApprovedInvoice(unlockingInvoice.id, unlockReason.trim(), options), 'Invoice approval revoked; draft unlocked'); if (result?.success) setUnlockingInvoice(null); }}>Unlock draft</button></div></div></div>}
-      {pdf && <div role="dialog" aria-modal="true" aria-label="Invoice PDF" className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4"><div className="flex h-[90vh] w-full max-w-4xl flex-col rounded-xl bg-white p-4"><div className="mb-2 flex justify-between"><strong>{pdf.name}</strong><span><button type="button" onClick={() => globalThis.document?.querySelector?.('iframe[title="Invoice PDF preview"]')?.contentWindow?.print?.()} className="mr-4 underline">Print</button><a href={pdf.url} download={pdf.name} className="mr-4 underline">Download</a><button onClick={() => setPdf(null)} className="underline">Close</button></span></div><iframe title="Invoice PDF preview" src={pdf.url} className="min-h-0 flex-1" /></div></div>}
+      {pdf && <PdfPreviewDialog pdf={pdf} title="Invoice PDF" onClose={() => setPdf(null)} />}
       {emailReview && emailReview.scopeId === invoiceQuery.scopeId && <div role="dialog" aria-modal="true" aria-label="Invoice email delivery" className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4"><div className="w-full max-w-md rounded-xl bg-white p-6 space-y-4 text-gray-900">
         <div className="flex items-start justify-between gap-3"><h2 className="text-lg font-semibold">Email approved invoice PDF</h2><button type="button" onClick={() => setEmailReview(null)} className="underline">Close</button></div>
         {emailReview.loading ? <p role="status">Checking customer email and delivery status…</p> : emailReview.error ? <p role="alert" className="text-red-700">{emailReview.error}</p> : <>

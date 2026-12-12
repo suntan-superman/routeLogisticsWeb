@@ -7,6 +7,7 @@ test('PW-INTAKE-01 @smoke prospect inquiry schedules one nonbillable estimate wi
   const customersBefore = (await scenario.list('customers')).filter(row => row.companyId === scenario.ids.companyId);
   const invoicesBefore = (await scenario.list('invoices')).filter(row => row.companyId === scenario.ids.companyId);
   await signIn(page, scenario.accounts.owner); await page.goto('/customers');
+  await page.locator('summary').filter({ hasText: 'Inquiries and estimate follow-ups' }).click();
   await page.getByRole('button', { name: 'New Inquiry', exact: true }).click();
   const inquiry = page.getByRole('dialog', { name: 'New Inquiry', exact: true });
   await inquiry.getByLabel('Find existing customer', { exact: true }).fill(scenario.insideAddress);
@@ -60,7 +61,7 @@ test('PW-INTAKE-01 @smoke prospect inquiry schedules one nonbillable estimate wi
 
 test('PW-INTAKE-02 @smoke existing customer enquiry reuses identity and selected service property', async ({ page, scenario }) => {
   const before = (await scenario.list('customers')).filter(row => row.companyId === scenario.ids.companyId);
-  await signIn(page, scenario.accounts.manager); await page.goto('/customers'); await page.getByRole('button', { name: 'New Inquiry', exact: true }).click();
+  await signIn(page, scenario.accounts.manager); await page.goto('/customers'); await page.locator('summary').filter({ hasText: 'Inquiries and estimate follow-ups' }).click(); await page.getByRole('button', { name: 'New Inquiry', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'New Inquiry', exact: true }); await dialog.getByLabel('Find existing customer', { exact: true }).fill(scenario.customerName); await dialog.getByRole('button', { name: 'Find matching customers', exact: true }).click();
   const match = dialog.locator('article').filter({ has: page.getByText(scenario.customerName, { exact: true }) }); await match.getByRole('button', { name: 'Use this customer', exact: true }).click();
   await selectValue(dialog.getByRole('combobox', { name: 'Saved service property', exact: true }), 'legacy-primary'); await dialog.getByLabel('Inquiry service requested', { exact: true }).fill(`${scenario.prefix} Return estimate`); await dialog.getByRole('button', { name: 'Save inquiry', exact: true }).click();

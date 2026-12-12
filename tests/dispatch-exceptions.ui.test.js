@@ -11,6 +11,8 @@ const base = (id, extra = {}) => ({ id, companyId: 'synthetic-company', customer
 const request = (extra = {}) => ({ id: 'request-one', status: 'pending', revision: 1, reason: 'vehicle', notes: 'The service vehicle needs assistance.', requestedAt: '2026-11-16T17:20:00Z', ...extra });
 const team = [{ id: 'tech-one', name: 'First technician' }, { id: 'tech-two', name: 'Second technician' }].map(row => ({ ...row, role: 'technician' }));
 const importer = name => {
+  if (name.endsWith('/useMapWorkspace')) return { useMapWorkspace: () => ({ height: 450, listOpen: true, resize() {}, toggleList() {}, reset() {} }) };
+  if (name.endsWith('/MapResizeHandle')) return { __esModule: true, default: () => null };
   if (name === 'react') return React;
   if (name.endsWith('/AppointmentKindBadge')) return { __esModule: true, default: () => null };
   if (name.endsWith('/NoteVisibilityBadge')) return { __esModule: true, default: ({ audience }) => React.createElement('span', { 'aria-label': audience === 'management' ? 'Management only' : audience === 'customer' ? 'Customer-facing' : 'Internal — management and assigned technicians' }) };

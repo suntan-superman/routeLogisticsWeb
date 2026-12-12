@@ -13,7 +13,7 @@ export async function prepareEstimatePhoto(file) {
     return { base64, dataUri: `data:image/jpeg;base64,${base64}` };
   } finally { URL.revokeObjectURL(url); }
 }
-async function requestEstimatePdf(estimateId, version) {
+export async function requestEstimatePdf(estimateId, version) {
   const scope = JSON.stringify([auth.currentUser?.uid, getClaims()]);
   const result = await callEstimate('pdf', { estimateId, expectedVersion: version });
   requireCapability('estimates.manage');

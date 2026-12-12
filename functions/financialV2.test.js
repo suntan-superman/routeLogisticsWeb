@@ -21,6 +21,9 @@ test('issued snapshot keeps customer-facing fields and omits internal notes and 
   assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
   const loaded = await PDFDocument.load(pdf);
   assert.equal(loaded.getPageCount(), 1);
+  const { PDFRawStream, decodePDFRawStream } = require('pdf-lib');
+  const content = Buffer.concat(loaded.context.enumerateIndirectObjects().map(([, object]) => object).filter(object => object instanceof PDFRawStream).map(stream => Buffer.from(decodePDFRawStream(stream).decode()))).toString('ascii').toUpperCase();
+  assert.doesNotMatch(content, /50524956415445204741544520434F4445/); // Private gate code is absent from customer PDF streams.
 });
 
 test('long invoice descriptions and approved photo appendix paginate without PDF encoding errors', async () => {

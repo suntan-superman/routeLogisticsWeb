@@ -37,6 +37,8 @@ function useScopedQuery(key,loader,{enabled=true}={}){
     refetch:fetch,invalidate:async()=>{},setData:updater=>setState(previous=>({...previous,id,data:typeof updater==='function'?updater(previous.data):updater}))};
 }
 const mock = name => {
+  if (name.endsWith('/useMapWorkspace')) return { useMapWorkspace: () => ({ height: 450, listOpen: true, resize() {}, toggleList() {}, reset() {} }) };
+  if (name.endsWith('/MapResizeHandle')) return { __esModule: true, default: () => null };
   if (name.endsWith('/NoteVisibilityBadge')) return { __esModule: true, default: ({ audience }) => React.createElement('span', { 'aria-label': audience === 'management' ? 'Management only' : audience === 'customer' ? 'Customer-facing' : 'Internal — management and assigned technicians' }) };
   if(name==='react')return React;
   if(name.endsWith('/AppointmentKindBadge'))return{__esModule:true,default:()=>null};

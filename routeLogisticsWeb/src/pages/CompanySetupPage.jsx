@@ -22,6 +22,7 @@ import QualificationSettings from '../components/QualificationSettings';
 import { useWorkspaceQuery } from '../hooks/useWorkspaceQuery';
 import { workspaceAccessError } from '../services/workspaceQueryPolicy';
 import { formatPhone, displayPhone } from '../utils/format';
+import { technicianDisplayName } from '../utils/technicianDisplayName';
 
 const companyForm = (company = {}) => ({
   name: company.name || '', description: company.description || '', address: company.address || '', city: company.city || '', state: company.state || '', zipCode: company.zipCode || '',
@@ -431,7 +432,7 @@ const CompanySetupForm = () => {
           <div className="space-y-6">
             <div>
               <h3 className="text-lg font-medium text-gray-900 mb-4">Team Members</h3>
-              {isOwner && <div className="mb-5 rounded border p-3"><label className="block text-sm">Transfer ownership to an active administrator<SelectControl className="mt-2 block w-full rounded border-gray-300" value={newOwnerId} onChange={(e) => setNewOwnerId(e.target.value)}><option value="">Select administrator</option>{teamMembers.filter((m) => m.status === 'active' && m.role === 'admin').map((m) => <option key={m.id} value={m.id}>{m.email}</option>)}</SelectControl></label><button type="button" disabled={!newOwnerId || isLoading} onClick={transferOwnership} className="mt-2 text-sm text-primary-700 underline disabled:opacity-50">Transfer ownership</button></div>}
+              {isOwner && <div className="mb-5 rounded border p-3"><label className="block text-sm">Transfer ownership to an active administrator<SelectControl className="mt-2 block w-full rounded border-gray-300" value={newOwnerId} onChange={(e) => setNewOwnerId(e.target.value)}><option value="">Select administrator</option>{teamMembers.filter((m) => m.status === 'active' && m.role === 'admin').map((m) => <option key={m.id} value={m.id}>{technicianDisplayName(m)}</option>)}</SelectControl></label><button type="button" disabled={!newOwnerId || isLoading} onClick={transferOwnership} className="mt-2 text-sm text-primary-700 underline disabled:opacity-50">Transfer ownership</button></div>}
               <p className="text-sm text-gray-600 mb-4">
                 Invite team members to join your company. They'll be able to access jobs and customers.
               </p>
@@ -473,12 +474,13 @@ const CompanySetupForm = () => {
                       <div className="flex-shrink-0">
                         <div className="h-8 w-8 bg-gray-300 rounded-full flex items-center justify-center">
                           <span className="text-gray-600 text-sm font-medium">
-                            {member.email?.charAt(0).toUpperCase() || '?'}
+                            {technicianDisplayName(member).charAt(0).toUpperCase() || '?'}
                           </span>
                         </div>
                       </div>
                       <div className="ml-3">
-                        <p className="text-sm font-medium text-gray-900">{member.email}</p>
+                        <p className="text-sm font-medium text-gray-900">{technicianDisplayName(member)}</p>
+                        {member.email && technicianDisplayName(member) !== member.email && <p className="text-xs text-gray-600">{member.email}</p>}
                         <SelectControl aria-label={`Role for ${member.email}`} value={member.role} disabled={isLoading || !isOwner} onChange={(e) => updateMember(member, { role: e.target.value })} className="mt-1 rounded border-gray-300 text-sm">
                           {!['technician', 'manager', 'admin'].includes(member.role) && <option value={member.role}>Select an RL role</option>}
                           <option value="technician">Technician</option><option value="manager">Manager</option><option value="admin">Admin</option>

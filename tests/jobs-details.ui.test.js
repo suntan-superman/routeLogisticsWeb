@@ -35,6 +35,7 @@ function compile(relative) {
     };
     if (name.endsWith('/workspaceApi')) return { callWorkspace: async (name, data) => {
       env.calls.push({ name, data });
+      if (name === 'rlCheckAvailability' && data.action === 'roster') return { technicians: env.roster || [] };
       assert.equal(name, 'rlJobVisit'); assert.equal(data.action, 'list');
       if (env.visitPending) await env.visitPending;
       if (env.visitFailure) throw env.visitFailure;
@@ -72,7 +73,7 @@ afterEach(async () => { if (tree) await act(async () => tree.unmount()); tree = 
 test('Jobs service name opens details without relying on the offscreen Actions column', async () => {
   await mount(); const opener = button('Ant prevention'); assert.ok(opener, 'Service name is a native keyboard-operable button'); assert.equal(dialog(), undefined);
   await click('Ant prevention'); assert.ok(dialog()); assert.match(textOf(dialog()), /First customer/);
-  assert.ok(env.reads.some(row => row.id === 'job-one')); assert.deepEqual(env.calls, [{ name: 'rlJobVisit', data: { action: 'list', jobId: 'job-one' } }]);
+  assert.ok(env.reads.some(row => row.id === 'job-one')); assert.deepEqual(env.calls.filter(call => call.name === 'rlJobVisit'), [{ name: 'rlJobVisit', data: { action: 'list', jobId: 'job-one' } }]);
   assert.equal(env.navigation.length, 0);
 });
 
@@ -92,6 +93,14 @@ test('Jobs details render tenant-authorized arrival and departure evidence with 
   assert.match(visits, /Manual reports and GPS evidence do not independently verify access/);
 });
 
+test('Jobs uses the current technician name when an older assignment snapshot contains an email', async () => {
+  env.jobs[0] = { ...env.jobs[0], assignedTo: 'tech-one', assignedToName: 'tech-one@example.test' };
+  env.roster = [{ id: 'tech-one', name: 'Juan Garcia', email: 'tech-one@example.test' }];
+  await mount(); await click('Ant prevention');
+  assert.match(textOf(dialog()), /Juan Garcia/);
+  assert.doesNotMatch(textOf(dialog()), /tech-one@example\.test/);
+});
+
 test('intentionally empty work notes do not display legacy dispatcher instructions as a work log', async () => {
   env.jobs[0] = { ...env.jobs[0], workNotes: '', dispatchNotes: undefined, notes: 'Legacy gate instructions only.' };
   await mount(); await click('Ant prevention'); assert.equal(section('Work notes'), undefined);
@@ -105,7 +114,7 @@ test('visit loading and failure remain visible in Job Details and Retry only ref
   await act(async () => { release(); }); assert.match(textOf(section('Visit record')), /Visit history could not be retrieved/);
   const reads = env.reads.length; env.visitFailure = null; env.visitPending = null; await click('Retry visit records');
   assert.match(textOf(section('Visit record')), /Access confirmed/); assert.equal(env.reads.length, reads);
-  assert.equal(env.calls.length, 2); assert.ok(dialog());
+  assert.equal(env.calls.filter(call => call.name === 'rlJobVisit').length, 2); assert.ok(dialog());
 });
 
 test('closing, reopening and choosing another Jobs row preserve the correct note and visit context', async () => {

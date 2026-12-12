@@ -41,7 +41,8 @@ import { formatCalendarDate } from '../utils/calendarDate';
 import { useWorkspaceQuery, useInvalidateWorkspace } from '../hooks/useWorkspaceQuery';
 import { summarizeJobs, inJobPeriod, calendarDay, jobDateRange } from '../utils/jobSummary';
 import { workspaceAccessError } from '../services/workspaceQueryPolicy';
-import { readWorkspace } from '../services/workspaceApi';
+import { readWorkspace, callWorkspace } from '../services/workspaceApi';
+import { technicianDisplayName } from '../utils/technicianDisplayName';
 
 const statusInput = job => ({ status: job?.status || '', actualWorkDone: job?.actualWorkDone || '', actualHours: String(job?.actualHours ?? ''), completionNotes: job?.completionNotes || '', cancellationReason: job?.cancellationReason || '', ...(isEstimateVisit(job) ? { estimateOutcome: job?.estimateOutcome || 'estimate_pending' } : {}) });
 const EMPTY=[];
@@ -59,8 +60,11 @@ const JobManagementPage = () => {
 
   const jobsQuery=useWorkspaceQuery(['jobs',500],()=>JobManagementService.getJobs(500));
   const customersQuery=useWorkspaceQuery(['customers',500],()=>CustomerService.getCustomers(500));
+  const rosterQuery=useWorkspaceQuery(['schedule-roster'],()=>callWorkspace('rlCheckAvailability',{action:'roster'}),{enabled:can('jobs.assign')});
   const invalidate=useInvalidateWorkspace();
   const jobs=jobsQuery.data?.jobs||EMPTY,customers=customersQuery.data?.customers||EMPTY;
+  const rosterById=useMemo(()=>new Map((rosterQuery.data?.technicians||[]).map(member=>[member.id,member])),[rosterQuery.data]);
+  const assignedName=job=>job?.assignedTo?technicianDisplayName(rosterById.get(job.assignedTo)||{assignedToName:job.assignedToName},'Assigned technician'):'Unassigned';
   const setJobs=updater=>jobsQuery.setData(previous=>({...previous,jobs:typeof updater==='function'?updater(previous?.jobs||[]):updater}));
   const setCustomers=updater=>customersQuery.setData(previous=>({...previous,customers:typeof updater==='function'?updater(previous?.customers||[]):updater}));
   const [newJobScope,setNewJobScope]=useState(null);
@@ -659,7 +663,7 @@ const JobManagementPage = () => {
                       </span>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
-                      <div className="text-sm text-gray-900">{job.assignedToName || (job.assignedTo ? 'Assigned technician' : 'Unassigned')}</div>
+                      <div className="text-sm text-gray-900">{assignedName(job)}</div>
                       {job.assignmentNeedsAttention && <div className="text-xs text-amber-800">Dispatcher review needed</div>}
                       {job.schedulingAttention?.reason && <div className="text-xs text-amber-800">{job.schedulingAttention.reason}</div>}
                     </td>
@@ -737,7 +741,7 @@ const JobManagementPage = () => {
               <div className="min-w-0">
                 <h3 className="text-xs font-semibold uppercase tracking-wide text-primary-700">Job Details</h3>
                 <p className="break-words text-base font-semibold text-gray-900 sm:truncate sm:text-lg" title={selectedJob.serviceType || 'Service'}>{selectedJob.serviceType || 'Service'}</p>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-600"><span>{selectedJob.customerName || 'Customer not specified'}</span><span>{selectedJob.assignedToName || (selectedJob.assignedTo ? 'Assigned technician' : 'Unassigned')}</span><span className={`inline-flex items-center rounded-full px-2 py-0.5 font-semibold ${getStatusColor(selectedJob.status)}`}>{getStatusIcon(selectedJob.status)}<span className="ml-1 capitalize">{selectedJob.status?.replace('-', ' ') || 'Unknown'}</span></span></div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-600"><span>{selectedJob.customerName || 'Customer not specified'}</span><span>{assignedName(selectedJob)}</span><span className={`inline-flex items-center rounded-full px-2 py-0.5 font-semibold ${getStatusColor(selectedJob.status)}`}>{getStatusIcon(selectedJob.status)}<span className="ml-1 capitalize">{selectedJob.status?.replace('-', ' ') || 'Unknown'}</span></span></div>
               </div>
                 <button
                   type="button"
@@ -763,7 +767,7 @@ const JobManagementPage = () => {
                   </div>
                   <div>
                     <h5 className="text-sm font-medium text-gray-700">Assigned To</h5>
-                    <p className="text-sm text-gray-900">{selectedJob.assignedToName || (selectedJob.assignedTo ? 'Assigned technician' : 'Unassigned')}</p>
+                    <p className="text-sm text-gray-900">{assignedName(selectedJob)}</p>
                     {selectedJob.assignmentNeedsAttention && <p className="text-sm text-amber-800">{selectedJob.assignmentReview || 'Dispatcher review needed'}</p>}
                     {selectedJob.schedulingAttention?.suggestedDate && <p className="text-sm text-amber-800">Possible company-open date: {selectedJob.schedulingAttention.suggestedDate}. Confirm customer and technician availability before changing the appointment.</p>}
                   </div>
@@ -789,7 +793,7 @@ const JobManagementPage = () => {
                   <h5 className="text-sm font-medium text-gray-700 mb-2">Customer Price</h5>
                   <p className="text-lg font-semibold text-gray-900">{formatCurrency(selectedJob.totalCost)}</p>
                 </div>}
-                <OperationalAlerts key={`alerts-${selectedJob.id}`} target="job" jobId={selectedJob.id} assigneeName={selectedJob.assignedToName} initialAlerts={selectedJob.operationalAlerts || []} canManage={can('jobs.schedule')} />
+                <OperationalAlerts key={`alerts-${selectedJob.id}`} target="job" jobId={selectedJob.id} assigneeName={assignedName(selectedJob)} initialAlerts={selectedJob.operationalAlerts || []} canManage={can('jobs.schedule')} />
               </div>
               <div className={detailTab === 'Property' ? 'space-y-4' : 'hidden'}>
                 {selectedJob.customerId && (selectedJob.servicePropertyId || selectedJob.serviceProperty?.propertyId)

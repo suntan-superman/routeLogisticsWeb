@@ -22,10 +22,11 @@ import { useConfirmUnsavedChanges } from '../hooks/useUnsavedChanges';
 import { useWorkspaceQuery } from '../hooks/useWorkspaceQuery';
 import { workspaceAccessError } from '../services/workspaceQueryPolicy';
 import { deriveJobExceptions, REASSIGNMENT_REASONS } from '../utils/jobExceptions';
-import { useConfirm } from '../components/ConfirmProvider';
 import { useUnsavedChanges } from '../hooks/useUnsavedChanges';
 import { useInvalidateWorkspace } from '../hooks/useWorkspaceQuery';
 import toast from 'react-hot-toast';
+import DispatchAppointmentChange from '../components/DispatchAppointmentChange';
+import { technicianDisplayName } from '../utils/technicianDisplayName';
 
 const today = () => new Date().toLocaleDateString('en-CA');
 const locationLabels = LOCATION_LABELS;
@@ -34,7 +35,7 @@ export default function DispatchPage() {
   const { company, currentUser, can, role } = useAuth();
   const mapLayout = useMapWorkspace('dispatch', currentUser?.uid, company?.id);
   const confirmDiscard = useConfirmUnsavedChanges();
-  const confirm = useConfirm(), invalidate = useInvalidateWorkspace();
+  const invalidate = useInvalidateWorkspace();
   const [date, setDate] = useState(today), [nearbyJob, setNearbyJob] = useState(null);
   const jobsQuery = useWorkspaceQuery(['jobs', date, 500], () => readWorkspace('jobs', { date, limit: 500 }));
   const teamQuery = useWorkspaceQuery(['team'], () => callWorkspace('rlGetRoutingTeam'));
@@ -44,7 +45,9 @@ export default function DispatchPage() {
   const more = jobsQuery.data?.hasMore === true;
   const [member, setMember] = useState('all'), [status, setStatus] = useState('all'), [area, setArea] = useState('');
   const [exceptionFilter, setExceptionFilter] = useState('all');
-  const [error, setError] = useState(''), [busy, setBusy] = useState(false), [selected, setSelected] = useState(null), [routeMember, setRouteMember] = useState('');
+  const [error, setError] = useState(''), [selected, setSelected] = useState(null), [routeMember, setRouteMember] = useState('');
+  const [appointmentChange, setAppointmentChange] = useState(null);
+  const busy = !!appointmentChange;
   const [mapReady, setMapReady] = useState(false), [resolved, setResolved] = useState({}), [now, setNow] = useState(() => new Date());
   const [mapBusy, setMapBusy] = useState(false), [mapError, setMapError] = useState(''), [markerCount, setMarkerCount] = useState(0), [lookupRequest, setLookupRequest] = useState({ id: 0, retry: false });
   const element = useRef(null), map = useRef(null), markers = useRef([]), resolver = useRef(null), mapJobs = useRef([]), mapAnchor = useRef(null), fitKey = useRef(''), opener = useRef(null), heading = useRef(null), mapOpening = useRef(false), mapLifetime = useRef(0);
@@ -68,7 +71,7 @@ export default function DispatchPage() {
     await Promise.all([jobsQuery.refetch(), teamQuery.refetch(), locationsQuery.refetch()]);
     setNow(new Date());
   };
-  useEffect(() => { setSelected(null); setNearbyJob(null); }, [date, jobsQuery.scopeId]);
+  useEffect(() => { setSelected(null); setNearbyJob(null); setAppointmentChange(null); }, [date, jobsQuery.scopeId]);
   useEffect(() => {
     if ([jobsQuery.error, teamQuery.error, locationsQuery.error].some(workspaceAccessError)) { setSelected(null); setNearbyJob(null); }
   }, [jobsQuery.error, teamQuery.error, locationsQuery.error]);
@@ -136,15 +139,10 @@ export default function DispatchPage() {
     } catch (e) { if (lifetime === mapLifetime.current) setMapError(e.message); }
     finally { mapOpening.current = false; if (lifetime === mapLifetime.current) setMapBusy(false); }
   };
-  const assign = async (job, memberId) => {
-    if (!can('jobs.assign') || busy) return;
-    const changed = (job.assignedTo || '') !== (memberId || '');
-    if (!changed) return;
-    const reviewStartedWork = job.status === 'in-progress';
-    if (reviewStartedWork && !(await confirm({ title: 'Review in-progress reassignment', message: 'Review existing work, photos, visit evidence and any unsynchronized technician work before reassigning. Existing evidence is retained; pending offline changes may require reconciliation.', confirmText: 'Reassign after review' }))) return;
-    setBusy(true); setError('');
-    try { await callWorkspace('rlManageJob', { action: 'assign', id: job.id, memberId: memberId || null, expectedVersion: job.updatedAt || null, ...(reviewStartedWork ? { reviewStartedWork: true } : {}) }); await jobsQuery.refetch(); toast.success('Job assignment updated.'); return { success: true }; }
-    catch (e) { setError(e.message); return { error: e.message }; } finally { setBusy(false); }
+  const assign = (job, memberId) => {
+    if (!can('jobs.assign') || busy || (job.assignedTo || '') === (memberId || '')) return;
+    setAppointmentChange({ jobId: job.id, memberId: memberId || '' });
+    return { pending: true };
   };
   const exceptionChanged = result => {
     const request = result.request?.status === 'pending' ? result.request : null;
@@ -155,11 +153,11 @@ export default function DispatchPage() {
   };
   const currentSelection = selected && (jobs.find(job => job.id === selected.id) || selected);
   if (!can('dispatch.manage')) return <p role="alert">Dispatch access is required.</p>;
-  return <><div className="space-y-5" inert={selected ? true : undefined}>
+  return <><div className="space-y-5" inert={selected || appointmentChange ? true : undefined}>
     <div><h1 ref={heading} tabIndex={-1} className="text-2xl font-bold">Dispatch Board</h1><p className="text-gray-600">{company?.name} · Daily field operations</p></div>
     <div className="flex flex-wrap items-end gap-3 rounded border bg-white p-4">
       <label>Service date<input className="block rounded border-gray-300" type="date" value={date} onChange={e => changeDate(e.target.value)} /></label>
-      <label>Technician<SelectControl className="block rounded border-gray-300" value={member} onChange={e => setMember(e.target.value)}><option value="all">All technicians</option><option value="unassigned">Unassigned</option>{team.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</SelectControl></label>
+      <label>Technician<SelectControl className="block rounded border-gray-300" value={member} onChange={e => setMember(e.target.value)}><option value="all">All technicians</option><option value="unassigned">Unassigned</option>{team.map(row => <option key={row.id} value={row.id}>{technicianDisplayName(row)}</option>)}</SelectControl></label>
       <label>Status<SelectControl className="block rounded border-gray-300" value={status} onChange={e => setStatus(e.target.value)}><option value="all">All statuses</option>{Object.keys(STATUS_COLORS).map(value => <option key={value}>{value}</option>)}</SelectControl></label>
       <label>Service area<input className="block rounded border-gray-300" value={area} onChange={e => setArea(e.target.value)} placeholder="Area, city or ZIP" /></label>
       <button className="rounded border px-4 py-2" onClick={load} disabled={busy}>Refresh</button>
@@ -185,7 +183,8 @@ export default function DispatchPage() {
         {scheduleWarning(job, now, company?.timeZone) && <p className="text-amber-800">{scheduleWarning(job, now, company?.timeZone)} · schedule-based, not a traffic prediction</p>}
         <ExceptionIndicators value={exceptions.get(job.id)} />
         {!!job.operationalAlerts?.filter(alert => alert.active && ['critical', 'important'].includes(alert.severity)).length && <p role="status" className="text-sm font-semibold text-amber-800">⚠ {job.operationalAlerts.filter(alert => alert.active && ['critical', 'important'].includes(alert.severity)).length} important or critical alert(s) · Open job details to review</p>}
-        <label>Assigned to <SelectControl aria-label={`Assign ${job.customerName || job.id}`} className="rounded border-gray-300" value={job.assignedTo || ''} disabled={busy || !can('jobs.assign')} onChange={e => assign(job, e.target.value)}><option value="">Unassigned</option>{job.assignedTo && !assignableTeam.some(row => row.id === job.assignedTo) && <option value={job.assignedTo} disabled>{job.assignedToName || team.find(row => row.id === job.assignedTo)?.name || 'Previously assigned technician'} (review assignment)</option>}{assignableTeam.map(row => <option value={row.id} key={row.id}>{row.name}</option>)}</SelectControl></label>
+        <label>Assigned to <SelectControl aria-label={`Assign ${job.customerName || job.id}`} className="rounded border-gray-300" value={job.assignedTo || ''} disabled={busy || !can('jobs.assign')} onChange={e => assign(job, e.target.value)}><option value="">Unassigned</option>{job.assignedTo && !assignableTeam.some(row => row.id === job.assignedTo) && <option value={job.assignedTo} disabled>{technicianDisplayName(team.find(row => row.id === job.assignedTo) || { assignedToName: job.assignedToName }, 'Previously assigned technician')} (review assignment)</option>}{assignableTeam.map(row => <option value={row.id} key={row.id}>{technicianDisplayName(row)}</option>)}</SelectControl></label>
+        <button type="button" className="text-sm font-medium text-primary-700 underline" disabled={!can('jobs.schedule')} onClick={() => setAppointmentChange({ jobId: job.id })}>Reassign / Reschedule</button>
         {job.assignmentNeedsAttention && <p role="status" className="text-sm font-medium text-amber-800">{job.assignmentReview || 'A dispatcher needs to assign this visit.'}</p>}
         {job.schedulingAttention?.suggestedDate && <p className="text-xs text-amber-800">Possible company-open date: {job.schedulingAttention.suggestedDate}. Check the customer, technician and property before rescheduling.</p>}
         {(jobAddress(job) || position(job)) && <a className="ml-3 underline" href={googleNavigation([{ ...job, address: jobAddress(job), location: position(job) }])} target="_blank" rel="noreferrer">Navigate</a>}
@@ -199,10 +198,10 @@ export default function DispatchPage() {
         </section>}
       </article>)}
     </div><aside className="space-y-3"><h2 className="font-semibold">Team shifts, locations and routes</h2><p className="text-sm text-gray-600">Staff start and end their shift in the mobile app. GPS updates target every {policy.intervalMinutes} minutes while on duty, including between jobs. Shift status and GPS freshness are separate. This board refreshes every 30 seconds.</p>
-      {team.map(row => { const staff = { ...row, ...(roster.find(item => item.memberId === row.id) || { memberId: row.id, dutyStatus: 'unknown', location: locations.find(item => item.memberId === row.id) }) }; return <div key={row.id} className="space-y-2 rounded border bg-white p-3"><strong>{row.name}</strong><TeamLocationStatus member={staff} now={now} freshAfterSeconds={policy.freshAfterSeconds} /><button className="underline" onClick={() => changeRoute(row.id)}>Open daily route</button><StaffAvailabilityEditor companyId={company?.id} member={staff} allowed={['owner', 'manager'].includes(role)} onChanged={load} /></div>; })}
+      {team.map(row => { const staff = { ...row, ...(roster.find(item => item.memberId === row.id) || { memberId: row.id, dutyStatus: 'unknown', location: locations.find(item => item.memberId === row.id) }) }; return <div key={row.id} className="space-y-2 rounded border bg-white p-3"><strong>{technicianDisplayName(row)}</strong><TeamLocationStatus member={staff} now={now} freshAfterSeconds={policy.freshAfterSeconds} /><button className="underline" onClick={() => changeRoute(row.id)}>Open daily route</button><StaffAvailabilityEditor companyId={company?.id} member={staff} allowed={['owner', 'manager'].includes(role)} onChanged={load} /></div>; })}
     </aside></div>}
     {routeMember && <section className="rounded border bg-white p-5"><button className="mb-4 underline" onClick={() => changeRoute('')}>Close route planner</button><RoutesPage key={`${date}:${routeMember}`} initialDate={date} initialMemberId={routeMember} /></section>}
-  </div>{currentSelection && <DispatchJobDetails job={currentSelection} onClose={closeDetails} returnFocus={opener.current} fallbackFocus={heading.current} destination={position(currentSelection)} exceptionState={exceptions.get(currentSelection.id) || deriveJobExceptions(currentSelection, { now, timeZone: company?.timeZone })} canManageRequests={can('jobs.assign')} onExceptionChanged={exceptionChanged} onAssign={assign} assignmentTeam={assignableTeam} assigning={busy} />}</>;
+  </div>{currentSelection && <div inert={appointmentChange ? true : undefined}><DispatchJobDetails job={currentSelection} onClose={closeDetails} returnFocus={opener.current} fallbackFocus={heading.current} destination={position(currentSelection)} exceptionState={exceptions.get(currentSelection.id) || deriveJobExceptions(currentSelection, { now, timeZone: company?.timeZone })} canManageRequests={can('jobs.assign')} onExceptionChanged={exceptionChanged} onAssign={assign} assignmentTeam={assignableTeam} assigning={busy} /></div>}{appointmentChange && jobs.find(job => job.id === appointmentChange.jobId) && <DispatchAppointmentChange key={appointmentChange.jobId} job={jobs.find(job => job.id === appointmentChange.jobId)} team={assignableTeam} companyId={company?.id} initialMemberId={appointmentChange.memberId} onClose={() => setAppointmentChange(null)} onSaved={async () => { setAppointmentChange(null); toast.success('Appointment updated.'); await jobsQuery.refetch(); await invalidate(['jobs', 'route', 'calendar']); }} />}</>;
 }
 
 function ExceptionIndicators({ value }) {
@@ -238,7 +237,7 @@ function JobExceptionReview({ job, value, allowed, onChanged, onAssign, assignme
       {changedRequest && <p role="alert">A newer reassignment request is available. Your unfinished explanation is retained; review the latest request before resolving it.</p>}
       {allowed && <><label className="block text-sm font-medium">Resolution explanation (optional)<textarea aria-label="Reassignment resolution explanation" maxLength={2000} value={explanation} disabled={busy} onChange={event => setExplanation(event.target.value)} className="input-field mt-1 block w-full" /></label><div className="flex flex-wrap gap-2"><button className="btn-secondary" disabled={busy || !pending || changedRequest} onClick={() => act('resolve')}>Resolve request</button><button className="btn-secondary" disabled={busy || !pending || changedRequest} onClick={() => act('dismiss')}>Dismiss request</button>{changedRequest && <button className="btn-secondary" disabled={busy} onClick={async () => { if (await confirmDiscard()) { setExplanation(''); setRetained(pending); setError(''); } }}>Review latest request</button>}</div></>}
     </div>}
-    {allowed && <div className="space-y-2 border-t border-amber-200 pt-3"><label className="block text-sm font-medium">Reassign through checked scheduling<SelectControl aria-label="Reassign selected job" className="input-field mt-1 block w-full" value={job.assignedTo || ''} disabled={busy || assigning} onChange={async event => { const result = await onAssign(job, event.target.value); if (mounted.current && result?.error) setError(result.error); else if (mounted.current && result?.success) { setError(''); setMessage('Job assignment updated. Existing work is retained.'); } }}><option value="">Unassigned</option>{job.assignedTo && !assignmentTeam.some(row => row.id === job.assignedTo) && <option value={job.assignedTo} disabled>Current assignee (review assignment)</option>}{assignmentTeam.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</SelectControl></label><p className="text-xs">Availability and the latest assignment are checked on save. Reassigning resolves a pending request and preserves existing work.</p>{job.status === 'in-progress' && <p className="text-sm font-medium">Work is in progress. An explicit management review is required before changing assignment.</p>}</div>}
+    {allowed && <div className="space-y-2 border-t border-amber-200 pt-3"><label className="block text-sm font-medium">Reassign through checked scheduling<SelectControl aria-label="Reassign selected job" className="input-field mt-1 block w-full" value={job.assignedTo || ''} disabled={busy || assigning} onChange={async event => { const result = await onAssign(job, event.target.value); if (mounted.current && result?.error) setError(result.error); else if (mounted.current && result?.success) { setError(''); setMessage('Job assignment updated. Existing work is retained.'); } }}><option value="">Unassigned</option>{job.assignedTo && !assignmentTeam.some(row => row.id === job.assignedTo) && <option value={job.assignedTo} disabled>Current assignee (review assignment)</option>}{assignmentTeam.map(row => <option key={row.id} value={row.id}>{technicianDisplayName(row)}</option>)}</SelectControl></label><p className="text-xs">Availability and the latest assignment are checked on save. Reassigning resolves a pending request and preserves existing work.</p>{job.status === 'in-progress' && <p className="text-sm font-medium">Work is in progress. An explicit management review is required before changing assignment.</p>}</div>}
     {error && <p role="alert" className="text-red-800">{error}</p>}{message && <p role="status">{message}</p>}
   </section>;
 }

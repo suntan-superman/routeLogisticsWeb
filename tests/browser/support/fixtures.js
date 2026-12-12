@@ -51,7 +51,7 @@ async function seed(info) {
   const jobInstructions = `${prefix} Site access: use the south entrance.\nIf the side gate is locked, call dispatch before starting work.`;
   const workNotes = `${prefix} Prior technician observation: exterior equipment checked.`;
   const jobPrivateNotes = `${prefix} INTERNAL_PRIVATE_NOTE_NOT_FOR_FIELD_STAFF`;
-  const scope = { companyId: ids.companyId, userId: accounts.owner.uid, customerId: ids.customerId, customerName, customerEmail, address: insideAddress, date: jobDate, time: '10:00', assignedTo: accounts.technician.membershipId, status: 'scheduled', serviceCategory: 'Pest Control', serviceProperty: { address: insideAddress }, createdAt: now.toISOString(), updatedAt: now.toISOString(), synthetic: true };
+  const scope = { companyId: ids.companyId, userId: accounts.owner.uid, customerId: ids.customerId, customerName, customerEmail, address: insideAddress, date: jobDate, time: '10:00', assignedTo: accounts.technician.membershipId, status: 'scheduled', appointmentKind: 'service', serviceCategory: 'Pest Control', serviceProperty: { address: insideAddress }, createdAt: now.toISOString(), updatedAt: now.toISOString(), synthetic: true };
   await db.doc(`jobs/${ids.jobId}`).set({ ...scope, serviceType, notes: jobInstructions, workNotes, privateNotes: jobPrivateNotes });
   await db.doc(`jobs/${ids.completedJobId}`).set({ ...scope, serviceType: completedServiceType, status: 'completed', completedAt: now.toISOString() });
   await db.doc(`jobs/${ids.otherJobId}`).set({ ...scope, companyId: ids.otherCompanyId, userId: accounts.foreignOwner.uid, customerId: ids.otherCustomerId, assignedTo: null, serviceType: otherServiceType });

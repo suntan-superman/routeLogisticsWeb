@@ -78,7 +78,7 @@ const jobFor = (number, ownerId, date, status, now) => {
     customerEmail: customer.email, customerPhone: '', servicePropertyId: property.id, serviceProperty: { ...property, propertyId: property.id },
     address: property.address, latitude: property.latitude, longitude: property.longitude,
     serviceType: service[0], serviceCategory: service[1], totalCost: estimateVisit ? 0 : service[2], taxRate: 0,
-    appointmentKind: estimateVisit ? 'estimate_visit' : 'service_job', billable: !estimateVisit, date: day(date), time: visitTime, estimatedDuration: 1,
+    appointmentKind: estimateVisit ? 'estimate_visit' : 'service', billable: !estimateVisit, date: day(date), time: visitTime, estimatedDuration: 1,
     assignedTo: id('tech_member', technicianNumber + 1), assignedToUid: id('tech_auth', technicianNumber + 1),
     assignedToName: ['Alex Rivera','Sam Chen','Morgan Lee','Taylor Brooks','Jamie Patel'][technicianNumber],
     status, ...(estimateVisit ? { estimateOutcome: 'quote_needed' } : {}), ...(status === 'completed' ? { completedAt: `${day(date)}T23:00:00.000Z`, completionNotes: `Demo service completed: ${service[0].toLowerCase()}. Site reviewed and left tidy.`, actualWorkDone: `${service[0]} completed at synthetic site.`, actualHours: 1 } : {}),

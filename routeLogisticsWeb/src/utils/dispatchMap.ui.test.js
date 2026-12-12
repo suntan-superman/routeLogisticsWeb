@@ -37,6 +37,8 @@ function load(filename) {
     if (name === 'react') return React;
     if (name.endsWith('/utils/jobExceptions')) return webRequire('../../../functions/shared/jobExceptions');
     if (name.endsWith('/components/ConfirmProvider')) return { useConfirm: () => async () => true };
+    if (name.endsWith('/components/DispatchAppointmentChange')) return () => null;
+    if (name.endsWith('/utils/technicianDisplayName')) return { technicianDisplayName: (row, fallback = 'Technician') => row?.name || row?.email || fallback };
     if (name === 'react-hot-toast') return { __esModule: true, default: { success() {}, error() {} } };
     if(name.endsWith('/useWorkspaceQuery'))return workspaceHooks;
     if(name.endsWith('/SelectControl'))return{__esModule:true,default:selectControlMock(React)};

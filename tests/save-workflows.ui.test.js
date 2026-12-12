@@ -84,6 +84,7 @@ const mock = name => {
   if(name.endsWith('/components/ServicePropertyEligibility'))return env.kind==='estimates-geography'?compile('components/ServicePropertyEligibility.jsx',mock):{__esModule:true,default:()=>null};
   if(name.endsWith('/services/customerService'))return{__esModule:true,default:{getCustomers:async()=>({success:true,customers:[{id:'customer-1',name:'Customer',address:'Customer billing address must not become the service property'}],hasMore:false})}};
   if(name.endsWith('/services/estimateService'))return{callEstimate:estimates,prepareEstimatePhoto:()=>{},previewEstimatePdf:async()=>{env.pdfPreviews++;if(env.previewFailure)throw Error('PDF preview failed.');},downloadEstimatePdf:()=>{}};
+  if(name.endsWith('/utils/technicianDisplayName'))return{technicianDisplayName:(row,fallback='Technician')=>row?.name||row?.email||fallback};
   throw Error('Unexpected dependency: '+name);
 };
 const page = relative => compile(relative,mock).default;

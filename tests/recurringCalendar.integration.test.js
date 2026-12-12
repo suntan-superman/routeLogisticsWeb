@@ -80,6 +80,7 @@ test('exceptional closure retains the obligation; an existing confirmed occurren
   await db.doc(`companies/${f.id}`).update({ businessHours: { thursday: { closed: false, open: '08:00', close: '17:00' }, closedDates: [DATE] } });
   const plan = await f.save('holiday');
   const generated = await generateVisit(db, plan.id, DATE), job = await get(`jobs/${generated.jobId}`);
+  assert.equal(job.appointmentKind, 'service', 'generated service visits must remain editable through the job API');
   assert.equal(job.schedulingAttention.code, 'closed-date'); assert.equal(job.assignedTo, null);
   const existingPlan = await f.save('already-confirmed');
   const existingId = `rl_plan_${existingPlan.id}_${DATE}`;

@@ -31,6 +31,7 @@ function compile(relative) {
     if (name.endsWith('/tenancy')) return { requireCapability: capability => env.capabilities.push(capability), getClaims: () => ({ companyId: company.id, role: 'owner' }), can: () => true };
     if (name.endsWith('/AuthContext')) return { useAuth: () => ({ currentUser: { uid: 'owner' }, company, role: 'owner', can: () => true }) };
     if (name.endsWith('/useUnsavedChanges')) return { useUnsavedChanges: dirty => { env.dirty = dirty; return { confirmDiscard: async () => true }; } };
+    if (name.endsWith('/ConfirmProvider')) return { useConfirm: () => async options => { env.confirmations.push(options); return env.allowChange; } };
     if (name.endsWith('/workspaceApi')) return {
       callWorkspace: async (name, data) => {
         env.calls.push({ name, data });
@@ -70,8 +71,9 @@ async function chooseCombobox(label, optionName) {
   assert.ok(option, optionName); await act(async () => option.props.onClick()); await act(settle);
 }
 async function render(overrides = {}) {
-  env = { calls: [], reads: [], capabilities: [], toasts: [], created: [], saved: new Map(), availability: available, saveFailure: null, dirty: false, closed:0, addressWarning:'', revision:0 };
+  env = { calls: [], reads: [], capabilities: [], toasts: [], confirmations: [], allowChange: true, created: [], saved: new Map(), availability: available, saveFailure: null, dirty: false, closed:0, addressWarning:'', revision:0 };
   props = { customers: [customer], defaults: { customerId: customer.id, serviceType: 'Pest Control', date: '2030-01-10' }, onClose:()=>{env.closed++;}, onCreated: (...args) => env.created.push(args), ...overrides };
+  if (props.job && !Object.hasOwn(props.job, 'appointmentKind')) props.job = { ...props.job, appointmentKind: 'service' };
   if (props.job) env.saved.set(props.job.id, props.job);
   await act(async () => { tree = create(React.createElement(JobForm, props)); }); await act(settle);
 }
@@ -178,6 +180,27 @@ test('editing an existing recurring visit changes only that visit and cannot rew
   assert.equal(saved.recurring, undefined); assert.equal(saved.job.servicePlanId, undefined);
   assert.ok(env.calls.filter(call => !['rlServiceAreas', 'rlCheckAvailability'].includes(call.name)).every(call => call.name === 'rlManageJob'));
   assert.ok(env.calls.filter(call => call.name === 'rlCheckAvailability' && call.data.action === 'check').every(call => call.data.jobId === job.id));
+});
+test('edited date, time, duration and technician are checked from the draft and require confirmation', async () => {
+  const job = { id: 'edit-draft', customerId: customer.id, customerName: customer.name, appointmentKind: 'service', serviceType: 'Pest Control', date: '2030-12-15', time: '09:00', estimatedDuration: 1, assignedTo: 'tech-1', assignedToName: 'Technician One', address: customer.address, priority: 'medium', notes: '', totalCost: 0, updatedAt: 'original-version' };
+  await render({ job });
+  await act(async () => input('Date').props.onChange({ target: { value: '2030-12-12' } }));
+  await chooseCombobox('Start time', '10:15 AM');
+  await act(async () => input('Duration (hrs)').props.onChange({ target: { value: '2' } }));
+  await chooseCombobox('Assigned technician', 'Technician Two');
+  const checks = env.calls.filter(call => call.name === 'rlCheckAvailability' && call.data.action === 'check');
+  assert.deepEqual(checks.at(-1).data, { action: 'check', companyId: 'company', memberId: 'tech-2', date: '2030-12-12', time: '10:15', estimatedDuration: 2, jobId: job.id, serviceCategory: 'Pest Control', serviceType: 'Pest Control' });
+  env.allowChange = false; await submit(); assert.equal(writes().length, 0); assert.match(env.confirmations.at(-1).message, /2030-12-15.*Technician One.*2030-12-12.*Technician Two/);
+  env.allowChange = true; await submit(); assert.equal(writes().length, 1);
+  assert.equal(writes()[0].data.job.date, '2030-12-12'); assert.equal(writes()[0].data.job.time, '10:15'); assert.equal(writes()[0].data.job.estimatedDuration, 2); assert.equal(writes()[0].data.job.assignedTo, 'tech-2');
+});
+test('a seeded legacy service classification is explicitly corrected before an unrelated reschedule', async () => {
+  const job = { id: 'bls-demo-job', customerId: customer.id, customerName: customer.name, appointmentKind: 'service_job', serviceType: 'Pest Control', date: '2030-12-15', time: '09:00', estimatedDuration: 1, assignedTo: 'tech-1', address: customer.address, priority: 'medium', notes: '', totalCost: 0, updatedAt: 'original-version' };
+  await render({ job });
+  await act(async () => input('Date').props.onChange({ target: { value: '2030-12-12' } }));
+  await submit(); assert.equal(writes().length, 0); assert.match(text(), /Choose Service job or Estimate visit/);
+  await choose('Appointment kind', 'service'); await submit();
+  assert.equal(writes().length, 1); assert.equal(writes()[0].data.job.appointmentKind, 'service'); assert.equal(writes()[0].data.job.date, '2030-12-12');
 });
 
 test('rescheduling a saved-property job does not resubmit its legacy address as a property change', async () => {

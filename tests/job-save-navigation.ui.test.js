@@ -61,6 +61,8 @@ const mock = name => {
   if(name.endsWith('/components/ServiceChecklist')||name==='./RoutesPage')return{__esModule:true,default:ChildDraft};
   if(name.endsWith('/components/JobChangeHistory'))return{__esModule:true,default:()=>null,ModifiedBadge:()=>null};
   if(name.endsWith('/components/JobFormModal'))return{__esModule:true,default:env.kind==='warning-parent'?JobEditorProbe:()=>null};
+  if(name.endsWith('/components/DispatchAppointmentChange'))return{__esModule:true,default:()=>null};
+  if(name.endsWith('/utils/technicianDisplayName'))return{technicianDisplayName:(row,fallback='Technician')=>row?.name||row?.email||fallback};
   if(name.endsWith('/components/InvoiceCreationDialog'))return{__esModule:true,default:compile('components/InvoiceCreationDialog.jsx')};
   if(name.endsWith('/components/StaffAvailabilityEditor')||name.endsWith('/components/JobPhotos')||name.endsWith('/components/JobApplicationLog')||name.endsWith('/components/TeamLocationStatus')||name.endsWith('/components/OperationalAlerts'))return{__esModule:true,default:()=>null};
   if(name.endsWith('.css'))return{};

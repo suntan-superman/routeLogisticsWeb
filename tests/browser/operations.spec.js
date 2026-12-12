@@ -466,9 +466,19 @@ test('PW-OPS-07 dispatch assignment persists and details reopen without changing
   const assignment = card.getByLabel(`Assign ${scenario.customerName}`, { exact: true });
   await expectSelectValue(assignment, scenario.accounts.technician.membershipId);
   await selectValue(assignment, '');
+  const change = page.getByRole('dialog', { name: 'Reassign / Reschedule', exact: true });
+  await expect(change).toBeVisible();
+  expect((await scenario.read('jobs', scenario.ids.jobId)).assignedTo).toBe(scenario.accounts.technician.membershipId);
+  await change.getByRole('button', { name: 'Cancel', exact: true }).click();
+  expect((await scenario.read('jobs', scenario.ids.jobId)).assignedTo).toBe(scenario.accounts.technician.membershipId);
+  await selectValue(assignment, '');
+  await change.getByRole('button', { name: 'Confirm changes', exact: true }).click();
+  await expect(change).toHaveCount(0, { timeout: 30000 });
   await expect.poll(async () => (await scenario.read('jobs', scenario.ids.jobId)).assignedTo).toBeFalsy();
   await expect(assignment).toBeEnabled();
   await selectValue(assignment, scenario.accounts.technician.membershipId);
+  await change.getByRole('button', { name: 'Confirm changes', exact: true }).click();
+  await expect(change).toHaveCount(0, { timeout: 30000 });
   await expect.poll(async () => (await scenario.read('jobs', scenario.ids.jobId)).assignedTo).toBe(scenario.accounts.technician.membershipId);
   await page.reload();
   await page.getByLabel('Service date', { exact: true }).fill(scenario.jobDate);
@@ -482,6 +492,12 @@ test('PW-OPS-07 dispatch assignment persists and details reopen without changing
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('job-details-backdrop')).toHaveCount(0);
   await expect(card.getByRole('button', { name: title, exact: true })).toBeFocused();
+  await card.getByRole('button', { name: 'Reassign / Reschedule', exact: true }).click();
+  await change.getByLabel('Appointment time', { exact: true }).fill('11:30');
+  expect((await scenario.read('jobs', scenario.ids.jobId)).time).toBe('10:00');
+  await change.getByRole('button', { name: 'Confirm changes', exact: true }).click();
+  await expect(change).toHaveCount(0, { timeout: 30000 });
+  await expect.poll(async () => (await scenario.read('jobs', scenario.ids.jobId)).time).toBe('11:30');
   expect(await scenario.read('jobs', scenario.ids.foreignJobId)).toEqual(foreignBefore);
 });
 

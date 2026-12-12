@@ -31,7 +31,7 @@ export function diffJob(before, after) {
   return TRACKED_FIELDS.reduce((acc, [key, label]) => {
     // An ordinary legacy edit does not remove or recertify a stored geography
     // snapshot simply because those optional fields were omitted by the form.
-    if (geographyFields.has(key) && !Object.hasOwn(after, key)) return acc;
+    if ((geographyFields.has(key) || key === 'appointmentKind') && !Object.hasOwn(after, key)) return acc;
     const beforeValue = key === 'estimatedDuration' ? before.estimatedDuration ?? before.duration : before[key];
     const afterValue = key === 'estimatedDuration' ? after.estimatedDuration ?? after.duration : after[key];
     const from = key === 'serviceProperty' ? propertyAddress(beforeValue) : key === 'totalCost' || key === 'estimatedDuration' ? Number(beforeValue || 0) : norm(beforeValue);

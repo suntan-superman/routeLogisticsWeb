@@ -12,6 +12,7 @@ import toast from 'react-hot-toast';
 import { useUnsavedChanges } from '../hooks/useUnsavedChanges';
 import { useWorkspaceQuery } from '../hooks/useWorkspaceQuery';
 import { currentOrNextJob, serviceVehicleMarkerElement, teamLocationPopupElement } from '../utils/teamLocationMap';
+import { technicianDisplayName } from '../utils/technicianDisplayName';
 const EMPTY_LOCATIONS = [];
 const EMPTY_JOBS = [];
 const localDay = timeZone => new Date().toLocaleDateString('en-CA', timeZone ? { timeZone } : undefined);
@@ -129,7 +130,7 @@ function TeamLocationsWorkspace() {
     <div ref={element} className={mapReady ? 'rounded border bg-gray-100' : 'h-0'} style={mapReady ? { height: mapLayout.height } : undefined} aria-label="Team location map" />
     {mapReady && <MapResizeHandle height={mapLayout.height} onResize={mapLayout.resize} onReset={mapLayout.reset} />}
     <div className="flex items-center justify-between gap-2"><h2 className="font-semibold">Team locations ({roster.length})</h2><button type="button" className="underline" aria-expanded={mapLayout.listOpen} onClick={mapLayout.toggleList}>{mapLayout.listOpen ? 'Collapse team list' : 'Expand team list'}</button></div>
-    {mapLayout.listOpen && <ul className="divide-y rounded border bg-white">{roster.map(member => <li className="flex flex-wrap items-start gap-3 p-3" key={member.memberId}><strong className="min-w-36 flex-1">{member.name}</strong><div className="min-w-56 flex-[2]"><TeamLocationStatus member={member} now={now} freshAfterSeconds={policy.freshAfterSeconds} /></div><StaffAvailabilityEditor companyId={company?.id} member={member} allowed={['owner', 'manager'].includes(role)} onChanged={load} /></li>)}</ul>}
+    {mapLayout.listOpen && <ul className="divide-y rounded border bg-white">{roster.map(member => <li className="flex flex-wrap items-start gap-3 p-3" key={member.memberId}><strong className="min-w-36 flex-1">{technicianDisplayName(member)}</strong><div className="min-w-56 flex-[2]"><TeamLocationStatus member={member} now={now} freshAfterSeconds={policy.freshAfterSeconds} /></div><StaffAvailabilityEditor companyId={company?.id} member={member} allowed={['owner', 'manager'].includes(role)} onChanged={load} /></li>)}</ul>}
     {!roster.length && !error && <p>No active team members are available to display.</p>}
   </div>;
 }

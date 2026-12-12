@@ -30,7 +30,7 @@ const Templates=load('pages/EstimateTemplatesPage.jsx').default,Job=load('compon
 const text=node=>typeof node==='string'?node:(node.children||[]).map(text).join('');
 const button=label=>tree.root.findAll(node=>node.type==='button'&&text(node).trim()===label)[0];
 const render=async(Component,props)=>{await act(async()=>{tree=create(React.createElement(Component,props));});};
-const job={id:'job-one',customerId:'customer-one',customerName:'Controlled customer',serviceType:'Pest treatment',date:'2030-01-02',time:'09:00',estimatedDuration:1,totalCost:25,address:'1 Test Lane',priority:'medium',notes:'Original notes'};
+const job={id:'job-one',customerId:'customer-one',customerName:'Controlled customer',appointmentKind:'service',serviceType:'Pest treatment',date:'2030-01-02',time:'09:00',estimatedDuration:1,totalCost:25,address:'1 Test Lane',priority:'medium',notes:'Original notes'};
 const jobProps=()=>({job,customers:[{id:'customer-one',name:'Controlled customer',address:'1 Test Lane'}],onClose:()=>closed++,onCreated:value=>created.push(value)});
 afterEach(async()=>{if(tree)await act(async()=>tree.unmount());tree=null;dirty=false;discard=true;discardCalls=0;closed=0;created=[];writes=[];failure=null;pending=null;toasts=[];});
 

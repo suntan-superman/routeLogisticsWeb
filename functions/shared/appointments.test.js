@@ -14,6 +14,15 @@ test('estimate visits remain free and completion requires a quote rather than pa
 });
 test('type changes, invalid outcomes and implied fees are rejected', () => {
   for (const input of [{ appointmentKind: 'estimate_visit', billable: true }, { appointmentKind: 'estimate_visit', totalCost: 25 }, { appointmentKind: 'estimate_visit', estimateOutcome: 'approved' }]) assert.throws(() => appointmentPatch(input, {}, { create: true }));
-  assert.throws(() => appointmentPatch({ appointmentKind: 'estimate_visit' }, { status: 'scheduled' }), /cannot change/);
+  assert.throws(() => appointmentPatch({ appointmentKind: 'estimate_visit' }, { appointmentKind: 'service', status: 'scheduled' }), /cannot change/);
   assert.throws(() => appointmentPatch({ estimateOutcome: 'quote_needed' }, {}));
+});
+test('an authorized explicit classification corrects a legacy record without changing a valid type', () => {
+  assert.deepEqual(appointmentPatch({ appointmentKind: 'service' }, { appointmentKind: 'service_job' }), { appointmentKind: 'service' });
+  assert.deepEqual(appointmentPatch({ appointmentKind: 'service' }, { status: 'scheduled' }), { appointmentKind: 'service' });
+  assert.deepEqual(appointmentPatch({ date: '2030-01-02' }, { status: 'scheduled' }), {});
+  assert.throws(() => appointmentPatch({ date: '2030-01-02' }, { appointmentKind: 'service_job' }), /Choose Service job/);
+  assert.throws(() => appointmentPatch({ appointmentKind: 'estimate_visit' }, { appointmentKind: 'service_job' }), /explicitly identifies a service job/);
+  assert.throws(() => appointmentPatch({ appointmentKind: 'estimate_visit' }, { totalCost: 75 }), /conflicting classification evidence/);
+  assert.throws(() => appointmentPatch({ appointmentKind: 'service' }, { inquiryId: 'linked-inquiry' }), /conflicting classification evidence/);
 });

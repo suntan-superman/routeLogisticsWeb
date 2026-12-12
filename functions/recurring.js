@@ -115,7 +115,7 @@ async function generateVisit(db, id, expectedDate, authorize = async () => {}, o
       ...storedGeometry(plan),
       ...(servicePropertySite(plan) || {}),
       ...(plan.serviceAreaEligibility ? { serviceAreaEligibility: { ...plan.serviceAreaEligibility, continuedFromServicePlan: id } } : {}),
-      status: 'scheduled', date, time: plan.time || '09:00', estimatedDuration: planDuration(plan.estimatedDuration ?? plan.duration), totalCost: Number(plan.price || 0), notes: plan.notes || '',
+      appointmentKind: 'service', status: 'scheduled', date, time: plan.time || '09:00', estimatedDuration: planDuration(plan.estimatedDuration ?? plan.duration), totalCost: Number(plan.price || 0), notes: plan.notes || '',
       servicePlanId: id, servicePlanDate: date, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
     };
     let selected;

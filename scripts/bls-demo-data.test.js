@@ -23,6 +23,7 @@ test('BLS demonstration plan is isolated, fictional, repeatable and dense on dis
   assert.equal(dispatch.length, 14);
   assert.equal(dispatch.filter(row => row.data.assignedTo === 'bls_demo_tech_member_001').length, 6);
   assert.equal(a.jobs.filter(row => row.data.appointmentKind === 'estimate_visit').length, 18);
+  assert.equal(a.jobs.filter(row => row.data.appointmentKind === 'service').length, 132);
   assert.equal(a.jobs.filter(row => row.data.status === 'completed').length, 90);
   assert.ok(a.jobs.every(row => a.customers.some(customer => customer.id === row.data.customerId && customer.data.serviceProperties.some(property => property.id === row.data.servicePropertyId))));
 });

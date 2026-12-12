@@ -58,7 +58,7 @@ test('roster and automatic preflight use authorized endpoint payloads and only s
   assert.equal(env.calls.length, 2, 'Selecting a technician only asks the parent to update its draft');
 });
 
-test('matching technician names remain distinguishable by email while selections retain membership IDs', async () => {
+test('technician choices show names while selections retain membership IDs', async () => {
   const people = [
     { id: 'luis-one', name: 'Luis Gonzales', email: 'tech3@example.test', role: 'technician' },
     { id: 'luis-two', name: 'Luis Gonzales', email: 'other-tech@example.test', role: 'technician' },
@@ -66,7 +66,7 @@ test('matching technician names remain distinguishable by email while selections
   ];
   reset((_name, data) => data.action === 'roster' ? { technicians: people } : available);
   await render({ memberId: '' });
-  assert.deepEqual(tree.root.findAllByType('option').map(option => option.children.join('')), ['Unassigned', 'Luis Gonzales · tech3@example.test', 'Luis Gonzales · other-tech@example.test', 'Acme manager · manager@example.test']);
+  assert.deepEqual(tree.root.findAllByType('option').map(option => option.children.join('')), ['Unassigned', 'Luis Gonzales', 'Luis Gonzales', 'Acme manager']);
   await act(async () => select().props.onChange({ target: { value: 'luis-two' } }));
   assert.deepEqual(env.members, ['luis-two']);
   await update({ memberId: 'luis-two' });
@@ -102,7 +102,7 @@ test('office-only staff are not offered for new assignments and saved office-onl
   await update({ memberId: 'tech-1' });
   const previous = tree.root.findAllByType('option').find(option => option.props.value === 'tech-1');
   assert.equal(previous.props.disabled, true);
-  assert.match(previous.children.join(''), /Office manager · office@example\.test \(office only\)/);
+  assert.match(previous.children.join(''), /Office manager \(office only\)/);
   assert.match(text(), /Existing appointments remain assigned/);
   assert.equal(env.calls.filter(call => call.data.action === 'check').length, 0);
 });
@@ -190,7 +190,7 @@ test('background roster refresh preserves the editor and then marks an offboarde
   await render(); await click('Refresh technicians'); assert.equal(select().props.value, 'tech-1'); assert.equal(select().props.disabled, false); assert.match(text(), /Technician One/);
   await act(async () => refresh.resolve({ technicians: [roster.technicians[0]] })); await act(settle);
   assert.equal(select().props.value, 'tech-1'); assert.match(text(), /Technician One.*unavailable/); assert.match(text(), /saved assignment is no longer available/);
-  assert.deepEqual(env.members, []); assert.equal(env.calls.filter(call => call.data.action === 'check').length, 1);
+  assert.deepEqual(env.members, []); assert.equal(env.calls.filter(call => call.data.action === 'check').length, 2);
 });
 
 test('only a Save conflict matching the current draft fingerprint can override preflight', async () => {

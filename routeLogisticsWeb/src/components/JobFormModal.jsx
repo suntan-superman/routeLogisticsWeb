@@ -18,6 +18,7 @@ import { customerAddress, customerView, legacyDate } from '../utils/legacyCustom
 import ServicePropertyDirectory from './ServicePropertyDirectory';
 import { estimateOutcomes } from '../utils/appointmentKind';
 import NoteVisibilityBadge from './NoteVisibilityBadge';
+import { useConfirm } from './ConfirmProvider';
 
 const todayStr = () => {
   const d = new Date();
@@ -32,7 +33,7 @@ const jobTabs = [['property', 'Job & Property'], ['schedule', 'Schedule'], ['det
 
 const emptyForm = (defaults, job) => (job ? {
   customerId: job.customerId || '',
-  appointmentKind: job.appointmentKind || 'service',
+  appointmentKind: ['service', 'estimate_visit'].includes(job.appointmentKind) ? job.appointmentKind : '',
   estimateOutcome: job.estimateOutcome || 'estimate_pending',
   inquiryId: job.inquiryId || '',
   servicePropertyId: job.servicePropertyId || '',
@@ -71,6 +72,7 @@ const savedAddressWarning = response => response?.addressWarning || (response?.j
 
 const JobFormModal = ({ customers, defaults, job: initialJob, onClose, onCreated }) => {
   const { company, can } = useAuth();
+  const confirm = useConfirm();
   // A saved create becomes an edit of that exact record if its warning stays open.
   const [job, setPersistedJob] = useState(initialJob || null);
   const [savedWarning, setSavedWarning] = useState('');
@@ -83,6 +85,8 @@ const JobFormModal = ({ customers, defaults, job: initialJob, onClose, onCreated
   const initialCustomerPending = useRef(!job && !!defaults?.customerId && !initialCustomer && !propertyFor(defaults).address);
   const [serviceAreaPolicy, setServiceAreaPolicy] = useState(null);
   const [reason, setReason] = useState('');
+  const [selectedTechnicianName, setSelectedTechnicianName] = useState('');
+  const originalTechnicianName = useRef('');
   const [saving, setSaving] = useState(false);
   const [addressEditing, setAddressEditing] = useState(false), [saveCustomerAddress, setSaveCustomerAddress] = useState(false);
   const [addressValidation, setAddressValidation] = useState(null);
@@ -197,6 +201,7 @@ const JobFormModal = ({ customers, defaults, job: initialJob, onClose, onCreated
     if(savingRef.current || !canSubmit)return;
     const customer = customers.find((c) => c.id === form.customerId);
     if (!customer) return showRequired('Select a customer.', 'property');
+    if (!['service', 'estimate_visit'].includes(form.appointmentKind)) return showRequired('Choose Service job or Estimate visit for this appointment.', 'property');
     if (!form.serviceType.trim()) return showRequired('Choose a service type.', 'property');
     if (company?.id && !isEdit && !estimateVisit && !serviceCatalog.some(service => service.toLocaleLowerCase() === form.serviceType.trim().toLocaleLowerCase())) return showRequired('Choose a service from this company’s catalog.', 'property');
     if (!form.date || !form.time) return showRequired('Date and time are required.', 'schedule');
@@ -212,10 +217,18 @@ const JobFormModal = ({ customers, defaults, job: initialJob, onClose, onCreated
       return;
     }
 
-    savingRef.current=true;setSaving(true);
+    savingRef.current = true;
+    const scheduleChanged = isEdit && (form.assignedTo !== (job.assignedTo || '') || form.date !== job.date || form.time !== job.time || duration !== Number(job.estimatedDuration ?? job.duration ?? 1));
+    if (scheduleChanged) {
+      const oldTechnician = originalTechnicianName.current || job.assignedToName || (job.assignedTo ? 'Assigned technician' : 'Unassigned');
+      const newTechnician = form.assignedTo ? (form.assignedTo === job.assignedTo ? oldTechnician : selectedTechnicianName || 'Selected technician') : 'Unassigned';
+      const accepted = await confirm({ title: 'Confirm appointment change', tone: 'primary', confirmText: 'Save appointment change', message: `Current: ${job.date} at ${job.time || 'time not set'} · ${oldTechnician}. Proposed: ${form.date} at ${form.time} · ${newTechnician}. Duration: ${duration} hour(s).${reason.trim() ? ` Note: ${reason.trim()}` : ''} Availability and eligibility will be checked again before saving.` });
+      if (!accepted) { savingRef.current = false; return; }
+    }
+    setSaving(true);
     const details = {
       customerId: customer.id,
-      ...(!isEdit || job.appointmentKind ? { appointmentKind: form.appointmentKind } : {}),
+      ...(!isEdit || !['service', 'estimate_visit'].includes(job.appointmentKind) ? { appointmentKind: form.appointmentKind } : {}),
       ...(estimateVisit ? { billable: false, estimateOutcome: form.estimateOutcome } : {}),
       ...(form.inquiryId ? { inquiryId: form.inquiryId } : {}),
       ...(form.servicePropertyId || job?.servicePropertyId ? { servicePropertyId: form.servicePropertyId || null } : {}),
@@ -296,7 +309,7 @@ const JobFormModal = ({ customers, defaults, job: initialJob, onClose, onCreated
             <p className="text-xs text-gray-600">These details are retained from the inquiry. Close this dialog and review the inquiry if they need to change.</p>
           </section> : <>
             <ThemedSelect label="Customer" required value={form.customerId} options={[{ value: '', label: 'Select a customer…' }, ...customers.map(customer => ({ value: customer.id, label: customer.name }))]} onChange={pickCustomer} disabled={saving || inquiryLinked} placeholder={customers.length ? 'Select a customer…' : 'No customers yet – add one first'} autoFocus />
-            <label className={label}>Appointment kind<SelectControl aria-label="Appointment kind" className={input} value={form.appointmentKind} disabled={saving || isEdit || inquiryLinked} onChange={event => set('appointmentKind', event.target.value)}><option value="service">Service job</option><option value="estimate_visit">Estimate visit</option></SelectControl></label>
+            <label className={label}>Appointment kind<SelectControl aria-label="Appointment kind" className={input} value={form.appointmentKind} disabled={saving || (isEdit && ['service', 'estimate_visit'].includes(job.appointmentKind)) || (!isEdit && inquiryLinked)} onChange={event => set('appointmentKind', event.target.value)}>{!form.appointmentKind && <option value="">Choose classification…</option>}<option value="service">Service job</option><option value="estimate_visit">Estimate visit</option></SelectControl></label>
           </>}
           {estimateVisit && !compactInquirySchedule && <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900">Free estimate visit — nonbillable. Completing this visit does not approve work or create an invoice. Quote preparation follows separately.</p>}
           {isEdit && estimateVisit && <label className={label}>Estimate outcome<SelectControl aria-label="Estimate outcome" className={input} value={form.estimateOutcome} disabled={saving} onChange={event => set('estimateOutcome', event.target.value)}>{estimateOutcomes.map(row => <option key={row.value} value={row.value}>{row.label}</option>)}</SelectControl></label>}
@@ -353,7 +366,7 @@ const JobFormModal = ({ customers, defaults, job: initialJob, onClose, onCreated
               <TimeSelect label="Start time" value={form.time} disabled={saving} onChange={value => set('time', value)} />
               <label className={label}>Duration (hrs)<input aria-label="Duration (hrs)" type="number" min="0.25" step="0.25" value={form.estimatedDuration} disabled={saving} onChange={event => set('estimatedDuration', event.target.value)} className={input} /></label>
             </div>
-            <TechnicianAvailability companyId={company?.id} memberId={form.assignedTo} memberName={job?.assignedToName} date={form.date} time={form.time} estimatedDuration={form.estimatedDuration} jobId={job?.id} serviceCategory={property.serviceCategory} serviceType={form.serviceType} disabled={saving} allowedWeekdays={allowedWeekdays} isAlternativeAllowed={allowAlternative} schedulingError={schedulingError} onMemberChange={value => set('assignedTo', value)} onSelectAlternative={slot => { if (savingRef.current) return; setForm(previous => ({ ...previous, date: slot.date, time: slot.time })); setSchedulingError(null); setPastAck(false); }} />
+            <TechnicianAvailability companyId={company?.id} memberId={form.assignedTo} memberName={job?.assignedToName} date={form.date} time={form.time} estimatedDuration={form.estimatedDuration} jobId={job?.id} serviceCategory={property.serviceCategory} serviceType={form.serviceType} disabled={saving} allowedWeekdays={allowedWeekdays} isAlternativeAllowed={allowAlternative} schedulingError={schedulingError} onMemberChange={(value, name) => { set('assignedTo', value); setSelectedTechnicianName(name || ''); }} onMemberResolved={name => { setSelectedTechnicianName(name); if (job?.assignedTo === form.assignedTo) originalTechnicianName.current = name; }} onSelectAlternative={slot => { if (savingRef.current) return; setForm(previous => ({ ...previous, date: slot.date, time: slot.time })); setSchedulingError(null); setPastAck(false); }} />
             {!isEdit && !estimateVisit && <AppointmentRepeatOptions value={repeatSelection} onChange={value => { if (!savingRef.current) { setRepeatSelection(value); setSchedulingError(null); } }} date={form.date} assignmentFallback={assignmentFallback} onFallbackChange={setAssignmentFallback} disabled={saving} company={!!company?.id} />}
             {isEdit && job?.servicePlanId && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Changes to this appointment do not change its recurring service plan or other visits.</p>}
           </div>
@@ -366,7 +379,7 @@ const JobFormModal = ({ customers, defaults, job: initialJob, onClose, onCreated
                 <div><dt className="text-gray-500">Service</dt><dd className="font-medium">{form.serviceType || 'Choose a service'}</dd></div>
                 <div><dt className="text-gray-500">Property</dt><dd className="font-medium">{currentAddress || 'Choose a property'}</dd></div>
                 <div><dt className="text-gray-500">Schedule</dt><dd className="font-medium">{form.date || 'Choose a date'} · {form.time || 'Choose a time'}</dd></div>
-                <div><dt className="text-gray-500">Technician</dt><dd className="font-medium">{form.assignedTo ? job?.assignedToName && job.assignedTo === form.assignedTo ? job.assignedToName : 'Assigned technician selected' : 'Unassigned'}</dd></div>
+                <div><dt className="text-gray-500">Technician</dt><dd className="font-medium">{form.assignedTo ? selectedTechnicianName || (job?.assignedToName && job.assignedTo === form.assignedTo ? job.assignedToName : 'Assigned technician selected') : 'Unassigned'}</dd></div>
                 <div><dt className="text-gray-500">Appointment</dt><dd className="font-medium">{repeatSelection ? 'Recurring' : 'One-time'}</dd></div>
               </dl>
             </section>

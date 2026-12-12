@@ -13,6 +13,8 @@ const team = [{ id: 'tech-one', name: 'First technician' }, { id: 'tech-two', na
 const importer = name => {
   if (name.endsWith('/useMapWorkspace')) return { useMapWorkspace: () => ({ height: 450, listOpen: true, resize() {}, toggleList() {}, reset() {} }) };
   if (name.endsWith('/MapResizeHandle')) return { __esModule: true, default: () => null };
+  if (name.endsWith('/DispatchAppointmentChange')) return { __esModule: true, default: props => { env.change = props; return React.createElement('aside', { 'aria-label': 'Pending appointment change' }, 'Review before saving'); } };
+  if (name.endsWith('/technicianDisplayName')) return { technicianDisplayName: (row, fallback = 'Technician') => row?.name || row?.assignedToName || row?.email || fallback };
   if (name === 'react') return React;
   if (name.endsWith('/AppointmentKindBadge')) return { __esModule: true, default: () => null };
   if (name.endsWith('/NoteVisibilityBadge')) return { __esModule: true, default: ({ audience }) => React.createElement('span', { 'aria-label': audience === 'management' ? 'Management only' : audience === 'customer' ? 'Customer-facing' : 'Internal — management and assigned technicians' }) };
@@ -94,12 +96,13 @@ test('failed management review preserves the draft and retries the same operatio
   await act(async () => { work = handler(); handler(); }); assert.equal(env.calls.length, 2); assert.equal(env.calls[1].data.operationId, first.operationId);
   await act(async () => { release(); await work; }); assert.equal(env.jobs[2].assignedTo, 'tech-one'); assert.match(content(), /request dismissed/);
 });
-test('in-progress reassignment requires an explicit review and still uses the existing checked assignment endpoint', async () => {
+test('in-progress reassignment opens a review without persisting a selection', async () => {
   env.jobs[2] = { ...env.jobs[2], status: 'in-progress' }; await mount(); await click('Requested · Synthetic service');
   const assignment = () => tree.root.findAll(node => node.type === 'select' && node.props['aria-label'] === 'Reassign selected job')[0];
-  env.review = false; await act(async () => assignment().props.onChange({ target: { value: 'tech-two' } })); assert.equal(env.calls.length, 0); assert.equal(env.jobs[2].assignedTo, 'tech-one');
-  env.review = true; await act(async () => assignment().props.onChange({ target: { value: 'tech-two' } }));
-  assert.equal(env.calls.length, 1); assert.deepEqual(env.calls[0].data, { action: 'assign', id: 'Requested', memberId: 'tech-two', expectedVersion: 'Requested-v1', reviewStartedWork: true }); assert.equal(env.jobs[2].status, 'in-progress'); assert.equal(env.jobs[2].reassignmentRequest, null);
+  await act(async () => assignment().props.onChange({ target: { value: 'tech-two' } }));
+  assert.equal(env.calls.length, 0); assert.equal(env.jobs[2].assignedTo, 'tech-one');
+  assert.equal(env.change.job.id, 'Requested'); assert.equal(env.change.initialMemberId, 'tech-two');
+  await act(async () => env.change.onClose()); assert.equal(env.jobs[2].assignedTo, 'tech-one');
 });
 test('a new pending request cannot inherit the explanation drafted for a superseded request', async () => {
   await mount(); await click('Requested · Synthetic service'); await act(async () => notes().props.onChange({ target: { value: 'Explanation for the original request only.' } }));
@@ -108,11 +111,11 @@ test('a new pending request cannot inherit the explanation drafted for a superse
   env.discard = false; await click('Review latest request'); assert.equal(notes().props.value, 'Explanation for the original request only.');
   env.discard = true; await click('Review latest request'); assert.equal(notes().props.value, ''); assert.equal(button('Resolve request').props.disabled, false); assert.match(content(), /Equipment or materials unavailable/); assert.equal(env.calls.length, 0);
 });
-test('checked assignment failures stay visible inside the request drawer and retain the original assignee', async () => {
-  await mount(); await click('Requested · Synthetic service'); env.failure = Error('This technician already has another appointment.');
+test('dispatch assignment selection requires confirmation before any server call', async () => {
+  await mount(); await click('Requested · Synthetic service');
   const assignment = tree.root.findAll(node => node.type === 'select' && node.props['aria-label'] === 'Reassign selected job')[0];
   await act(async () => assignment.props.onChange({ target: { value: 'tech-two' } }));
-  const drawer = tree.root.findByProps({ 'aria-label': 'Operational exception review' }); assert.match(textOf(drawer), /already has another appointment/); assert.equal(env.jobs[2].assignedTo, 'tech-one'); assert.equal(env.jobs[2].reassignmentRequest.status, 'pending');
+  assert.match(content(), /Review before saving/); assert.equal(env.calls.length, 0); assert.equal(env.jobs[2].assignedTo, 'tech-one'); assert.equal(env.jobs[2].reassignmentRequest.status, 'pending');
 });
 test('dispatch details keep canonical work observations separate from read-only dispatcher instructions', async () => {
   env.jobs[2] = { ...env.jobs[2], workNotes: 'Observed exterior equipment damage.\nReported it to dispatch.', dispatchNotes: 'Use gate code 2468.\nEnter from the south.', notes: 'Legacy instruction alias must not replace the canonical instructions.' };

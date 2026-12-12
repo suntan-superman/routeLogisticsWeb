@@ -3,6 +3,7 @@ import ThemedSelect from './ThemedSelect';
 import { formatClockTime } from '../utils/quarterHours';
 import { checkSchedulingAvailability, getSchedulingRoster, schedulingFingerprint } from '../services/schedulingService';
 import { useWorkspaceQuery } from '../hooks/useWorkspaceQuery';
+import { technicianDisplayName } from '../utils/technicianDisplayName';
 
 const defaultWindow = { start: '08:00', end: '18:00', days: [0, 1, 2, 3, 4, 5, 6], source: 'default' };
 const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -11,7 +12,7 @@ const validDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.te
 const dateLabel = value => validDate(value) ? new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${value}T12:00:00Z`)) : 'Date unavailable';
 const actionClass = 'rounded-lg border border-primary-200 bg-white px-3 py-2 text-sm font-medium text-primary-800 hover:bg-primary-50 disabled:cursor-not-allowed disabled:opacity-50';
 
-export default function TechnicianAvailability({ companyId, memberId = '', memberName = '', date, time, estimatedDuration, jobId, servicePlanId, serviceCategory = '', serviceType = '', disabled = false, allowedWeekdays, isAlternativeAllowed, schedulingError, onMemberChange, onSelectAlternative }) {
+export default function TechnicianAvailability({ companyId, memberId = '', memberName = '', date, time, estimatedDuration, jobId, servicePlanId, serviceCategory = '', serviceType = '', disabled = false, allowedWeekdays, isAlternativeAllowed, schedulingError, onMemberChange, onMemberResolved, onSelectAlternative }) {
   const scope = companyId || 'solo';
   const [ignoredSaveError, setIgnoredSaveError] = useState(null);
   const runtime = useRef({ mounted: false, key: '', scope }), labels = useRef({ scope, values: new Map() });
@@ -25,8 +26,8 @@ export default function TechnicianAvailability({ companyId, memberId = '', membe
   const knownMembers = useMemo(() => {
     const rows = (Array.isArray(rosterQuery.data?.technicians) ? rosterQuery.data.technicians : []).filter(member => typeof member.id === 'string' && member.id && ['technician', 'owner', 'manager'].includes(member.role) && (!member.status || member.status === 'active')).map(member => {
       const email = typeof member.email === 'string' ? member.email.trim() : '';
-      const name = typeof member.name === 'string' && member.name.trim() ? member.name.trim() : email || (member.role === 'owner' ? 'Company owner' : 'Technician');
-      const label = email && email.toLocaleLowerCase() !== name.toLocaleLowerCase() ? `${name} · ${email}` : name;
+      const name = technicianDisplayName(member, member.role === 'owner' ? 'Company owner' : 'Technician');
+      const label = name;
       return { id: member.id, name, email, label, role: member.role, fieldWorkEnabled: member.fieldWorkEnabled !== false && member.availability?.fieldWorkEnabled !== false };
     });
     return [...new Map(rows.map(member => [member.id, member])).values()];
@@ -37,6 +38,7 @@ export default function TechnicianAvailability({ companyId, memberId = '', membe
   const technicians = knownMembers.filter(member => member.fieldWorkEnabled !== false);
   const officeOnly = knownMembers.some(member => member.id === memberId && member.fieldWorkEnabled === false);
   const selected = technicians.find(member => member.id === memberId);
+  useEffect(() => { if (selected?.name) onMemberResolved?.(selected.name); }, [selected?.name, onMemberResolved]);
   const legacy = !!memberId && rosterCurrent && !roster.loading && !roster.error && !selected;
   const options = [{ value: '', label: 'Unassigned' }, ...technicians.map(member => ({ value: member.id, label: member.label }))];
   if (memberId && !selected) options.push({ value: memberId, label: `${labels.current.values.get(memberId) || memberName || 'Previously assigned staff member'} (${rosterLoading ? 'loading…' : roster.error ? 'not confirmed' : officeOnly ? 'office only' : 'unavailable'})`, disabled: true });
@@ -47,12 +49,13 @@ export default function TechnicianAvailability({ companyId, memberId = '', membe
     const result = await checkSchedulingAvailability({ companyId, memberId, date, time, estimatedDuration, jobId, servicePlanId, serviceCategory, serviceType, ...(requestedWeekdays ? { allowedWeekdays: requestedWeekdays } : {}) });
     if (typeof result?.available !== 'boolean') throw Error('Availability could not be confirmed. Try again.');
     return result;
-  }, { enabled: mayCheck });
+  }, { enabled: mayCheck, staleTime: 0, intervalMs: 0 });
 
   useEffect(() => { runtime.current.mounted = true; const state = runtime.current; return () => { state.mounted = false; }; }, []);
 
   const matchingSaveError = schedulingError && schedulingError !== ignoredSaveError && schedulingError.fingerprint === fingerprint ? schedulingError.result || schedulingError.scheduling || schedulingError.details?.scheduling : null;
-  const currentCheck = mayCheck ? { loading: availabilityQuery.isPending, result: availabilityQuery.data, error: availabilityQuery.error?.message || '' } : null;
+  const checking = availabilityQuery.isFetching ?? availabilityQuery.isPending;
+  const currentCheck = mayCheck ? { loading: checking, result: checking ? null : availabilityQuery.data, error: availabilityQuery.error?.message || '' } : null;
   const outcome = matchingSaveError || currentCheck?.result;
   const metadata = { ...(rosterCurrent ? roster.metadata : {}), ...outcome };
   const window = metadata?.workWindow || defaultWindow;
@@ -68,8 +71,8 @@ export default function TechnicianAvailability({ companyId, memberId = '', membe
   return <section aria-label="Technician availability" className="space-y-3 rounded-xl border border-gray-200 bg-white p-4">
     <div><h3 className="font-semibold text-gray-900">Technician and schedule</h3><p className="mt-1 text-sm text-gray-600">Checks scheduled work; travel time is not included.</p></div>
     <div className="flex items-end gap-2">
-      <div className="min-w-0 flex-1"><ThemedSelect label="Assigned technician" value={memberId || ''} options={options} disabled={disabled || rosterLoading} onChange={id => { if (!disabled && (id === '' || technicians.some(member => member.id === id))) onMemberChange?.(id); }} /></div>
-      <button type="button" aria-label="Refresh technicians" title="Refresh technicians" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-primary-300 text-primary-700 hover:bg-primary-50 disabled:opacity-50" disabled={disabled || rosterLoading} onClick={() => { if (!disabled && !rosterLoading) rosterQuery.refetch(); }}><svg aria-hidden="true" className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 11a8 8 0 1 0-2.2 5.5"/><path d="M20 4v7h-7"/></svg></button>
+      <div className="min-w-0 flex-1"><ThemedSelect label="Assigned technician" value={memberId || ''} options={options} disabled={disabled || rosterLoading} onChange={id => { if (!disabled && (id === '' || technicians.some(member => member.id === id))) onMemberChange?.(id, technicians.find(member => member.id === id)?.name || ''); }} /></div>
+      <button type="button" aria-label="Refresh technicians" title="Refresh technicians and availability" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-primary-300 text-primary-700 hover:bg-primary-50 disabled:opacity-50" disabled={disabled || rosterLoading} onClick={() => { if (!disabled && !rosterLoading) { rosterQuery.refetch(); if (mayCheck) availabilityQuery.refetch(); } }}><svg aria-hidden="true" className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 11a8 8 0 1 0-2.2 5.5"/><path d="M20 4v7h-7"/></svg></button>
     </div>
     {rosterLoading && <p role="status" className="text-sm text-gray-600">Loading technicians…</p>}
     {roster.error && <div role="alert" className="space-y-2 rounded-lg bg-red-50 p-3 text-sm text-red-800"><p>{roster.error}</p><button type="button" className={actionClass} disabled={disabled} onClick={() => { if (!disabled) rosterQuery.refetch(); }}>Retry technicians</button></div>}

@@ -6,9 +6,15 @@ function appointmentKind(job = {}) {
   return job.appointmentKind || 'service';
 }
 function appointmentPatch(input = {}, before = {}, { create = false } = {}) {
-  const kind = input.appointmentKind ?? appointmentKind(before);
+  const savedKind = before.appointmentKind;
+  const kind = input.appointmentKind ?? (create ? 'service' : savedKind || 'service');
   if (!['service', 'estimate_visit'].includes(kind)) throw new HttpsError('invalid-argument', 'Choose Service job or Estimate visit.');
-  if (!create && input.appointmentKind !== undefined && kind !== appointmentKind(before)) throw new HttpsError('failed-precondition', 'Appointment type cannot change after creation. Cancel this appointment and schedule the correct type.');
+  if (!create && input.appointmentKind !== undefined && ['service', 'estimate_visit'].includes(savedKind) && kind !== savedKind) throw new HttpsError('failed-precondition', 'Appointment type cannot change after creation. Cancel this appointment and schedule the correct type.');
+  if (!create && input.appointmentKind !== undefined && savedKind === 'service_job' && kind !== 'service') throw new HttpsError('failed-precondition', 'This legacy record explicitly identifies a service job. Choose Service job.');
+  if (!create && input.appointmentKind !== undefined && !savedKind && ((kind === 'estimate_visit' && (before.billable === true || Number(before.totalCost || 0) > 0 || Number(before.estimatedCost || 0) > 0)) || (kind === 'service' && before.inquiryId))) throw new HttpsError('failed-precondition', 'The saved appointment has conflicting classification evidence. Review its original purpose before making a correction.');
+  // A legacy record with no valid classification can be repaired only through
+  // an explicit selection. Never infer an estimate visit from unrelated fields.
+  if (!create && savedKind && !['service', 'estimate_visit'].includes(savedKind) && input.appointmentKind === undefined) throw new HttpsError('invalid-argument', 'Choose Service job or Estimate visit before saving this legacy appointment.');
   if (kind !== 'estimate_visit') {
     if (input.estimateOutcome !== undefined) throw new HttpsError('invalid-argument', 'Visit outcomes apply only to estimate visits.');
     return create || input.appointmentKind !== undefined ? { appointmentKind: kind } : {};

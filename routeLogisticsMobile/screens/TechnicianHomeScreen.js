@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { View, Text, Pressable, ScrollView, RefreshControl, Linking } from 'react-native';
+import { View, Text, Pressable, RefreshControl, Linking } from 'react-native';
 import { useTheme } from '../theme/ThemeProvider';
-import { ScreenHeader, SectionHeader, JobCard, EmptyState, InlineNotice, LoadingState, PrimaryButton, SecondaryButton } from '../components/MobileUI';
+import { BoundedScrollView, ScreenHeader, SectionHeader, JobCard, EmptyState, InlineNotice, LoadingState, PrimaryButton, SecondaryButton } from '../components/MobileUI';
 import { nextJob, sortJobs, dayLabel, formatAppointment, jobDestination, navigationUrl } from '../services/workPresentation';
 import { tokensForDensity } from '../theme/designTokens';
 export default function TechnicianHomeScreen({ user, query, onOpenJob, onSchedule, headerAction, children }) {
@@ -15,7 +15,7 @@ export default function TechnicianHomeScreen({ user, query, onOpenJob, onSchedul
   const openNavigation = async job => { try { setNavigationError(''); await Linking.openURL(navigationUrl(job)); } catch { setNavigationError('Could not open navigation. Check that a maps application or browser is available.'); } };
   return <View style={{ flex: 1 }}>
     <ScreenHeader title={`Hello, ${user.name?.trim().split(/\s+/)[0] || 'there'}`} subtitle={user.companyName || user.businessName || 'Your workspace'}>{headerAction}</ScreenHeader>
-    <ScrollView testID="technician-home-scroll" refreshControl={<RefreshControl refreshing={query.isFetching && !query.isLoading} onRefresh={query.refreshWork} tintColor={palette.accent} />}
+    <BoundedScrollView testID="technician-home-scroll" refreshControl={<RefreshControl refreshing={query.isFetching && !query.isLoading} onRefresh={query.refreshWork} tintColor={palette.accent} />}
       contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 24, gap: tokens.spacing.section, width: '100%', maxWidth: 760, alignSelf: 'center' }}>
       <Text style={{ color: palette.secondary, ...tokens.type.body }}>{dayLabel(query.startDate)} · My Work</Text>
       {!!query.error && <InlineNotice tone="error" message={query.error.message || 'Your work could not be refreshed. Pull down to try again.'} />}
@@ -38,6 +38,6 @@ export default function TechnicianHomeScreen({ user, query, onOpenJob, onSchedul
       {!jobs.length && !query.isLoading && !query.error && <Text style={{ color: palette.secondary, lineHeight: 22 }}>No visits assigned for today.</Text>}
       </>}
       {children}
-    </ScrollView>
+    </BoundedScrollView>
   </View>;
 }

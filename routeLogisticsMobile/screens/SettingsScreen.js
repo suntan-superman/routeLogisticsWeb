@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, ScrollView, Pressable, Switch, Alert, Linking } from 'react-native';
+import { View, Text, Pressable, Switch, Alert, Linking } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../theme/ThemeProvider';
 import { GlassScreen, GlassCard, GlassButton, GlassInput } from '../components/Glass';
 import ServiceSelectionScreen from './ServiceSelectionScreen';
-import { ScreenHeader } from '../components/MobileUI';
+import { BoundedScrollView, ScreenHeader } from '../components/MobileUI';
 import { formatPhone, displayPhone } from '../services/phoneFormat';
 import NativePushSettings from '../components/NativePushSettings';
 import LegalAccountSettings from '../components/LegalAccountSettings';
@@ -48,7 +48,7 @@ export default function SettingsScreen({ navigation, embedded = false, active = 
   if (selectServices && !user.companyId && permissions.canManage) return <ServiceSelectionScreen navigation={{ goBack: () => setSelectServices(false) }} initialServices={user.services} onServicesSelected={services => { setSelectServices(false); save({ services, serviceCategories: services }); }} />;
   return <GlassScreen edges={embedded ? [] : undefined}>
     <ScreenHeader title="Settings" subtitle={user.companyName || user.businessName || 'Your preferences'} onBack={embedded ? undefined : navigation.goBack} />
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 22, paddingTop: 8, gap: 16, maxWidth: 680, width: '100%', alignSelf: 'center' }}>
+    <BoundedScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 22, paddingTop: 8, gap: 16, maxWidth: 680, width: '100%', alignSelf: 'center' }}>
       <GlassCard><View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}><View style={{ width: 48, height: 48, backgroundColor: palette.input, borderRadius: 17, alignItems: 'center', justifyContent: 'center' }}><Ionicons name="person-outline" size={24} color={palette.accent} /></View><View style={{ flex: 1, gap: 4 }}><Text style={{ color: palette.text, fontSize: 18, fontWeight: '700' }}>{user.name}</Text><Text style={{ color: palette.secondary, fontSize: 13 }}>{user.email}</Text></View></View><Text style={{ color: palette.accent, textTransform: 'capitalize', fontWeight: '600' }}>{user.companyName || user.businessName || 'Personal workspace'} · {user.role || 'Independent business'}</Text></GlassCard>
       {title('Appearance')}
       <GlassCard><Text style={{ color: palette.secondary, lineHeight: 21 }}>Choose your appearance. Saved only on this device.</Text><View style={{ flexDirection: 'row', gap: 8 }}>{[['system','phone-portrait-outline','System'],['light','sunny-outline','Light'],['dark','moon-outline','Dark']].map(([value,icon,label]) => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: mode === value }} disabled={busy} onPress={async () => { setBusy(true); try { await changeMode(value); } catch { setError('Could not save appearance on this device.'); } finally { setBusy(false); } }} style={{ flex: 1, alignItems: 'center', gap: 9, paddingVertical: 16, borderRadius: 16, borderWidth: 1, borderColor: mode === value ? palette.accent : palette.border, backgroundColor: mode === value ? palette.glow : palette.input }}><Ionicons name={icon} size={22} color={mode === value ? palette.accent : palette.secondary} /><Text style={{ color: mode === value ? palette.accent : palette.secondary, fontWeight: '600' }}>{label}</Text></Pressable>)}</View></GlassCard>
@@ -74,6 +74,6 @@ export default function SettingsScreen({ navigation, embedded = false, active = 
       <GlassButton title="Save profile & preferences" busy={busy} onPress={() => save()} icon="checkmark" />
       <LegalAccountSettings />
       <GlassButton secondary title="Sign out" icon="log-out-outline" disabled={busy} onPress={() => Alert.alert('Sign out?', 'Your appearance preference stays on this device.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Sign out', onPress: signOut }])} />
-    </ScrollView>
+    </BoundedScrollView>
   </GlassScreen>;
 }

@@ -1,7 +1,7 @@
 import React from 'react';
-import { View, Text, ScrollView, Pressable, RefreshControl } from 'react-native';
+import { View, Text, Pressable, RefreshControl } from 'react-native';
 import { useTheme } from '../theme/ThemeProvider';
-import { ScreenHeader, SectionHeader, JobCard, EmptyState, InlineNotice, LoadingState } from '../components/MobileUI';
+import { BoundedScrollView, ScreenHeader, SectionHeader, JobCard, EmptyState, InlineNotice, LoadingState } from '../components/MobileUI';
 import { groupJobs, dayLabel } from '../services/workPresentation';
 export default function ScheduleScreen({ user, query, period, onPeriodChange, onOpenJob }) {
   const { palette } = useTheme();
@@ -12,7 +12,7 @@ export default function ScheduleScreen({ user, query, period, onPeriodChange, on
         <Text style={{ color: period === value ? palette.accent : palette.text, fontSize: 14, fontWeight: '600' }}>{label}</Text>
       </Pressable>)}
     </View>
-    <ScrollView testID="schedule-scroll" refreshControl={<RefreshControl refreshing={query.isFetching && !query.isLoading} onRefresh={query.refreshWork} tintColor={palette.accent} />}
+    <BoundedScrollView testID="schedule-scroll" refreshControl={<RefreshControl refreshing={query.isFetching && !query.isLoading} onRefresh={query.refreshWork} tintColor={palette.accent} />}
       contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 24, gap: 16, width: '100%', maxWidth: 760, alignSelf: 'center' }}>
       {!!query.error && <InlineNotice tone="error" message={query.error.message || 'Could not load the schedule. Pull down to retry.'} />}
       {(query.isLoading || query.accessStatus === 'checking') && <LoadingState message="Loading your schedule…" />}
@@ -21,6 +21,6 @@ export default function ScheduleScreen({ user, query, period, onPeriodChange, on
         {group.jobs.map(job => <JobCard key={job.id} job={job} appointmentTimeZone={user.companyTimeZone || user.timeZone || 'America/Los_Angeles'} onPress={() => onOpenJob(job)} />)}
       </View>)}
       {!query.isLoading && query.canReadWork !== false && !query.error && !query.jobs.length && <EmptyState title="No work scheduled" message="Your assigned visits for this period will appear here. Company-wide schedules are available to authorized staff in Management Mode." />}
-    </ScrollView>
+    </BoundedScrollView>
   </View>;
 }

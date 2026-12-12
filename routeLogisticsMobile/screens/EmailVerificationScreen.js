@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { View, Text } from 'react-native';
+import { Text } from 'react-native';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../theme/ThemeProvider';
 import { GlassScreen, GlassCard, GlassButton } from '../components/Glass';
+import { BoundedScrollView } from '../components/MobileUI';
 export default function EmailVerificationScreen() {
   const { user, sendEmailVerification, refreshUser, signOut } = useAuth();
   const { palette } = useTheme();
@@ -22,5 +23,5 @@ export default function EmailVerificationScreen() {
     } catch (error) { setMessage(error.message); }
     finally { setBusy(false); }
   };
-  return <GlassScreen><View style={{ flex: 1, justifyContent: 'center', padding: 24 }}><GlassCard><Text style={{ color: palette.text, fontSize: 27, fontWeight: '700' }}>Verify your email</Text><Text style={{ color: palette.secondary, lineHeight: 23 }}>Open the verification link sent to {user?.email}, then return here.</Text><GlassButton title="I verified my email" busy={busy} onPress={() => run(false)} /><GlassButton secondary title="Resend verification email" disabled={busy} onPress={() => run(true)} /><Text accessibilityRole="alert" style={{ color: palette.secondary }}>{message}</Text><GlassButton secondary title="Sign out" onPress={signOut} /></GlassCard></View></GlassScreen>;
+  return <GlassScreen><BoundedScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 24 }}><GlassCard><Text style={{ color: palette.text, fontSize: 27, fontWeight: '700' }}>Verify your email</Text><Text style={{ color: palette.secondary, lineHeight: 23 }}>Open the verification link sent to {user?.email}, then return here.</Text><GlassButton title="I verified my email" busy={busy} onPress={() => run(false)} /><GlassButton secondary title="Resend verification email" disabled={busy} onPress={() => run(true)} /><Text accessibilityRole="alert" style={{ color: palette.secondary }}>{message}</Text><GlassButton secondary title="Sign out" onPress={signOut} /></GlassCard></BoundedScrollView></GlassScreen>;
 }

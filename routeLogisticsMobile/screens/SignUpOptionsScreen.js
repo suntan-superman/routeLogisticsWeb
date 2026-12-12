@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { Linking, Pressable, ScrollView, Text, View } from 'react-native';
+import { Linking, Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { GlassButton, GlassCard, GlassScreen } from '../components/Glass';
 import { useTheme } from '../theme/ThemeProvider';
+import { BoundedScrollView } from '../components/MobileUI';
 
 const COMPANY_REGISTRATION_URL = 'https://route-logistics.com/onboarding';
 
@@ -24,7 +25,7 @@ export default function SignUpOptionsScreen({ navigation }) {
       <Ionicons name="chevron-forward" size={20} color={palette.secondary} />
     </GlassCard>
   </Pressable>;
-  return <GlassScreen><ScrollView contentContainerStyle={{ flexGrow: 1, width: '100%', maxWidth: 560, alignSelf: 'center', padding: 24, justifyContent: 'center' }}>
+  return <GlassScreen><BoundedScrollView contentContainerStyle={{ flexGrow: 1, width: '100%', maxWidth: 560, alignSelf: 'center', padding: 24, justifyContent: 'center' }}>
     <Text style={{ color: palette.accent, fontSize: 13, fontWeight: '700', letterSpacing: 1, marginBottom: 10 }}>ROUTE LOGISTICS</Text>
     <Text style={{ color: palette.text, fontSize: 32, fontWeight: '700', marginBottom: 8 }}>Get started</Text>
     <Text style={{ color: palette.secondary, fontSize: 17, lineHeight: 25, marginBottom: 28 }}>How would you like to use Route Logistics?</Text>
@@ -32,5 +33,5 @@ export default function SignUpOptionsScreen({ navigation }) {
     {option('Register a Company', 'Set up a new company and manage your field service operations. Authorization is required during our early access period.', 'business-outline', openCompanyRegistration, 'Opens company registration in your web browser')}
     {!!error && <Text accessibilityRole="alert" style={{ color: palette.danger, lineHeight: 22, marginBottom: 16 }}>{error}</Text>}
     <GlassButton secondary title="Back to Sign In" onPress={() => navigation.navigate('login')} icon="arrow-back" style={{ marginTop: 10 }} />
-  </ScrollView></GlassScreen>;
+  </BoundedScrollView></GlassScreen>;
 }

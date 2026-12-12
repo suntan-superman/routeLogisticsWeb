@@ -5,7 +5,6 @@ import {
   TouchableOpacity,
   Pressable,
   StyleSheet,
-  ScrollView,
   StatusBar,
   Alert,
   Modal,
@@ -28,6 +27,7 @@ import { formatSavedAddress, recordVersion } from '../services/addressValidation
 import { MaterialIcons, Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeProvider';
 import { GlassScreen, GlassCard, GlassButton, IconButton } from '../components/Glass';
+import { BoundedScrollView } from '../components/MobileUI';
 import { AuthContext } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { CustomerService, JobService, EstimateService } from '../services/firebase';
@@ -750,7 +750,7 @@ const HomeScreen = ({ navigation, embedded = false, active = true, onInteraction
         </View>
         <IconButton icon="settings-outline" label="Open settings" onPress={() => navigation.navigate('settings')} />
       </View>
-      <ScrollView refreshControl={<RefreshControl refreshing={work.isFetching} onRefresh={loadJobs} tintColor={palette.accent} colors={[palette.accent]} />} contentContainerStyle={{ padding: 22, paddingTop: 12, gap: 18, paddingBottom: 30, width: '100%', maxWidth: 760, alignSelf: 'center' }}>
+      <BoundedScrollView refreshControl={<RefreshControl refreshing={work.isFetching} onRefresh={loadJobs} tintColor={palette.accent} colors={[palette.accent]} />} contentContainerStyle={{ padding: 22, paddingTop: 12, gap: 18, paddingBottom: 30, width: '100%', maxWidth: 760, alignSelf: 'center' }}>
         <View style={{ gap: 6 }}><Text style={{ color: palette.text, fontSize: 28, fontWeight: '700', letterSpacing: -0.6 }}>{t('welcome')}, {user.name?.split(' ')[0]}.</Text><Text style={{ color: palette.secondary, fontSize: 14, textTransform: 'capitalize' }}>{user.role || 'Independent business'} · {new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}</Text></View>
         <GlassCard>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
@@ -769,7 +769,7 @@ const HomeScreen = ({ navigation, embedded = false, active = true, onInteraction
         </GlassCard>
         {managing && <View style={{ gap: 10 }}><Text style={{ color: palette.text, fontSize: 18, fontWeight: '700' }}>Manage work</Text><View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}><GlassButton title="Schedule service" icon="add-outline" onPress={handleScheduleServicePress} style={{ flexGrow: 1 }} /><GlassButton secondary title="Customers" icon="people-outline" onPress={() => setShowCustomerModal(true)} style={{ flexGrow: 1 }} /><GlassButton secondary title="Estimates" icon="document-text-outline" onPress={handleEstimatesPress} style={{ flexGrow: 1 }} /></View></View>}
         <OfflineStatus onSynced={loadJobs} />
-      </ScrollView>
+      </BoundedScrollView>
 
       {/* Custom Menu Modal with Green Buttons */}
       <Modal
@@ -833,7 +833,7 @@ const HomeScreen = ({ navigation, embedded = false, active = true, onInteraction
               </TouchableOpacity>
             </View>
 
-            <ScrollView style={{ flexShrink: 1 }} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+            <BoundedScrollView keyboardShouldPersistTaps="handled">
             <View style={styles.searchContainer}>
               <MaterialIcons name="search" size={20} color={COLORS.gray[500]} style={styles.searchIcon} />
               <TextInput keyboardAppearance={isDark ? 'dark' : 'light'}
@@ -843,7 +843,7 @@ const HomeScreen = ({ navigation, embedded = false, active = true, onInteraction
               />
             </View>
 
-            <ScrollView style={styles.customerList} nestedScrollEnabled>
+            <View style={{ paddingHorizontal: SPACING.LARGE }}>
               {isLoadingCustomers ? (
                 <View style={styles.emptyState}>
                   <MaterialIcons name="refresh" size={48} color={COLORS.primary[500]} />
@@ -891,7 +891,7 @@ const HomeScreen = ({ navigation, embedded = false, active = true, onInteraction
                   </View>
                 ))
               )}
-            </ScrollView>
+            </View>
 
             <View style={styles.customerForm}>
               <Text style={styles.formSectionTitle}>{editingCustomer ? 'Edit Customer' : 'Add New Customer'}</Text>
@@ -965,7 +965,7 @@ const HomeScreen = ({ navigation, embedded = false, active = true, onInteraction
                 {isSavingCustomer ? 'Saving...' : editingCustomer ? 'Save Customer' : 'Add Customer'}
               </Text>
             </TouchableOpacity>
-            </ScrollView>
+            </BoundedScrollView>
           </View>
         </View>
         </KeyboardAvoidingView>
@@ -995,7 +995,7 @@ const HomeScreen = ({ navigation, embedded = false, active = true, onInteraction
                 </TouchableOpacity>
               </View>
 
-              <ScrollView 
+              <BoundedScrollView
                 style={styles.scheduleForm}
                 nestedScrollEnabled={true}
                 keyboardShouldPersistTaps="handled"
@@ -1066,7 +1066,7 @@ const HomeScreen = ({ navigation, embedded = false, active = true, onInteraction
                 </TouchableOpacity>
 
                 {showServiceDropdown && (
-                  <ScrollView 
+                  <BoundedScrollView fillViewport={false}
                     style={styles.dropdown}
                     nestedScrollEnabled={true}
                     keyboardShouldPersistTaps="handled"
@@ -1090,7 +1090,7 @@ const HomeScreen = ({ navigation, embedded = false, active = true, onInteraction
                         </TouchableOpacity>
                       ))
                     )}
-                  </ScrollView>
+                  </BoundedScrollView>
                 )}
               </View>
 
@@ -1148,7 +1148,7 @@ const HomeScreen = ({ navigation, embedded = false, active = true, onInteraction
                   onChangeText={setNotes}
                 />
               </View>
-            </ScrollView>
+            </BoundedScrollView>
 
             <View style={styles.modalActions}>
               <TouchableOpacity 
@@ -1233,7 +1233,7 @@ const HomeScreen = ({ navigation, embedded = false, active = true, onInteraction
               </TouchableOpacity>
             </View>
 
-            <ScrollView style={styles.scheduleList}>
+            <BoundedScrollView style={styles.scheduleList}>
               {isLoadingJobs ? (
                 <View style={styles.emptyStateContainer}>
                   <MaterialIcons name="schedule" size={48} color={COLORS.gray[400]} />
@@ -1275,7 +1275,7 @@ const HomeScreen = ({ navigation, embedded = false, active = true, onInteraction
                   </TouchableOpacity>
                 ))
               )}
-            </ScrollView>
+            </BoundedScrollView>
           </View>
         </View>
       </InlineJobPanel>
@@ -1338,9 +1338,9 @@ const HomeScreen = ({ navigation, embedded = false, active = true, onInteraction
         <InlineJobPanel label="Choose service time" priority={30} visible>
           <View style={styles.pickerModalOverlay}>
             <View style={[styles.pickerModalContent, { maxHeight: '90%' }]}>
-              <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 22 }}>
+              <BoundedScrollView fillViewport={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 22 }}>
                 <QuarterHourPicker value={showJobEditModal ? editJobData.time : selectedTime} disabled={isEditingJob} onChange={handleTimeChange} onCancel={closeTimePicker} />
-              </ScrollView>
+              </BoundedScrollView>
             </View>
           </View>
         </InlineJobPanel>
@@ -1370,7 +1370,7 @@ const HomeScreen = ({ navigation, embedded = false, active = true, onInteraction
               behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
               style={styles.editForm}
             >
-              <ScrollView style={styles.editFormContent}>
+              <BoundedScrollView style={styles.editFormContent}>
                 <ServiceAddressEditor address={editJobData.address || ''} editing={jobAddressEditing} disabled={isEditingJob}
                   onEnable={() => { jobEditBase.current.customerVersion = recordVersion(editCustomer?.updatedAt); setJobAddressEditing(true); }}
                   onChange={address => { setEditJobData(previous => ({ ...previous, address })); setJobAddressValidation(null); setJobEditError(''); }}
@@ -1505,7 +1505,7 @@ const HomeScreen = ({ navigation, embedded = false, active = true, onInteraction
                   />
                 </View>
 
-              </ScrollView>
+              </BoundedScrollView>
             </KeyboardAvoidingView>
 
             <View style={styles.modalActions}>
@@ -1566,7 +1566,7 @@ const HomeScreen = ({ navigation, embedded = false, active = true, onInteraction
               </TouchableOpacity>
             </View>
 
-            <ScrollView style={styles.estimatesList}>
+            <BoundedScrollView style={styles.estimatesList}>
               {isLoadingEstimates ? (
                 <View style={styles.emptyStateContainer}>
                   <MaterialIcons name="description" size={48} color={COLORS.gray[400]} />
@@ -1616,7 +1616,7 @@ const HomeScreen = ({ navigation, embedded = false, active = true, onInteraction
                   </View>
                 ))
               )}
-            </ScrollView>
+            </BoundedScrollView>
           </View>
         </View>
       </Modal>
@@ -1671,7 +1671,7 @@ const HomeScreen = ({ navigation, embedded = false, active = true, onInteraction
               behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
               style={styles.estimateForm}
             >
-              <ScrollView style={styles.estimateFormContent}>
+              <BoundedScrollView style={styles.estimateFormContent}>
                 <View style={styles.formGroup}>
                   <Text style={styles.formLabel}>Customer *</Text>
                   <TouchableOpacity 
@@ -1779,7 +1779,7 @@ const HomeScreen = ({ navigation, embedded = false, active = true, onInteraction
                     onChangeText={(text) => setEstimateData({...estimateData, notes: text})}
                   />
                 </View>
-              </ScrollView>
+              </BoundedScrollView>
             </KeyboardAvoidingView>
 
             <View style={styles.modalActions}>
@@ -1829,7 +1829,7 @@ const HomeScreen = ({ navigation, embedded = false, active = true, onInteraction
               </TouchableOpacity>
             </View>
 
-            <ScrollView style={styles.templateList}>
+            <BoundedScrollView style={styles.templateList}>
               <Text style={styles.templateTitle}>Choose a Template:</Text>
               <Text style={styles.templateDescription}>Select a template to auto-fill the estimate form</Text>
 
@@ -1888,7 +1888,7 @@ const HomeScreen = ({ navigation, embedded = false, active = true, onInteraction
                 </View>
                 <Text style={styles.templateDescription}>HVAC system maintenance including filter replacement, cleaning, and performance testing</Text>
               </TouchableOpacity>
-            </ScrollView>
+            </BoundedScrollView>
           </View>
         </View>
       </Modal>
@@ -1912,7 +1912,7 @@ const HomeScreen = ({ navigation, embedded = false, active = true, onInteraction
               </TouchableOpacity>
             </View>
 
-            <ScrollView style={styles.customerList}>
+            <BoundedScrollView style={styles.customerList}>
               {customers.length === 0 ? (
                 <View style={styles.emptyStateContainer}>
                   <MaterialIcons name="person" size={48} color={COLORS.gray[400]} />
@@ -1950,7 +1950,7 @@ const HomeScreen = ({ navigation, embedded = false, active = true, onInteraction
                 <MaterialIcons name="add" size={20} color={COLORS.white} />
                 <Text style={styles.addButtonText}>Add New Customer</Text>
               </TouchableOpacity>
-            </ScrollView>
+            </BoundedScrollView>
           </View>
         </View>
       </Modal>
@@ -1974,7 +1974,7 @@ const HomeScreen = ({ navigation, embedded = false, active = true, onInteraction
               </TouchableOpacity>
             </View>
 
-            <ScrollView style={styles.customerList}>
+            <BoundedScrollView style={styles.customerList}>
               {user?.services && user.services.length > 0 ? (
                 user.services.map((service, index) => (
                   <TouchableOpacity
@@ -1997,7 +1997,7 @@ const HomeScreen = ({ navigation, embedded = false, active = true, onInteraction
                   <Text style={styles.emptyStateSubtext}>Update your services in Settings</Text>
                 </View>
               )}
-            </ScrollView>
+            </BoundedScrollView>
           </View>
         </View>
       </Modal>
@@ -2219,14 +2219,14 @@ const createStyles = (COLORS) => StyleSheet.create({
     backgroundColor: COLORS.background.secondary,
     borderTopLeftRadius: BORDER_RADIUS.LARGE,
     borderTopRightRadius: BORDER_RADIUS.LARGE,
-    height: hp('90%'),
+    height: '90%',
     paddingBottom: SPACING.LARGE,
   },
   templateModalContent: {
     backgroundColor: COLORS.background.secondary,
     borderTopLeftRadius: BORDER_RADIUS.LARGE,
     borderTopRightRadius: BORDER_RADIUS.LARGE,
-    maxHeight: hp('85%'),
+    maxHeight: '85%',
     paddingBottom: SPACING.LARGE,
   },
   modalHeader: {
@@ -2260,7 +2260,7 @@ const createStyles = (COLORS) => StyleSheet.create({
     color: COLORS.text.primary,
   },
   customerList: {
-    maxHeight: hp('40%'),
+    maxHeight: '40%',
     paddingHorizontal: SPACING.LARGE,
   },
   customerItem: {
@@ -2326,7 +2326,7 @@ const createStyles = (COLORS) => StyleSheet.create({
   // Schedule Service Modal Styles
   scheduleForm: {
     padding: SPACING.LARGE,
-    maxHeight: hp('60%'),
+    flex: 1,
   },
   formGroup: {
     marginBottom: SPACING.SMALL,
@@ -2463,7 +2463,7 @@ const createStyles = (COLORS) => StyleSheet.create({
   },
   scheduleList: {
     paddingHorizontal: SPACING.LARGE,
-    maxHeight: hp('50%'),
+    maxHeight: '50%',
   },
   scheduleItem: {
     flexDirection: 'row',
@@ -2927,7 +2927,6 @@ const createStyles = (COLORS) => StyleSheet.create({
   },
   estimateForm: {
     flex: 1,
-    height: hp('70%'),
   },
   estimateFormContent: {
     flex: 1,

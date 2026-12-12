@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { View, Text, ScrollView, KeyboardAvoidingView, Platform, Linking } from 'react-native';
+import { View, Text, KeyboardAvoidingView, Platform, Linking } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../theme/ThemeProvider';
 import { GlassScreen, GlassCard, GlassButton, GlassInput } from '../components/Glass';
 import LegalAccountSettings from '../components/LegalAccountSettings';
+import { BoundedScrollView } from '../components/MobileUI';
 
 export default function WorkspaceAccessScreen() {
   const { user, accessStatus, refreshUser, acceptInvitation, signOut } = useAuth();
@@ -22,7 +23,7 @@ export default function WorkspaceAccessScreen() {
     } catch (failure) { setError(failure.message || 'Could not open your workspace.'); }
     finally { setBusy(false); }
   };
-  return <GlassScreen><KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 24, gap: 20, flexGrow: 1, justifyContent: 'center', maxWidth: 560, width: '100%', alignSelf: 'center' }}>
+  return <GlassScreen><KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}><BoundedScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 24, gap: 20, flexGrow: 1, justifyContent: 'center', maxWidth: 560, width: '100%', alignSelf: 'center' }}>
     <Ionicons name="people-outline" size={38} color={palette.accent} />
     <Text style={{ color: palette.text, fontSize: 28, fontWeight: '700' }}>{pending ? 'Join your company' : unassociated ? "Your account is ready. You aren't connected to a company yet." : revoked ? 'Company access removed' : 'Company access needed'}</Text>
     <Text style={{ color: palette.secondary, lineHeight: 23 }}>Signed in as {user?.email}</Text>
@@ -40,5 +41,5 @@ export default function WorkspaceAccessScreen() {
     </GlassCard>
     <GlassButton secondary title="Sign out" onPress={signOut} disabled={busy} />
     <LegalAccountSettings />
-  </ScrollView></KeyboardAvoidingView></GlassScreen>;
+  </BoundedScrollView></KeyboardAvoidingView></GlassScreen>;
 }

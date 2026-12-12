@@ -25,6 +25,7 @@ function harness(seed = []) {
       if (name.endsWith('/AuthContext')) return { useAuth: () => ({ user: env.user, accessStatus: env.accessStatus }) };
       if (name.endsWith('/ThemeProvider')) return { useTheme: () => ({ palette }) };
       if (name === './Glass') return { GlassCard: ({ children }) => React.createElement('View', null, children), GlassButton: ({ title, onPress, disabled, busy }) => React.createElement('Pressable', { accessibilityLabel: title, disabled: disabled || busy, onPress }, React.createElement('Text', null, title)), IconButton: ({ label, onPress, disabled }) => React.createElement('Pressable', { accessibilityLabel: label, onPress, disabled }) };
+      if (name === './MobileUI') return { useDialogScrollBounds: () => ({ cardMaxHeight: 600, bodyMaxHeight: 480, onViewportLayout() {}, onHeaderLayout() {} }), BoundedScrollView: ({ children, ...props }) => React.createElement('ScrollView', props, children) };
       if (name === '@react-native-async-storage/async-storage') return { getItem: async key => store.get(key) || null, setItem: async (key, value) => store.set(key, value), removeItem: async key => store.delete(key) };
       if (name === 'firebase/auth') return { onIdTokenChanged: (_auth, listener) => { env.tokenListener = listener; return () => {}; } };
       if (name.endsWith('/constants/firebase')) return { auth: env.auth };
@@ -205,6 +206,10 @@ test('header shift dialog requires explicit consent, keeps background optional a
   await act(async () => { tree = create(React.createElement(Component)); }); await act(settle);
   assert.equal(tree.root.findAllByProps({ testID: 'work-shift-dialog' }).length, 0);
   const summary = tree.root.findByProps({ testID: 'duty-status-button' }); await act(async () => summary.props.onPress()); await act(settle);
+  const shiftScroll = tree.root.findByType('ScrollView');
+  assert.equal(shiftScroll.props.style.maxHeight, 480);
+  assert.equal(shiftScroll.props.style.flexGrow, 0);
+  assert.ok(button('Start shift'));
   assert.equal(env.foregroundRequests, 0); assert.equal(env.calls.filter(call => call.action === 'start').length, 0);
   await press('Start shift'); assert.equal(env.backgroundRequests, 0); assert.match(JSON.stringify(tree.toJSON()), /On Duty/);
   assert.equal(env.calls.filter(call => call.action === 'end').length, 0);

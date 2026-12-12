@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, BackHandler, Linking, Pressable, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, BackHandler, Linking, Pressable, Text, View } from 'react-native';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../theme/ThemeProvider';
 import { GlassCard, GlassButton, IconButton } from './Glass';
 import { enableBackgroundWorkTracking, refreshWorkShift, startWorkShift, stopShiftTracking, subscribeWorkTracking, workTrackingSnapshot } from '../services/workTracking';
 import { useJobResourceRefresh } from '../services/useJobResources';
+import { BoundedScrollView, useDialogScrollBounds } from './MobileUI';
 
 export default function WorkLocation({ active = true, disabled = false, onInteractionChange, children }) {
   const { palette } = useTheme(), { user, accessStatus = 'ready' } = useAuth();
@@ -13,6 +14,7 @@ export default function WorkLocation({ active = true, disabled = false, onIntera
   const [dialogScope, setDialogScope] = useState(null), [background, setBackground] = useState(false);
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [now, setNow] = useState(Date.now);
   const [check, setCheck] = useState({ scope: '', status: 'checking' });
+  const bounds = useDialogScrollBounds();
   const alive = useRef(false), generation = useRef(0), reading = useRef(null), locked = useRef(false);
   const notify = useRef(onInteractionChange), current = useRef({ scope, active, dialogScope });
   notify.current = onInteractionChange; current.current = { scope, active, dialogScope };
@@ -107,16 +109,16 @@ export default function WorkLocation({ active = true, disabled = false, onIntera
     <Text style={{ color: '#FFFFFF', fontSize: 14, lineHeight: 20, fontWeight: '700', textAlign: 'center' }}>{label}</Text>
     {attention && <Text accessible={false} style={{ color: '#FFFFFF', fontWeight: '800' }}>!</Text>}
   </Pressable> : null;
-  const dialog = visible ? <View testID="work-shift-dialog" accessibilityViewIsModal style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, zIndex: 1000, elevation: 24, padding: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.55)' }}>
+  const dialog = visible ? <View testID="work-shift-dialog" accessibilityViewIsModal onLayout={bounds.onViewportLayout} style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, zIndex: 1000, elevation: 24, padding: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.55)' }}>
     <Pressable testID="work-shift-backdrop" accessible={false} disabled={busy} onPress={close} style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0 }} />
-    <View style={{ width: '100%', maxWidth: 480, maxHeight: '90%' }}>
-      <GlassCard style={{ maxHeight: '100%' }} contentStyle={{ padding: 20, gap: 16, flexShrink: 1 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+    <View style={{ width: '100%', maxWidth: 480, maxHeight: bounds.cardMaxHeight }}>
+      <GlassCard style={{ maxHeight: bounds.cardMaxHeight }} contentStyle={{ padding: 20, gap: 16 }}>
+        <View onLayout={bounds.onHeaderLayout} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
           <View style={{ flex: 1 }}><Text accessibilityRole="header" style={{ color: palette.text, fontSize: 23, lineHeight: 30, fontWeight: '700' }}>Work shift</Text>
             <Text accessibilityLiveRegion="polite" style={{ color: palette.secondary, fontSize: 15, lineHeight: 23 }}>{label}</Text></View>
           <IconButton icon="close" label="Close shift controls" disabled={busy} onPress={close} />
         </View>
-        <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ gap: 14, paddingBottom: 4 }} keyboardShouldPersistTaps="handled">
+        <BoundedScrollView fillViewport={false} style={{ flexGrow: 0, maxHeight: bounds.bodyMaxHeight }} contentContainerStyle={{ gap: 14, paddingBottom: 4 }} keyboardShouldPersistTaps="handled">
           <Text style={{ color: palette.text, lineHeight: 22 }}>Going on duty shares your work location with authorized managers and the owner of your company. End your shift to stop sharing. Your saved job work and photos are kept.</Text>
           {onDuty && <Text style={{ color: palette.secondary, lineHeight: 22 }}>{state.tracking
             ? state.background ? 'Location sharing is enabled during this shift, including in the background.' : 'Location sharing is enabled while this app is open. Background sharing is off.'
@@ -143,7 +145,7 @@ export default function WorkLocation({ active = true, disabled = false, onIntera
           </>}
           {!!state.message && <Text style={{ color: palette.secondary, fontSize: 13, lineHeight: 21 }}>{state.message}</Text>}
           <GlassButton secondary title="Refresh shift status" disabled={busy || accessStatus !== 'ready' || check.status === 'checking'} onPress={() => { setError(''); void readStatus(); }} />
-        </ScrollView>
+        </BoundedScrollView>
       </GlassCard>
     </View>
   </View> : null;

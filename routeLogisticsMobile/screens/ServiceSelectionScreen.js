@@ -4,7 +4,6 @@ import {
   Text,
   TouchableOpacity,
   StyleSheet,
-  ScrollView,
   StatusBar,
   KeyboardAvoidingView,
   Platform,
@@ -12,6 +11,7 @@ import {
 import { MaterialIcons, Ionicons } from '@expo/vector-icons';
 import { COLORS } from '../constants/colors';
 import { FONT_SIZES, SPACING, BORDER_RADIUS, hp, wp } from '../constants/responsiveSizes';
+import { BoundedScrollView } from '../components/MobileUI';
 
 // Service categories and services from the handyman services list
 const SERVICE_CATEGORIES = [
@@ -304,7 +304,7 @@ const ServiceSelectionScreen = ({ navigation, onServicesSelected }) => {
       </View>
 
       {/* Content */}
-      <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
+      <BoundedScrollView style={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.introSection}>
           <Text style={styles.introTitle}>What services do you provide?</Text>
           <Text style={styles.introSubtitle}>
@@ -334,7 +334,7 @@ const ServiceSelectionScreen = ({ navigation, onServicesSelected }) => {
             </View>
           </View>
         )}
-      </ScrollView>
+      </BoundedScrollView>
 
       {/* Footer */}
       <View style={styles.footer}>

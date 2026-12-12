@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, Pressable, ScrollView, KeyboardAvoidingView, Platform, StyleSheet, Linking } from 'react-native';
+import { View, Text, Pressable, KeyboardAvoidingView, Platform, StyleSheet, Linking } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../theme/ThemeProvider';
 import { GlassScreen, GlassCard, GlassButton, GlassInput, IconButton } from '../components/Glass';
+import { BoundedScrollView } from '../components/MobileUI';
 
 const EMAIL_KEY = 'rl-login-email-v1';
 export default function LoginScreen({ navigation }) {
@@ -47,7 +48,7 @@ export default function LoginScreen({ navigation }) {
   };
   const remaining = Math.max(0, Math.ceil((resendAt - clock) / 1000));
   return <GlassScreen><KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.page}>
+    <BoundedScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.page}>
       <View style={styles.top}><View style={[styles.mark, { backgroundColor: palette.button }]}><Ionicons name="navigate" size={25} color="#FFFFFF" /></View>
         <Text style={[styles.brand, { color: palette.text }]}>Route Logistics</Text>
         <IconButton icon={isDark ? 'sunny-outline' : 'moon-outline'} label={isDark ? 'Use light appearance' : 'Use dark appearance'} onPress={() => changeMode(isDark ? 'light' : 'dark').catch(() => setError('Could not save appearance on this device.'))} />
@@ -69,7 +70,7 @@ export default function LoginScreen({ navigation }) {
         <Pressable disabled={busy} onPress={() => switchMode(mode === 'reset' ? 'password' : 'reset')} style={{ alignItems: 'center', padding: 5 }}><Text style={{ color: palette.accent, fontWeight: '600' }}>{mode === 'reset' ? 'Back to sign in' : 'Forgot password?'}</Text></Pressable>
       </GlassCard>
       <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 20, flexWrap: 'wrap' }}><Pressable onPress={() => Linking.openURL('https://route-logistics.com/privacy')}><Text style={{ color: palette.accent }}>Privacy</Text></Pressable><Pressable onPress={() => Linking.openURL('https://route-logistics.com/terms')}><Text style={{ color: palette.accent }}>Terms</Text></Pressable><Pressable onPress={() => Linking.openURL('https://route-logistics.com/support')}><Text style={{ color: palette.accent }}>Support</Text></Pressable></View>
-    </ScrollView>
+    </BoundedScrollView>
   </KeyboardAvoidingView></GlassScreen>;
 }
 const styles = StyleSheet.create({ page: { padding: 22, paddingBottom: 28, width: '100%', maxWidth: 560, alignSelf: 'center', flexGrow: 1 }, top: { flexDirection: 'row', alignItems: 'center', gap: 12 }, mark: { width: 43, height: 43, borderRadius: 15, alignItems: 'center', justifyContent: 'center' }, brand: { fontSize: 19, fontWeight: '700', flex: 1 }, title: { fontSize: 32, fontWeight: '700', letterSpacing: -0.8 }, description: { fontSize: 16, lineHeight: 24 }, hint: { fontSize: 13, lineHeight: 20 }, segment: { flexDirection: 'row', padding: 4, borderRadius: 13, gap: 4 }, tab: { flex: 1, alignItems: 'center', borderRadius: 10, paddingVertical: 11 } });

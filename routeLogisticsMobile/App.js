@@ -7,6 +7,7 @@ import WorkQueryProvider from './contexts/WorkQueryProvider';
 import { LanguageProvider } from './contexts/LanguageContext';
 import { ThemeProvider, useTheme } from './theme/ThemeProvider';
 import { GlassScreen, GlassCard, GlassButton } from './components/Glass';
+import { BoundedScrollView } from './components/MobileUI';
 import LoginScreen from './screens/LoginScreen';
 import SignUpScreen from './screens/SignUpScreen';
 import SignUpOptionsScreen from './screens/SignUpOptionsScreen';
@@ -27,7 +28,7 @@ function AppContent() {
   const navigation = { navigate: setScreen, goBack };
   let content;
   if (!ready || isLoading) content = <GlassScreen><View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16 }}><ActivityIndicator color={palette.accent} /><Text style={{ color: palette.text }}>Loading your workspace…</Text></View></GlassScreen>;
-  else if (sessionError && !isAuthenticated) content = <GlassScreen><View style={{ flex: 1, justifyContent: 'center', padding: 24 }}><GlassCard><Text style={{ color: palette.text, lineHeight: 23 }}>{sessionError}</Text><GlassButton title="Retry" onPress={refreshUser} /><GlassButton secondary title="Sign out" onPress={signOut} /></GlassCard></View></GlassScreen>;
+  else if (sessionError && !isAuthenticated) content = <GlassScreen><BoundedScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 24 }}><GlassCard><Text style={{ color: palette.text, lineHeight: 23 }}>{sessionError}</Text><GlassButton title="Retry" onPress={refreshUser} /><GlassButton secondary title="Sign out" onPress={signOut} /></GlassCard></BoundedScrollView></GlassScreen>;
   else if (isAuthenticated && !user.emailVerified) content = <EmailVerificationScreen />;
   else if (isAuthenticated && !permissions.canAccess) content = <WorkspaceAccessScreen />;
   else if (isAuthenticated) content = <WorkspaceScreen key={`${user.id}:${user.companyId || 'solo'}:${user.role || 'solo'}:${user.membershipId || ''}`} />;

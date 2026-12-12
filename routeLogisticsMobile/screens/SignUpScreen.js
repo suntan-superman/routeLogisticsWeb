@@ -8,7 +8,6 @@ import {
   StatusBar,
   TouchableOpacity,
   StyleSheet,
-  ScrollView,
   Alert,
   Linking,
 } from 'react-native';
@@ -16,6 +15,7 @@ import { MaterialIcons, AntDesign } from '@expo/vector-icons';
 import { COLORS } from '../constants/colors';
 import { AuthContext } from '../contexts/AuthContext';
 import { FONT_SIZES, SPACING, BUTTON_SIZES, BORDER_RADIUS, ICON_SIZES, CARD_SIZES, WIDTHS, HEIGHTS, hp, wp, rf } from '../constants/responsiveSizes';
+import { BoundedScrollView } from '../components/MobileUI';
 
 const SignUpScreen = ({ navigation }) => {
   const [name, setName] = useState('');
@@ -77,7 +77,7 @@ const SignUpScreen = ({ navigation }) => {
     >
       <StatusBar barStyle="dark-content" backgroundColor="#ffffff" />
       
-      <ScrollView contentContainerStyle={styles.scrollContainer}>
+      <BoundedScrollView contentContainerStyle={styles.scrollContainer}>
         {/* Header */}
         <View style={styles.header}>
           <Text style={styles.logoText}>Route Logistics</Text>
@@ -197,7 +197,7 @@ const SignUpScreen = ({ navigation }) => {
             Route Logistics
           </Text>
         </View>
-      </ScrollView>
+      </BoundedScrollView>
     </KeyboardAvoidingView>
   );
 };

@@ -91,9 +91,9 @@ test('keyboard-aware scrolling keeps multiline Android editors reachable above t
  assert.equal(scroll.props.keyboardDismissMode,'on-drag');
  assert.equal(scroll.props.automaticallyAdjustKeyboardInsets,false);
  assert.equal(scrollRef.current,viewport);
- const styles=scroll.props.contentContainerStyle;assert.ok(Array.isArray(styles));assert.ok(styles.some(value=>value?.paddingBottom===48));
+ const styles=scroll.props.contentContainerStyle;assert.ok(Array.isArray(styles));assert.ok(styles.some(value=>value?.paddingBottom===24));
  await act(async()=>{tree.root.findByType('TextInput').props.onFocus({});for(const handler of keyboardHandlers.get('keyboardDidShow')||[])handler({endCoordinates:{height:300,screenY:500}});await new Promise(resolve=>setTimeout(resolve,40));});
- scroll=tree.root.findByType('ScrollView');assert.ok(scroll.props.contentContainerStyle.some(value=>value?.paddingBottom===248));assert.ok(scrolls.some(value=>value.y===122&&value.animated===true));
+ scroll=tree.root.findByType('ScrollView');assert.ok(scroll.props.contentContainerStyle.some(value=>value?.paddingBottom===224));assert.ok(scrolls.some(value=>value.y===122&&value.animated===true));
  const prior=scrolls.length;inputBox={...inputBox,y:510,height:140};
  await act(async()=>{tree.root.findByType('TextInput').props.onContentSizeChange({nativeEvent:{contentSize:{height:140}}});await new Promise(resolve=>setTimeout(resolve,40));});
  assert.ok(scrolls.length>prior);assert.ok(scrolls.at(-1).y>122);
@@ -114,8 +114,38 @@ test('bounded visit workflow omits duplicate keyboard overlap padding while reta
  const input={measureInWindow:callback=>callback(20,470,320,112)};
  await render(UI.KeyboardAwareScrollView,{includeKeyboardOverlapPadding:false,children:React.createElement(Glass.GlassInput,{label:'Visit note',multiline:true,value:'Retained note',onChangeText(){}})},{createNodeMock:element=>element.type==='ScrollView'?viewport:element.type==='TextInput'?input:null});
  await act(async()=>{tree.root.findByType('TextInput').props.onFocus({});for(const handler of keyboardHandlers.get('keyboardDidShow')||[])handler({endCoordinates:{height:300,screenY:500}});await new Promise(resolve=>setTimeout(resolve,40));});
- const scroll=tree.root.findByType('ScrollView');assert.ok(scroll.props.contentContainerStyle.some(value=>value?.paddingBottom===48));
+ const scroll=tree.root.findByType('ScrollView');assert.ok(scroll.props.contentContainerStyle.some(value=>value?.paddingBottom===24));
  assert.equal(tree.root.findByType('TextInput').props.value,'Retained note');
+});
+
+test('retained scroll areas clamp stale offsets after content shrinks or the viewport grows',async()=>{
+ for(const platform of ['ios','android']){
+  native.Platform.OS=platform;
+  const moves=[],viewport={scrollTo:options=>moves.push(options)};
+  await render(UI.BoundedScrollView,{testID:'bounded-page',children:React.createElement('Text',null,'Retained content')},{createNodeMock:element=>element.type==='ScrollView'?viewport:null});
+  let scroll=tree.root.findByType('ScrollView');
+  await act(async()=>{scroll.props.onLayout({nativeEvent:{layout:{height:500}}});scroll.props.onContentSizeChange(390,1000);scroll.props.onScroll({nativeEvent:{contentOffset:{y:450}}});});
+  await act(async()=>{scroll.props.onContentSizeChange(390,300);await new Promise(resolve=>setTimeout(resolve,20));});
+  assert.deepEqual(moves.at(-1),{y:0,animated:false});
+  await act(async()=>{scroll.props.onContentSizeChange(390,1100);scroll.props.onScroll({nativeEvent:{contentOffset:{y:500}}});scroll.props.onLayout({nativeEvent:{layout:{height:700}}});await new Promise(resolve=>setTimeout(resolve,20));});
+  assert.deepEqual(moves.at(-1),{y:400,animated:false});
+  await act(async()=>tree.unmount());tree=null;
+ }
+});
+
+test('dialog bounds reserve a measured viewport for controls without zero-basis flex shrink',async()=>{
+ assert.deepEqual(UI.dialogScrollBounds(700,90),{cardMaxHeight:660,bodyMaxHeight:514});
+ assert.deepEqual(UI.dialogScrollBounds(320,90),{cardMaxHeight:280,bodyMaxHeight:134});
+ await render(UI.ActionDialog,{title:'Review assignment',message:'Confirm change',onClose(){},children:React.createElement('Text',null,'Apply')});
+ const overlay=tree.root.findByProps({testID:'action-dialog'});
+ await act(async()=>{const event={nativeEvent:{layout:{height:320}}};overlay.props.onLayout(event);event.nativeEvent=null;});
+ const header=tree.root.findAllByType('View').find(node=>node.props.style?.paddingTop===20&&node.props.style?.paddingBottom===12);
+ assert.ok(header);
+ await act(async()=>{const event={nativeEvent:{layout:{height:72}}};header.props.onLayout(event);event.nativeEvent=null;});
+ const scroll=tree.root.findByType('ScrollView');
+ assert.equal(scroll.props.style.at(-1).maxHeight,208);
+ assert.equal(scroll.props.style.at(-1).flexGrow,0);
+ assert.equal(scroll.props.style.at(-1).flexBasis,undefined);
 });
 
 test('invalid glass inputs are visibly and accessibly identified beside the field',async()=>{

@@ -20,6 +20,7 @@ function load(relative) {
     if (name.endsWith('/useJobResources')) return { useJobResourceRefresh: (_resource, id, loader, { enabled }) => { React.useEffect(() => { if (enabled) loader({ query: true }).catch(() => {}); }, [id, enabled]); return { refetch: () => loader().catch(() => {}) }; } };
     if (name.startsWith('@babel/runtime/')) return require(name);
     if (name === 'react-native') return Object.fromEntries(['View', 'Text', 'Button', 'Image', 'ScrollView', 'Pressable', 'Modal', 'ActivityIndicator'].map(key => [key, key]));
+    if (name === 'react-native-safe-area-context') return { SafeAreaView: 'SafeAreaView' };
     if (name === './Glass') return { GlassButton: props => React.createElement('Button', props), GlassInput: props => React.createElement('TextInput', props) };
     if (name === 'expo-image-picker') return {
       UIImagePickerPresentationStyle: { FULL_SCREEN: 'fullScreen' }, requestCameraPermissionsAsync: async () => permission,

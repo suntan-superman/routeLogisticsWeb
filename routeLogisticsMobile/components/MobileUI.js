@@ -16,7 +16,79 @@ export const SecondaryButton = props => <GlassButton secondary {...props} />;
 export const FormField = props => <GlassInput {...props} />;
 export const Card = props => <GlassCard {...props} />;
 
-export function KeyboardAwareScrollView({ children, contentContainerStyle, style, scrollRef, keyboardBottomPadding, includeKeyboardOverlapPadding = true, includeSafeAreaPadding = true, ...props }) {
+export function dialogScrollBounds(viewportHeight, headerHeight, { outerPadding = 20, innerPadding = 20, headerGap = 16 } = {}) {
+  if (!Number.isFinite(viewportHeight) || viewportHeight <= 0) return { cardMaxHeight: undefined, bodyMaxHeight: undefined };
+  const cardMaxHeight = Math.max(44, viewportHeight - outerPadding * 2);
+  return { cardMaxHeight, bodyMaxHeight: Math.max(44, cardMaxHeight - innerPadding * 2 - headerGap - Math.max(0, headerHeight || 0)) };
+}
+
+export function useDialogScrollBounds(options) {
+  const [viewportHeight, setViewportHeight] = useState(0), [headerHeight, setHeaderHeight] = useState(0);
+  const dimensions = dialogScrollBounds(viewportHeight, headerHeight, options);
+  return {
+    ...dimensions,
+    onViewportLayout: event => {
+      const height = event?.nativeEvent?.layout?.height || 0;
+      setViewportHeight(previous => previous === height ? previous : height);
+    },
+    onHeaderLayout: event => {
+      const height = event?.nativeEvent?.layout?.height || 0;
+      setHeaderHeight(previous => previous === height ? previous : height);
+    },
+  };
+}
+
+// A retained page can become shorter after a refresh, tab change, or keyboard
+// dismissal. Native ScrollView does not always reset its old offset on iOS;
+// measure both sides and move only when the previous offset is now invalid.
+export function useBoundedScroll(scrollRef, { onLayout, onContentSizeChange, onScroll } = {}) {
+  const ownRef = useRef(null), activeRef = scrollRef || ownRef;
+  const measured = useRef({ viewport: 0, content: 0, offset: 0 });
+  const frame = useRef(null);
+  const clamp = useCallback(() => {
+    const cancel = globalThis.cancelAnimationFrame || clearTimeout;
+    if (frame.current !== null) cancel(frame.current);
+    const request = globalThis.requestAnimationFrame || (callback => setTimeout(callback, 0));
+    frame.current = request(() => {
+      frame.current = null;
+      const { viewport, content, offset } = measured.current;
+      if (!viewport || !content) return;
+      const target = Math.min(Math.max(0, offset), Math.max(0, content - viewport));
+      if (Math.abs(target - offset) > 1) {
+        measured.current.offset = target;
+        activeRef.current?.scrollTo?.({ y: target, animated: false });
+      }
+    });
+  }, [activeRef]);
+  useEffect(() => () => {
+    if (frame.current !== null) (globalThis.cancelAnimationFrame || clearTimeout)(frame.current);
+  }, []);
+  return {
+    ref: activeRef,
+    onLayout: event => {
+      measured.current.viewport = event?.nativeEvent?.layout?.height || 0;
+      onLayout?.(event);
+      clamp();
+    },
+    onContentSizeChange: (width, height) => {
+      measured.current.content = height;
+      onContentSizeChange?.(width, height);
+      clamp();
+    },
+    onScroll: event => {
+      measured.current.offset = event?.nativeEvent?.contentOffset?.y || 0;
+      onScroll?.(event);
+    },
+  };
+}
+
+export function BoundedScrollView({ children, contentContainerStyle, style, scrollRef, fillViewport = true, onLayout, onContentSizeChange, onScroll, ...props }) {
+  const bounds = useBoundedScroll(scrollRef, { onLayout, onContentSizeChange, onScroll });
+  return <ScrollView {...bounds} style={[fillViewport && { flex: 1 }, style]} contentContainerStyle={contentContainerStyle}
+    alwaysBounceVertical={false} keyboardShouldPersistTaps="handled" {...props}>{children}</ScrollView>;
+}
+
+export function KeyboardAwareScrollView({ children, contentContainerStyle, style, scrollRef, keyboardBottomPadding, includeKeyboardOverlapPadding = true, includeSafeAreaPadding = false, fillViewport = true, ...props }) {
   const { onLayout, onScroll, onContentSizeChange, ...scrollProps } = props;
   const insets = useSafeAreaInsets(), ownRef = useRef(null), activeRef = scrollRef || ownRef;
   const focused = useRef(null), keyboardFrame = useRef(null), scrollY = useRef(0), frames = useRef([]), [keyboardInset, setKeyboardInset] = useState(0);
@@ -95,9 +167,10 @@ export function KeyboardAwareScrollView({ children, contentContainerStyle, style
   const handleLayout = event => { onLayout?.(event); if (keyboardFrame.current) scheduleReveal(); };
   const handleScroll = event => { scrollY.current = event?.nativeEvent?.contentOffset?.y || 0; onScroll?.(event); };
   const handleContentSizeChange = (width, height) => { onContentSizeChange?.(width, height); if (focused.current && keyboardFrame.current) scheduleReveal(); };
-  const scroll = <KeyboardScrollContext.Provider value={reveal}><ScrollView ref={activeRef} style={[{ flex: 1 }, style]} contentContainerStyle={contentStyle} keyboardShouldPersistTaps="handled"
+  const bounds = useBoundedScroll(activeRef, { onLayout: handleLayout, onContentSizeChange: handleContentSizeChange, onScroll: handleScroll });
+  const scroll = <KeyboardScrollContext.Provider value={reveal}><ScrollView {...bounds} style={[fillViewport && { flex: 1 }, style]} contentContainerStyle={contentStyle} keyboardShouldPersistTaps="handled" alwaysBounceVertical={false}
     keyboardDismissMode={Platform?.OS === 'ios' ? 'interactive' : 'on-drag'} automaticallyAdjustKeyboardInsets={Platform?.OS === 'ios'} scrollEventThrottle={16}
-    onLayout={handleLayout} onScroll={handleScroll} onContentSizeChange={handleContentSizeChange} {...scrollProps}>{children}</ScrollView></KeyboardScrollContext.Provider>;
+    {...scrollProps}>{children}</ScrollView></KeyboardScrollContext.Provider>;
   return scroll;
 }
 
@@ -217,6 +290,7 @@ export function ConfirmationPanel({ title, message, children }) {
 // a JS overlay, avoiding native Modal/picker presentation conflicts on iOS.
 export function ActionDialog({ title, message, tone = 'info', busy = false, onClose, children, testID = 'action-dialog' }) {
   const { palette } = useTheme(), heading = useRef(null), current = useRef({ busy, onClose });
+  const bounds = useDialogScrollBounds({ outerPadding: 20, innerPadding: 0, headerGap: 0 });
   current.current = { busy, onClose };
   const close = () => { if (!current.current.busy) current.current.onClose?.(); };
   useEffect(() => {
@@ -230,14 +304,15 @@ export function ActionDialog({ title, message, tone = 'info', busy = false, onCl
     AccessibilityInfo?.announceForAccessibility?.([title, message].filter(Boolean).join('. '));
   }, [title, message]);
   return <View testID={testID} accessibilityViewIsModal importantForAccessibility="yes" onAccessibilityEscape={close}
+    onLayout={bounds.onViewportLayout}
     style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 100, elevation: 30, justifyContent: 'center', alignItems: 'center', padding: 20 }}>
     <Pressable testID={`${testID}-backdrop`} accessible={false} disabled={busy} onPress={close} style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(0,0,0,0.6)' }} />
-    <View style={{ width: '100%', maxWidth: 520, maxHeight: '90%', borderRadius: 20, borderWidth: 1, borderColor: palette.border, backgroundColor: palette.surface, overflow: 'hidden' }}>
-      <View style={{ paddingHorizontal: 20, paddingTop: 20, paddingBottom: 12, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+    <View style={{ width: '100%', maxWidth: 520, maxHeight: bounds.cardMaxHeight, borderRadius: 20, borderWidth: 1, borderColor: palette.border, backgroundColor: palette.surface, overflow: 'hidden' }}>
+      <View onLayout={bounds.onHeaderLayout} style={{ paddingHorizontal: 20, paddingTop: 20, paddingBottom: 12, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
         <Text ref={heading} accessibilityRole="header" style={{ flex: 1, color: palette.text, fontSize: 20, fontWeight: '700', lineHeight: 27 }}>{title}</Text>
         {!!onClose && <GlassButton secondary title="Close" accessibilityLabel="Close dialog" disabled={busy} onPress={close} />}
       </View>
-      <KeyboardAwareScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ paddingHorizontal: 20, gap: 12 }}>
+      <KeyboardAwareScrollView fillViewport={false} keyboardBottomPadding={12} style={{ flexGrow: 0, maxHeight: bounds.bodyMaxHeight }} contentContainerStyle={{ paddingHorizontal: 20, gap: 12 }}>
         {!!message && <Text accessibilityRole={tone === 'error' ? 'alert' : 'text'} accessibilityLiveRegion="polite" style={{ color: tone === 'error' ? palette.danger : tone === 'success' ? palette.accent : palette.secondary, fontSize: 15, lineHeight: 23 }}>{message}</Text>}
         {busy && <ActivityIndicator accessibilityLabel="Saving changes" color={palette.accent} />}
         {children}

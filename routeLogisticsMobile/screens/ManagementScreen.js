@@ -8,7 +8,7 @@ import { checkManagementAssignment, saveManagementAssignment, saveStaffAvailabil
 import { localDay } from '../services/workQueryPolicy';
 import { mergeTeam, shiftDay, localDate, jobCounts, teamSummary, locationStatus, availabilityLabel, orderedRouteStops, apparentConflict } from '../services/managementPolicy';
 import { sortJobs, dayLabel } from '../services/workPresentation';
-import { ScreenHeader, SectionHeader, Card, InlineNotice, LoadingState, EmptyState, PrimaryButton, SecondaryButton, JobCard, ActionDialog } from '../components/MobileUI';
+import { BoundedScrollView, ScreenHeader, SectionHeader, Card, InlineNotice, LoadingState, EmptyState, PrimaryButton, SecondaryButton, JobCard, ActionDialog } from '../components/MobileUI';
 import ManagementTeamMap, { updatedLabel } from '../components/ManagementTeamMap';
 import StaffAvailabilityEditor from '../components/StaffAvailabilityEditor';
 import { GlassInput } from '../components/Glass';
@@ -114,7 +114,7 @@ export default function ManagementScreen({user,permissions,active,onOpenJob,onCh
   if(!allowed)return <InlineNotice tone="error" message="Your current role does not permit management operations."/>;
   if(!readable)return <View style={{padding:20,gap:16}}><ScreenHeader title="Management"/>{context.accessStatus==='checking'?<LoadingState message="Checking management access…"/>:<InlineNotice tone="error" message={context.accessError?.message||context.accessError||'Your company access could not be verified.'}/>}<SecondaryButton title="Retry management access" onPress={context.refreshAccess}/></View>;
   return <View style={{flex:1}}><View style={{flex:1}} pointerEvents={assignment||exceptionJob?'none':'auto'} accessibilityElementsHidden={!!assignment||!!exceptionJob} importantForAccessibility={assignment||exceptionJob?'no-hide-descendants':'auto'}><ScreenHeader title={view==='overview'?'Operations':view==='team'?'Team':view==='map'?'Team map':'Team schedule'} subtitle={user.companyName||'Company operations'}/>
-    <ScrollView testID="management-scroll" keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={active&&[data.jobs,data.attention,data.team,data.positions].some(query=>query.isFetching&&!query.isLoading)} onRefresh={refresh} tintColor={palette.accent}/>}
+    <BoundedScrollView testID="management-scroll" keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={active&&[data.jobs,data.attention,data.team,data.positions].some(query=>query.isFetching&&!query.isLoading)} onRefresh={refresh} tintColor={palette.accent}/>}
       contentContainerStyle={{paddingHorizontal:20,paddingBottom:28,gap:16,width:'100%',maxWidth:760,alignSelf:'center'}}>
       {!context.online&&<InlineNotice message="Offline: showing previously loaded company information. Assignment and availability changes require a connection; your saved fieldwork remains in the same offline queue."/>}
       {!!notice&&!assignment&&!exceptionJob&&<InlineNotice {...notice}/>}
@@ -175,7 +175,7 @@ export default function ManagementScreen({user,permissions,active,onOpenJob,onCh
         {data.jobs.isSuccess&&jobList(visibleJobs)}
       </>}
       <SecondaryButton title="Refresh company operations" disabled={busy||checking} onPress={refresh}/>
-    </ScrollView>
+    </BoundedScrollView>
     </View>
       {assignment&&<ActionDialog title="Review job assignment" busy={busy||checking} onClose={()=>{setAssignment(null);setCheck(null);}} testID="management-assignment-dialog"><Card><SectionHeader title={assignment.customerName||'Customer'} subtitle={`${dayLabel(assignment.date)} · ${assignment.time||'Time not set'}`}/>
         {isEstimateVisit(assignment)&&<InlineNotice message={`Estimate Visit · ${estimateOutcomeLabel(assignment)}${assignment.inquiryId?' · Inquiry '+assignment.inquiryId:''}`}/>}

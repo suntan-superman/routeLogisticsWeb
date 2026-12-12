@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { callWorkspace } from '../services/workspaceApi';
 import { manageInquiry } from '../services/inquiryService';
 import { compressImage, listJobPhotos } from '../services/photoService';
@@ -10,10 +10,11 @@ const categories = [['exterior', 'Property exterior'], ['entrance', 'Entrance or
 const button = 'rounded-lg border border-primary-600 px-3 py-2 text-sm text-primary-700 hover:bg-primary-50 disabled:opacity-50';
 const fileBase64 = blob => new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(',')[1]); reader.onerror = reject; reader.readAsDataURL(blob); });
 
-export default function PropertyProfile({ customerId, propertyId, jobId, canManage = false, onSectionChange }) {
+export default function PropertyProfile({ customerId, propertyId, jobId, jobStatus, jobUpdatedAt, active = true, canManage = false, onSectionChange }) {
   const [properties, setProperties] = useState([]), [selected, setSelected] = useState(propertyId || ''), [tab, setTab] = useState('Overview');
   const [overview, setOverview] = useState(null), [rows, setRows] = useState([]), [next, setNext] = useState(null), [sourcePhotos, setSourcePhotos] = useState([]);
   const [category, setCategory] = useState('exterior'), [caption, setCaption] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState(''), [status, setStatus] = useState('');
+  const requestSequence = useRef(0);
   useEffect(() => { setSelected(propertyId || ''); setProperties([]); setOverview(null); }, [customerId, propertyId]);
   useEffect(() => {
     if (!customerId || propertyId || !canManage) return;
@@ -24,20 +25,21 @@ export default function PropertyProfile({ customerId, propertyId, jobId, canMana
   const request = (action, values = {}) => callWorkspace('rlPropertyProfile', { action, customerId, propertyId: selected, ...(jobId ? { jobId } : {}), ...values });
   const load = async (target = tab, cursor = null) => {
     if (!selected) return;
+    const sequence = ++requestSequence.current;
     setBusy(true); setError('');
+    if (target === 'Overview' || target === 'Alerts') setOverview(null);
     try {
-      if (target === 'Overview' || target === 'Alerts') setOverview(await request('overview'));
+      if (target === 'Overview' || target === 'Alerts') { const result = await request('overview'); if (sequence === requestSequence.current) setOverview(result); }
       else {
         const action = target === 'Photos' ? 'listPhotos' : target === 'Service History' ? 'history' : 'materials';
         const result = await request(action, cursor ? { after: cursor } : {});
-        setRows(previous => cursor ? [...previous, ...(result.rows || result.photos || [])] : result.rows || result.photos || []);
-        setNext(result.next || null);
-        if (target === 'Photos' && canManage && jobId) setSourcePhotos(await listJobPhotos(jobId));
+        if (sequence === requestSequence.current) { setRows(previous => cursor ? [...previous, ...(result.rows || result.photos || [])] : result.rows || result.photos || []); setNext(result.next || null); }
+        if (target === 'Photos' && canManage && jobId) { const photos = await listJobPhotos(jobId); if (sequence === requestSequence.current) setSourcePhotos(photos); }
       }
-    } catch (failure) { setError(failure.message || 'Property information is unavailable.'); }
-    finally { setBusy(false); }
+    } catch (failure) { if (sequence === requestSequence.current) setError(failure.message || 'Property information is unavailable.'); }
+    finally { if (sequence === requestSequence.current) setBusy(false); }
   };
-  useEffect(() => { setRows([]); setNext(null); void load(tab); }, [selected, tab]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (active) { setRows([]); setNext(null); void load(tab); } }, [selected, tab, active, jobStatus, jobUpdatedAt]); // eslint-disable-line react-hooks/exhaustive-deps
   const choose = value => { setSelected(value); setTab('Overview'); setRows([]); setOverview(null); };
   const upload = async event => {
     const file = event.target.files?.[0]; event.target.value = '';
@@ -60,7 +62,7 @@ export default function PropertyProfile({ customerId, propertyId, jobId, canMana
     {!!selected && <><div role="tablist" aria-label="Property sections" className="flex flex-wrap gap-2">{tabs.map(name => <button key={name} type="button" role="tab" aria-selected={tab === name} className={tab === name ? 'rounded-lg bg-primary-700 px-3 py-2 text-sm text-white' : button} onClick={() => { setTab(name); onSectionChange?.(); }}>{name}{name === 'Photos' && tab === 'Photos' && rows.filter(photo => photo.status === 'proposed').length > 0 ? ` (${rows.filter(photo => photo.status === 'proposed').length} pending)` : ''}</button>)}</div>
       {busy && <p role="status">Loading property information…</p>}{error && <p role="alert" className="text-red-700">{error} <button className="underline" onClick={() => load(tab)}>Retry</button></p>}{status && <p role="status" className="text-primary-700">{status}</p>}
       {(tab === 'Overview' || tab === 'Alerts') && overview && <div className="space-y-2 text-sm">
-        {tab === 'Overview' && <><p className="font-semibold">{overview.property.label || 'Service property'} · {overview.property.address}</p><p>Customer: {overview.customer.name || 'Name unavailable'}</p>{overview.property.type && <p>Property type: {overview.property.type}</p>}{overview.property.accessInstructions && <p>Access instructions (internal): {overview.property.accessInstructions}</p>}<p>Active plans: {overview.plans.length ? overview.plans.map(row => row.serviceType).join(', ') : 'None linked to this property'}</p><p>Last completed: {overview.lastCompleted ? `${overview.lastCompleted.serviceType} · ${overview.lastCompleted.date}` : 'No explicitly linked completed visit'}</p><p>Upcoming: {overview.upcoming.length ? overview.upcoming.map(row => `${row.serviceType} · ${row.date}${row.rescheduleRequired ? ' · rescheduling required' : ''}`).join('; ') : 'No linked appointments'}</p>{overview.historyLimited && <p>Recent overview is bounded. Open Service History for older linked visits.</p>}</>}
+        {tab === 'Overview' && <><p className="font-semibold">{overview.property.label || 'Service property'} · {overview.property.address}</p><p>Customer: {overview.customer.name || 'Name unavailable'}</p>{overview.property.type && <p>Property type: {overview.property.type}</p>}{overview.property.accessInstructions && <p>Access instructions (internal): {overview.property.accessInstructions}</p>}<p>Active plans: {overview.plans.length ? overview.plans.map(row => row.serviceType).join(', ') : 'None linked to this property'}</p><p>Last completed: {overview.lastCompleted ? `${overview.lastCompleted.serviceType} · ${overview.lastCompleted.date}` : 'No explicitly linked completed visit'}</p><p>Upcoming: {overview.upcoming.length ? overview.upcoming.map(row => `${row.serviceType} · ${row.date}${row.rescheduleRequired ? ' · rescheduling required' : ''}`).join('; ') : 'No linked appointments'}</p><button className="min-h-11 underline" type="button" disabled={busy} onClick={() => load('Overview')}>Refresh property summary</button>{overview.historyLimited && <p>Recent overview is bounded. Open Service History for older linked visits.</p>}</>}
         <h4 className="font-semibold">Important and critical alerts</h4>{overview.alerts.filter(row => ['important', 'critical'].includes(row.severity)).map(row => <p key={row.id} className="rounded border p-2">{row.severity === 'critical' ? '⚠ ' : ''}{row.title}: {row.description}</p>)}{!overview.alerts.some(row => ['important', 'critical'].includes(row.severity)) && <p>No active important or critical property alerts.</p>}
       </div>}
       {tab === 'Photos' && <div className="space-y-5 text-sm">

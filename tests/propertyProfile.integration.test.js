@@ -49,6 +49,21 @@ test('explicit property IDs isolate overview, alerts, service and material histo
   assert.deepEqual(office.rows.map(row => row.id), [`${id}-office`]);
 });
 
+test('property summary and history reflect a completed appointment instead of retaining its earlier scheduled state', async () => {
+  const changingId = `${id}-status-transition`;
+  await db.doc(`jobs/${changingId}`).set({ companyId: id, customerId, servicePropertyId: 'home', assignedTo: tech, status: 'scheduled', serviceType: 'Synthetic follow-up', date: '2030-01-07' });
+  try {
+    const handler = api();
+    const scheduled = await handler(request({ action: 'overview' }));
+    assert.ok(scheduled.upcoming.some(row => row.id === changingId));
+    await db.doc(`jobs/${changingId}`).update({ status: 'completed', completedAt: '2030-01-07T18:00:00.000Z' });
+    const completed = await handler(request({ action: 'overview' }));
+    assert.ok(!completed.upcoming.some(row => row.id === changingId));
+    assert.equal(completed.lastCompleted.id, changingId);
+    assert.ok((await handler(request({ action: 'history' }))).rows.some(row => row.id === changingId));
+  } finally { await db.doc(`jobs/${changingId}`).delete(); }
+});
+
 test('technician needs assignment and exact property; cross-company is denied', async () => {
   const handler = api();
   await assert.rejects(handler(request({ action: 'overview' }, 'technician')), /assigned job/i);

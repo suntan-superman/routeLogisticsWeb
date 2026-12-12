@@ -3,11 +3,12 @@ import toast from 'react-hot-toast';
 import { uploadJobPhoto, listJobPhotos, deleteJobPhoto } from '../services/photoService';
 import { canManage } from '../services/tenancy';
 import { useConfirm } from './ConfirmProvider';
-import { useWorkspaceQuery } from '../hooks/useWorkspaceQuery';
+import { useInvalidateWorkspace, useWorkspaceQuery } from '../hooks/useWorkspaceQuery';
 import AuthorizedPhotoPreview from './AuthorizedPhotoPreview';
 
 const JobPhotos = ({ job }) => {
   const photosQuery = useWorkspaceQuery(['job-photos', job.id], () => listJobPhotos(job.id));
+  const invalidate = useInvalidateWorkspace();
   const photos = photosQuery.data || [];
   const [busy, setBusy] = useState(false);
   const inputRef = useRef(null);
@@ -31,7 +32,7 @@ const JobPhotos = ({ job }) => {
       }
     }
     setBusy(false);
-    if (files.length > failed) toast.success(`${files.length - failed} photo(s) uploaded`);
+    if (files.length > failed) { toast.success(`${files.length - failed} photo(s) uploaded`); void invalidate(['service-forms']); }
     load();
   };
 
@@ -41,6 +42,7 @@ const JobPhotos = ({ job }) => {
     try {
       await deleteJobPhoto(photo);
       photosQuery.setData(previous => (previous || []).filter(row => row.id !== photo.id));
+      void invalidate(['service-forms']);
     } catch (error) {
       toast.error(error.message || 'Could not delete photo');
     }

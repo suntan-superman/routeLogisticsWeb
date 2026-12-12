@@ -98,6 +98,12 @@ async function seed(info) {
       ] });
       await db.doc(`jobs/${ids.jobId}`).update({ servicePropertyId: 'home' });
     },
+    completeSyntheticPropertyJob: async () => {
+      localAdmin();
+      const job = await db.doc(`jobs/${ids.jobId}`).get();
+      if (job.get('companyId') !== ids.companyId || job.get('customerId') !== ids.customerId || job.get('servicePropertyId') !== 'home' || job.get('synthetic') !== true) throw new Error('Synthetic property job fixture changed.');
+      await job.ref.update({ status: 'completed', completedAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+    },
     seedPropertyPhotos: async () => {
       const evidenceId = id('property-evidence'), sourcePath = `rlJobPhotos/${ids.companyId}/${ids.jobId}/${evidenceId}.png`;
       await bucket.file(sourcePath).save(png, { resumable: false, contentType: 'image/png' });

@@ -14,7 +14,7 @@ const utilities = name => compile('utils/'+name+'.js', () => { throw Error('Unex
 const template = {id:'custom-service',name:'Inspection',version:1,fields:[{id:'notes',label:'Notes',type:'notes',maxLength:100},{id:'checks',label:'Checks',type:'checklist',options:['A','B']},{id:'photos',label:'Photos',type:'photos',maxPhotos:3}]};
 const estimate = () => ({id:'estimate-1',title:'Inspection estimate',serviceType:'Pest',scopeOfWork:'Inspect property',customerId:'customer-1',status:'draft',version:1,totalCents:2000,lineItems:[{kind:'labor',description:'Inspection',quantity:1,unitPrice:20}],photoIds:[]});
 function reset(kind) {
-  env={kind,calls:[],toasts:[],dirty:false,confirm:true,confirmCalls:0,failSave:false,failListAfterSave:false,saved:false,estimate:estimate(),delivery:null,pdfPreviews:0,answers:{notes:'Saved note',checks:['A','B'],photos:['photo-1']},version:1,mapRequests:[],mapMarkers:[]};
+  env={kind,calls:[],toasts:[],dirty:false,confirm:true,confirmCalls:0,failSave:false,failListAfterSave:false,saved:false,estimate:estimate(),delivery:null,pdfPreviews:0,answers:{notes:'Saved note',checks:['A','B'],photos:['photo-1']},formStatus:'draft',photos:[{id:'photo-1'}],version:1,mapRequests:[],mapMarkers:[]};
   const memory = new Map(); global.localStorage={getItem:key=>memory.get(key)||null,setItem:(key,value)=>memory.set(key,value),removeItem:key=>memory.delete(key)};
   global.window={localStorage:global.localStorage,innerHeight:800,addEventListener(){},removeEventListener(){}};
   Object.defineProperty(global,'navigator',{configurable:true,value:{onLine:true}});
@@ -29,8 +29,8 @@ async function routing(name,data) {
 }
 async function service(_name,data) {
   env.calls.push({name:data.action,data});
-  if(data.action==='read')return{enabled:true,form:{template,answers:env.answers,assignmentVersion:1,responseVersion:env.version,status:'draft'},photos:[{id:'photo-1'}],reports:[]};
-  if(data.action==='save'){if(env.failSave)throw Error('Service save failed.');env.answers=data.answers;return{status:'synced',version:++env.version};}
+  if(data.action==='read')return{enabled:true,form:{template,answers:env.answers,assignmentVersion:1,responseVersion:env.version,status:env.formStatus},photos:env.photos,reports:[]};
+  if(data.action==='save'){if(env.failSave)throw Error('Service save failed.');env.answers=data.answers;env.formStatus=data.status;return{status:'synced',version:++env.version};}
   throw Error('Unexpected service operation');
 }
 async function estimates(name,data) {
@@ -160,6 +160,34 @@ test('checklist compares saved values and unordered selections so reverting remo
   const checkA=()=>tree.root.findAll(node=>node.type==='label'&&node.children.at(-1)==='A')[0].findByType('input');
   await act(async()=>checkA().props.onChange({target:{checked:false}}));await act(async()=>checkA().props.onChange({target:{checked:true}}));
   assert.equal(env.dirty,false);assert.equal(button('Save service draft').props.disabled,true);
+});
+
+test('unchanged completed and draft service reports close without unsaved warnings',async()=>{
+  reset('checklist');env.formStatus='completed';env.answers={notes:'Synchronized report',checks:['A'],photos:[]};env.photos=[{id:'photo-1'},{id:'photo-2'},{id:'photo-3'}];
+  await render('components/ServiceChecklist.jsx',{job:{id:'job-1',status:'completed'}});
+  assert.equal(env.dirty,false);assert.equal(button('Start report revision'),undefined);assert.equal(control('service-job-1-notes').props.disabled,true);
+  assert.ok(tree.root.findAll(node=>node.type==='p'&&node.children.join('')==='3 available job photos; 0 selected for this report revision. Other job evidence remains available in the Photos tab.').length);
+  await act(async()=>tree.unmount());tree=null;
+  reset('checklist');await render('components/ServiceChecklist.jsx',{job:{id:'job-1',status:'scheduled'}});
+  assert.equal(env.dirty,false);assert.equal(button('Save service draft').props.disabled,true);
+});
+
+test('a synchronized completed report does not restore stale browser input as an unsaved edit',async()=>{
+  reset('checklist');env.formStatus='completed';
+  const key='rl-service-form-v1:user-1:company-1:technician:membership-1:job-1';
+  localStorage.setItem(key,JSON.stringify({assignmentVersion:1,templateId:template.id,templateVersion:1,answers:{...env.answers,notes:'Earlier local answer'}}));
+  await render('components/ServiceChecklist.jsx',{job:{id:'job-1',status:'completed'}});
+  assert.equal(env.dirty,false);assert.equal(control('service-job-1-notes').props.value,'Saved note');assert.equal(control('service-job-1-notes').props.disabled,true);
+  assert.match(text(),/Earlier browser answers are retained separately/);
+});
+
+test('an open completed report requires an explicit revision before editing and saving',async()=>{
+  reset('checklist');env.formStatus='completed';
+  await render('components/ServiceChecklist.jsx',{job:{id:'job-1',status:'in-progress'}});
+  assert.equal(control('service-job-1-notes').props.disabled,true);assert.equal(env.dirty,false);
+  await click('Start report revision');assert.equal(control('service-job-1-notes').props.disabled,false);
+  await act(async()=>control('service-job-1-notes').props.onChange({target:{value:'Authorized revision'}}));assert.equal(env.dirty,true);
+  await click('Save service draft');assert.equal(env.calls.filter(row=>row.name==='save').length,1);assert.equal(env.formStatus,'draft');assert.equal(env.dirty,false);
 });
 
 test('checklist failed saves retain the same operation for retry and show success after confirmation',async()=>{

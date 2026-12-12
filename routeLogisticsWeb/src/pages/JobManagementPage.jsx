@@ -797,10 +797,10 @@ const JobManagementPage = () => {
               </div>
               <div className={detailTab === 'Property' ? 'space-y-4' : 'hidden'}>
                 {selectedJob.customerId && (selectedJob.servicePropertyId || selectedJob.serviceProperty?.propertyId)
-                  ? <PropertyProfile customerId={selectedJob.customerId} propertyId={selectedJob.servicePropertyId || selectedJob.serviceProperty.propertyId} jobId={selectedJob.id} canManage={can('customers.manage')} onSectionChange={() => { if (detailScroll.current) detailScroll.current.scrollTop = 0; }} />
+                  ? <PropertyProfile customerId={selectedJob.customerId} propertyId={selectedJob.servicePropertyId || selectedJob.serviceProperty.propertyId} jobId={selectedJob.id} jobStatus={selectedJob.status} jobUpdatedAt={selectedJob.updatedAt} active={detailTab === 'Property'} canManage={can('customers.manage')} onSectionChange={() => { if (detailScroll.current) detailScroll.current.scrollTop = 0; }} />
                   : <p className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">This job has no verified service-property link. Its saved address remains in Overview.</p>}
               </div>
-              <div className={detailTab === 'Service' ? 'space-y-5' : 'hidden'}><JobWorkDetails key={`work-${selectedJob.id}`} job={selectedJob} allowInquiryLink={can('customers.manage')} /><ServiceChecklist key={`checklist-${selectedJob.id}`} job={selectedJob} /><JobApplicationLog job={selectedJob} /></div>
+              <div className={detailTab === 'Service' ? 'space-y-5' : 'hidden'}><JobWorkDetails key={`work-${selectedJob.id}`} job={selectedJob} allowInquiryLink={can('customers.manage')} /><ServiceChecklist key={`checklist-${selectedJob.id}`} job={selectedJob} active={detailTab === 'Service'} /><JobApplicationLog job={selectedJob} /></div>
               <div className={detailTab === 'Photos' ? 'space-y-4' : 'hidden'}><JobPhotos job={selectedJob} /></div>
               <div className={detailTab === 'History' ? 'space-y-4' : 'hidden'}><JobChangeHistory job={selectedJob} />{!selectedJob.isModified && <p className="text-sm text-gray-600">No job changes recorded.</p>}</div>
             </div>

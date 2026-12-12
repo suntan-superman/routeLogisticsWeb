@@ -47,6 +47,12 @@ test('final validation, photo job ownership and immutable/idempotent reports pre
   await assert.rejects(forms(request({...payload,answers:{...good,ph:8}})),{code:'already-exists'});
   const result=await forms(request({action:'read',jobId}));
   assert.equal(result.reports.length,1); assert.equal(result.reports[0].report.serviceDate,'2026-11-13'); assert.equal(result.form.template.version,1);
+  await db.doc('photos/service-later-photo-1').set({companyId:'service-co',jobId,caption:'Later evidence one'});
+  await db.doc('photos/service-later-photo-2').set({companyId:'service-co',jobId,caption:'Later evidence two'});
+  const later=await forms(request({action:'read',jobId}));
+  assert.equal(later.photos.length,3);
+  assert.deepEqual(later.form.answers.photos,['service-valid-photo']);
+  assert.deepEqual(later.reports[0].report.fields.find(field=>field.type==='photos').value,['service-valid-photo']);
   assert.equal(result.reports[0].report.fields.find(field=>field.id==='freeChlorine').unit,'ppm'); assert.equal(JSON.stringify(result).includes('totalCost'),false); assert.equal(JSON.stringify(result).includes('storagePath'),false);
   assert.equal((await db.doc('serviceLogs/service-existing').get()).get('epaRegNo'),'existing-registration');
 });

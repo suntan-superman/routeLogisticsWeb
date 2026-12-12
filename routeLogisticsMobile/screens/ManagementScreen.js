@@ -93,7 +93,7 @@ export default function ManagementScreen({user,permissions,active,onOpenJob,onCh
   const openWeb=async()=>{try{await Linking.openURL('https://route-logistics.com/jobs');}catch{setNotice({tone:'error',message:'Open https://route-logistics.com/jobs in your browser to schedule new work.'});}};
   const jobList=(list,empty='No jobs for this selection')=><View style={{gap:12}}>{list.map(job=>{
     const assigned=team.find(row=>row.id===job.assignedTo),duration=Number(job.estimatedDuration??job.duration);
-    return <View key={job.id} style={{gap:8}}><JobCard job={job} onPress={()=>{if(!busy&&!hasDraft)onOpenJob?.(job);}}/>
+    return <View key={job.id} style={{gap:8}}><JobCard job={job} appointmentTimeZone={user.companyTimeZone||user.timeZone||'America/Los_Angeles'} onPress={()=>{if(!busy&&!hasDraft)onOpenJob?.(job);}}/>
       <Text style={{color:palette.secondary,lineHeight:21}}>Assigned: {assigned?.name||job.assignedToName||(job.assignedTo?'Saved staff assignment':'Unassigned')}{Number.isFinite(duration)?` · ${duration} hour${duration===1?'':'s'}`:''}</Text>
       {isEstimateVisit(job) && !!job.inquiryId && <Text style={{color:palette.secondary,lineHeight:21}}>Inquiry reference: {job.inquiryId}</Text>}
       {(job.assignmentNeedsAttention||job.assignmentNeedsReview)&&<InlineNotice message={job.assignmentReview||job.assignmentReviewReason||'Assignment needs dispatcher review.'}/>}
@@ -131,7 +131,7 @@ export default function ManagementScreen({user,permissions,active,onOpenJob,onCh
         <View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>{[['potentiallyLate','Potentially late'],['overdue','Overdue'],['reassignmentRequested','Reassignment requested']].map(([key,label])=><SecondaryButton key={key} title={`${label}: ${data.jobs.isSuccess?exceptionCounts[key]:'—'}`} disabled={busy||checking||hasDraft} onPress={()=>openSchedule('all','all',key)}/>)}</View>
       </Card>}
       {(view==='overview'||view==='schedule')&&missedCount>0&&<Card><SectionHeader title={`Missed visits requiring action · ${missedCount}`} subtitle="All service dates · The scheduled end passed without confirmed arrival or work start. Offline evidence may still synchronize."/>
-        {missedJobs.slice(0,5).map(job=><JobCard key={job.id} job={job} onPress={()=>{if(!busy&&!hasDraft)onOpenJob?.(job);}}/>)}
+        {missedJobs.slice(0,5).map(job=><JobCard key={job.id} job={job} appointmentTimeZone={user.companyTimeZone||user.timeZone||'America/Los_Angeles'} onPress={()=>{if(!busy&&!hasDraft)onOpenJob?.(job);}}/>)}
         {missedCount>missedJobs.length&&<Text style={{color:palette.secondary,lineHeight:22}}>Some missed visits are not included in the loaded records. Review the complete list in the web application.</Text>}
       </Card>}
       {view==='overview'&&<><SectionHeader title={`Selected-day overview · ${dayLabel(date)}`} subtitle="Duty is based on recorded shifts, separately from location freshness."/>

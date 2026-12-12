@@ -42,6 +42,8 @@ test('job cards expose clear accessible actions and statuses without financial f
  const button=tree.root.findByType('Pressable');assert.equal(button.props.accessibilityRole,'button');assert.match(button.props.accessibilityLabel,/Open job for Customer/);
  await act(async()=>button.props.onPress());assert.equal(opened,1);assert.doesNotMatch(JSON.stringify(tree.toJSON()),/999/);
  assert.match(JSON.stringify(tree.toJSON()),/In progress/);
+ assert.match(button.props.accessibilityLabel,/Nov 13, 2026/);
+ assert.doesNotMatch(button.props.accessibilityLabel,/2026-11-13|15:00/);
 });
 
 test('job card updates a critical alert from pending to server acknowledged and requires a new version acknowledgment', async () => {

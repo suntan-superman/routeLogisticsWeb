@@ -537,7 +537,7 @@ export default function JobWorkflow({ job, visible = true, onClose, onChanged, o
             {displayJob.actualHours!=null&&displayJob.actualHours!==''&&<Text style={{color:palette.secondary,fontSize:14,lineHeight:22}}>Actual hours: {displayJob.actualHours}</Text>}
             {!!displayJob.completionNotes&&<Text style={{color:palette.secondary,fontSize:15,lineHeight:23}}>Completion notes: {displayJob.completionNotes}</Text>}
             {!!displayJob.departureExceptionReason&&<InlineNotice tone="error" message={`Departure exception: ${displayJob.departureExceptionReason}`}/>}
-            {!!displayJob.completedAt&&<Text style={{color:palette.secondary,fontSize:14,lineHeight:22}}>Completed: {new Date(displayJob.completedAt).toLocaleString()}</Text>}
+            {!!displayJob.completedAt&&<Text style={{color:palette.secondary,fontSize:14,lineHeight:22}}>Completed: {new Date(displayJob.completedAt).toLocaleString(undefined, { timeZone: user?.companyTimeZone || user?.timeZone || 'America/Los_Angeles' })}</Text>}
             {submitted?.status==='queued'&&<InlineNotice message="Saved on Device — Awaiting Synchronization"/>}
           </View> : <View style={{gap:12}}>
             {estimateVisit&&<View style={{gap:8}}><SectionHeader title="Visit outcome" subtitle="Quote needed is selected by default. Customer delivery remains a management action."/>{Object.entries(ESTIMATE_OUTCOMES).filter(([value])=>value!=='estimate_pending').map(([value,label])=><GlassButton key={value} secondary={completionEstimateOutcome(displayJob,draft.estimateOutcome)!==value} title={label} accessibilityLabel={`Completion outcome: ${label}`} disabled={saving} onPress={()=>setDraft(current=>({...current,estimateOutcome:value}))}/>)}</View>}

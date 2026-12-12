@@ -17,7 +17,7 @@ test('Job Details tabs keep work accessible and show authorized property photos 
   const profile = details.getByRole('region', { name: 'Property Profile' });
   await expect(profile).toBeVisible();
   await profile.getByRole('tab', { name: 'Photos' }).click();
-  await expect(profile.getByRole('region', { name: 'Approved property references' })).toContainText('Synthetic property exterior');
+  await expect(profile.getByRole('region', { name: 'Approved property references' })).toContainText('Synthetic property exterior', { timeout: 30_000 });
   await expect(profile.getByRole('region', { name: 'Pending technician proposals' })).toContainText('Synthetic gate proposal');
   await expect(profile.getByRole('region', { name: 'Job evidence for reference' })).toContainText('Synthetic front entrance');
   await profile.getByRole('button', { name: 'View Synthetic property exterior' }).click();

@@ -164,6 +164,16 @@ test('personal lists preserve canonical and legacy aliases but reject an assignm
   const routing = await routeHandlers(db).team(f.request({})); assert.ok(routing.team.some(member => member.id === f.member('manager')));
   const roster = await f.scheduling.handle(f.request({ action: 'roster' })); assert.ok(roster.technicians.some(member => member.id === f.member('manager'))); assert.equal(roster.technicians.some(member => member.id === f.member('admin')), false);
 });
+test('routing team resolves a stable assignee name from the authorized profile when membership name is an email', async () => {
+  const f = await fixture();
+  await db.doc(`teamMembers/${f.member('technician')}`).update({ name: 'tech1@example.test', email: 'tech1@example.test' });
+  await db.doc(`users/${f.uid('technician')}`).update({ name: 'Juan Garcia' });
+  const team = await routeHandlers(db).team(f.request({}));
+  assert.equal(team.team.find(row => row.id === f.member('technician')).name, 'Juan Garcia');
+  await db.doc(`users/${f.uid('technician')}`).update({ rlCompanyId: 'foreign-company', name: 'Private foreign name' });
+  const scoped = await routeHandlers(db).team(f.request({}));
+  assert.equal(scoped.team.find(row => row.id === f.member('technician')).name, 'tech1@example.test');
+});
 test('verified owner aliases derive personal assignment UID in self responses without rewriting history or unrelated company jobs', async () => {
   const f = await fixture(), alias = `${f.id}-legacy-owner-membership`;
   await set(`teamMembers/${alias}`, { companyId: f.id, uid: f.uid('owner'), role: 'admin', status: 'inactive' });

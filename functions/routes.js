@@ -39,14 +39,20 @@ function routeHandlers(db) {
     team: async (request) => {
       const { token } = requireAuth(request, true), staff = await requireStaff(db, request, token.companyId);
       const members = await db.collection('teamMembers').where('companyId', '==', token.companyId).where('status', '==', 'active').get();
-      const candidates = members.docs.filter((d) => d.get('uid') && (staff.role !== 'technician' || d.id === staff.memberId) && d.get('uid') !== staff.company.get('ownerId')).map((d) => ({ id: d.id, uid: d.get('uid'), name: d.get('name') || d.get('email'), role: d.get('role') }));
+      const candidates = members.docs.filter((d) => d.get('uid') && (staff.role !== 'technician' || d.id === staff.memberId) && d.get('uid') !== staff.company.get('ownerId')).map((d) => ({ id: d.id, uid: d.get('uid'), member: d.data(), role: d.get('role') }));
       if (staff.role !== 'technician') candidates.unshift({ id: staff.company.get('ownerId'), uid: staff.company.get('ownerId'), name: 'Company owner', role: 'owner' });
+      const profiles = candidates.length ? await db.getAll(...candidates.map(person => db.doc(`users/${documentId(person.uid)}`))) : [];
       const team = [];
-      for (const person of candidates) {
+      for (const [index, person] of candidates.entries()) {
         const [deleted, availability] = await Promise.all([db.doc(`rlAccountDeletions/${documentId(person.uid)}`).get(), availabilityRef(db, token.companyId, person.uid).get()]);
         if (!deleted.exists) {
           const view = availabilityView(availability.data());
-          team.push({ id: person.id, name: person.name, role: person.role, fieldWorkEnabled: view.fieldWorkEnabled, availability: view });
+          const profile = profiles[index]?.data() || {};
+          const safeProfile = !profile.rlCompanyId && !profile.companyId || [profile.rlCompanyId, profile.companyId].includes(token.companyId) ? profile : {};
+          const full = data => [data.firstName, data.lastName].filter(value => typeof value === 'string' && value.trim()).join(' ').trim();
+          const named = data => [data.name, data.displayName, data.fullName, full(data)].find(value => typeof value === 'string' && value.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim()))?.trim();
+          const name = person.name || named(person.member || {}) || named(safeProfile) || person.member?.email || safeProfile.email || 'Technician';
+          team.push({ id: person.id, name, role: person.role, fieldWorkEnabled: view.fieldWorkEnabled, availability: view });
         }
       }
       const data = staff.company.data();

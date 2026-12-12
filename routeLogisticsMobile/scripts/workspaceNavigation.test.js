@@ -230,7 +230,7 @@ test('tab navigation suspends the exact job step with its draft and blocks chang
   detail.job = currentJob; await press('Home tab'); await openCard('active'); await press('Begin photo picker');
   assert.equal(button('Settings tab').props.disabled, true);
   await act(async () => button('Settings tab').props.onPress()); await settle();
-  assert.match(visibleText(), /Finish or cancel the current photo/); assert.equal(button('Home tab').props.accessibilityState.selected, true);
+  assert.match(visibleText(), /Finish or cancel the current photo/); assert.equal(button('Home tab').props.accessibilityState.selected, false);
   await press('Finish photo picker'); await press('Close job details');
 });
 

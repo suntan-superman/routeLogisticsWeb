@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { View, Text, Linking, Pressable, AppState } from 'react-native';
+import { View, Text, Linking, Pressable, AppState, Keyboard } from 'react-native';
 import * as Crypto from 'expo-crypto';
 import * as Location from 'expo-location';
 import { JobService } from '../services/firebase';
@@ -360,7 +360,7 @@ export default function FieldWorkTools({ job, onChanged, onDraftChange, onBusyCh
         {['arrived','departed'].includes(visitDraft.type)&&<VisitAction type={visitDraft.type} pending busy={busy} readOnly/>}
         <NoteAudience /><FormField label="Visit note" value={visitDraft.note} maxLength={1000} onChangeText={value => {const draft={...draftState.current.visitDraft,note:value};draftState.current.visitDraft=draft;setVisitDraft(draft);}} editable={!busy && !visitAttempted} multiline />
         <Pressable accessibilityRole="checkbox" accessibilityLabel="Include current GPS" accessibilityState={{ checked: visitDraft.includeLocation, disabled: busy || visitAttempted }} disabled={busy || visitAttempted}
-          onPress={() => {const draft={...draftState.current.visitDraft,includeLocation:!draftState.current.visitDraft.includeLocation};draftState.current.visitDraft=draft;setVisitDraft(draft);}}
+          onPress={() => {Keyboard.dismiss();const draft={...draftState.current.visitDraft,includeLocation:!draftState.current.visitDraft.includeLocation};draftState.current.visitDraft=draft;setVisitDraft(draft);}}
           style={{ minHeight: 48, paddingVertical: 12, flexDirection: 'row', gap: 10, alignItems: 'center' }}>
           <Text style={{ color: palette.accent, fontSize: 18 }}>{visitDraft.includeLocation ? '☑' : '☐'}</Text><Text style={{ flex: 1, color: palette.text, fontSize: 15, lineHeight: 23 }}>Include current GPS</Text>
         </Pressable>
@@ -371,6 +371,8 @@ export default function FieldWorkTools({ job, onChanged, onDraftChange, onBusyCh
       </View>)}
     </Card></View>}
     {(section === 'all' || section === 'work') && <Card>
+      {allowWork && ['scheduled','en-route'].includes(job.status) && <PrimaryButton title="Start work" disabled={busy || criticalPending} busy={busy} onPress={() => { Keyboard.dismiss(); void save({ status: 'in-progress' }); }} />}
+      {!!job.dispatchNotes?.trim() && <View style={{ gap: 4 }}><SectionHeader title="Dispatcher instructions" /><Text selectable style={{ color: palette.text, fontSize: 14, lineHeight: 21 }}>{job.dispatchNotes}</Text></View>}
       {!!noteStorageError&&<InlineNotice tone="error" message={noteStorageError}/>}
       <Text accessibilityLiveRegion="polite" style={{color:['failed','conflict','storage-failed'].includes(noteState?.state)?palette.danger:palette.secondary,fontSize:13,lineHeight:21}}>{notesLoading?'Restoring saved work notes…':({saving:'Saving on device…',draft:'Saved on device — draft retained. Select Save work notes to queue synchronization.',pending:'Saved on device — waiting to sync',syncing:'Synchronizing work notes',synced:'Saved to server',failed:'Synchronization failed — retry required',conflict:'Conflict — management attention required. Your work notes are retained.','storage-failed':'Work notes are not saved on device. Retry before leaving.'}[noteState?.state]||'Work notes are separate from dispatcher job instructions.')}</Text>
       {!!noteState?.error&&<InlineNotice tone="error" message={noteState.error}/>}

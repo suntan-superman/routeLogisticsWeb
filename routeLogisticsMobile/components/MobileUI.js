@@ -15,7 +15,7 @@ export const SecondaryButton = props => <GlassButton secondary {...props} />;
 export const FormField = props => <GlassInput {...props} />;
 export const Card = props => <GlassCard {...props} />;
 
-export function KeyboardAwareScrollView({ children, contentContainerStyle, style, scrollRef, keyboardBottomPadding, includeKeyboardOverlapPadding = true, ...props }) {
+export function KeyboardAwareScrollView({ children, contentContainerStyle, style, scrollRef, keyboardBottomPadding, includeKeyboardOverlapPadding = true, includeSafeAreaPadding = true, ...props }) {
   const { onLayout, onScroll, onContentSizeChange, ...scrollProps } = props;
   const insets = useSafeAreaInsets(), ownRef = useRef(null), activeRef = scrollRef || ownRef;
   const focused = useRef(null), keyboardFrame = useRef(null), scrollY = useRef(0), frames = useRef([]), [keyboardInset, setKeyboardInset] = useState(0);
@@ -87,7 +87,7 @@ export function KeyboardAwareScrollView({ children, contentContainerStyle, style
   // this ScrollView in KeyboardAvoidingView would apply a second iOS offset.
   // A bounded workflow viewport already resizes for Android and uses iOS native
   // keyboard insets. Adding the measured overlap again leaves a large blank tail.
-  const bottomPadding = (keyboardBottomPadding ?? SPACING.xxl) + (includeKeyboardOverlapPadding ? keyboardInset : 0) + Math.max(0, insets.bottom);
+  const bottomPadding = (keyboardBottomPadding ?? SPACING.xxl) + (includeKeyboardOverlapPadding ? keyboardInset : 0) + (includeSafeAreaPadding ? Math.max(0, insets.bottom) : 0);
   const contentStyle = Array.isArray(contentContainerStyle)
     ? [...contentContainerStyle, { paddingBottom: bottomPadding }]
     : [contentContainerStyle, { paddingBottom: bottomPadding }];

@@ -62,6 +62,7 @@ function load() {
       return React.createElement('ServiceChecklist');
     };
     if (specifier.endsWith('/services/jobCompletion')) return { completeJob: async (job, draft, options) => { calls.push({ job, draft, options }); return loader(job, draft, options); } };
+    if (specifier.endsWith('/services/completionValidation')) return require('../services/completionValidation');
     if (specifier.endsWith('/services/offline')) return { getQueuedOperation: async id => { reads.push(id); return savedRead(id); }, resolveOffline: async (id, action) => { discarded.push({ id, action }); saved.delete(id); }, alertKey: alert => `${alert.source}:${alert.id}:${alert.version}`, readJobAlerts: async (_id, alerts) => alertRead(alerts), saveAlertAcknowledgmentOffline: async () => ({ state: 'pending' }), subscribeOffline: () => () => {} };
     throw new Error(`Unexpected dependency ${specifier}`);
   };
@@ -111,7 +112,8 @@ test('guided workflow shows one focused stage, returns after durable saves and r
  await act(async()=>workProps.onLocalSave('arrived',{state:'pending'}));assert.equal(workProps.section,'hidden');assert.ok(control('Arrival, completed, Arrival saved'));assert.equal(control('Work details, current step'),undefined);
  await press('Work details');assert.equal(workProps.section,'work');assert.ok(checklistProps);
  await act(async()=>workProps.onLocalSave('work',{state:'pending'}));assert.ok(control('Work details, completed, Work details saved'));
- await press('Photos and evidence');await act(async()=>photoProps.onLocalSave({state:'pending'}));assert.ok(control('Photos and evidence, completed, Evidence reviewed'));
+ await press('Photos and evidence');await act(async()=>photoProps.onLocalSave({state:'pending'}));assert.ok(control('Back to Visit Workflow'));assert.equal(photoProps.active,true);
+ await press('Mark evidence reviewed and return');assert.ok(control('Photos and evidence, completed, Evidence reviewed'));
  await press('Departure');await act(async()=>workProps.onLocalSave('departed',{state:'pending'}));assert.ok(control('Departure, completed, Departure saved'));
  await press('Review and completion');assert.ok(control('Complete Visit'));await press('Back to Visit Workflow');
  await press('Arrival, completed, Arrival saved');assert.equal(workProps.section,'arrival');assert.equal(photoMounts,1);assert.equal(photoUnmounts,0);
@@ -193,6 +195,17 @@ test('shrinking workflow content recovers a scroll position beyond the new botto
   await act(async () => scroll.props.onScroll({ nativeEvent: { contentOffset: { y: 1450 } } }));
   scrollCommands.length = 0;
   await act(async () => scroll.props.onContentSizeChange(390, 900));
+  assert.deepEqual(scrollCommands.at(-1), { y: 280, animated: false });
+});
+
+test('workflow clamps the retained offset when the viewport grows after keyboard dismissal', async () => {
+  await render();
+  const scroll = tree.root.findByType('ScrollView');
+  await act(async () => scroll.props.onLayout({ nativeEvent: { layout: { height: 420 } } }));
+  await act(async () => scroll.props.onContentSizeChange(390, 1000));
+  await act(async () => scroll.props.onScroll({ nativeEvent: { contentOffset: { y: 550 } } }));
+  scrollCommands.length = 0;
+  await act(async () => scroll.props.onLayout({ nativeEvent: { layout: { height: 720 } } }));
   assert.deepEqual(scrollCommands.at(-1), { y: 280, animated: false });
 });
 

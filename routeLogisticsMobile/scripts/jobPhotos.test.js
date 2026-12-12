@@ -19,7 +19,7 @@ function load(relative) {
     if (name === 'react') return React;
     if (name.endsWith('/useJobResources')) return { useJobResourceRefresh: (_resource, id, loader, { enabled }) => { React.useEffect(() => { if (enabled) loader({ query: true }).catch(() => {}); }, [id, enabled]); return { refetch: () => loader().catch(() => {}) }; } };
     if (name.startsWith('@babel/runtime/')) return require(name);
-    if (name === 'react-native') return Object.fromEntries(['View', 'Text', 'Button', 'Image', 'ScrollView'].map(key => [key, key]));
+    if (name === 'react-native') return Object.fromEntries(['View', 'Text', 'Button', 'Image', 'ScrollView', 'Pressable', 'Modal', 'ActivityIndicator'].map(key => [key, key]));
     if (name === './Glass') return { GlassButton: props => React.createElement('Button', props), GlassInput: props => React.createElement('TextInput', props) };
     if (name === 'expo-image-picker') return {
       UIImagePickerPresentationStyle: { FULL_SCREEN: 'fullScreen' }, requestCameraPermissionsAsync: async () => permission,
@@ -92,7 +92,17 @@ test('job evidence is the default and property reference capture requires an exp
 });
 test('an existing retained or uploaded photo restores the completed evidence step after restart', async () => {
   remote = [{ id: 'existing-photo', jobId: 'job-one' }]; await render();
-  assert.deepEqual(progressEvents.at(-1), { hasPhotos: true, count: 1 });
+  assert.deepEqual(progressEvents.at(-1), { hasPhotos: true, count: 1, syncState: 'synced' });
+});
+
+test('two consecutive camera captures remain visible as distinct queued thumbnails without reopening', async () => {
+  await render();
+  await press('Take photo'); await press('Take photo');
+  assert.equal(saves.length, 2);
+  assert.match(text(), /"children":\["Job photos · ","2"\]/);
+  assert.ok(tree.root.findByProps({ accessibilityLabel: 'Open job photo 1' }));
+  assert.ok(tree.root.findByProps({ accessibilityLabel: 'Open job photo 2' }));
+  assert.equal(progressEvents.at(-1).syncState, 'pending');
 });
 
 test('property proposal distinguishes local, uploaded, attention, and submitted states without duplicating job photos', async () => {
@@ -153,7 +163,9 @@ test('queued upload failures show the reason, can retry, and transition to an up
   rows[0].state = 'synced'; remote = [{ id: 'uploaded-photo', jobId: 'job-one' }];
   await act(async () => { await Promise.all([...listeners].map(listener => listener())); }); await settle();
   assert.match(text(), /Uploaded photo/); assert.doesNotMatch(text(), /Upload failed|Queued on this device/);
-  await press('View photo'); assert.equal(tree.root.findAllByType('Image')[0].props.source.uri, 'data:image/jpeg;base64,AAAA');
+  const thumbnail = tree.root.findByProps({ accessibilityLabel: 'Open job photo 1' });
+  await act(async () => thumbnail.props.onPress());
+  assert.equal(tree.root.findAllByType('Image')[0].props.source.uri, 'data:image/jpeg;base64,AAAA');
 });
 
 test('double taps launch one picker and a late result cannot attach to another job', async () => {

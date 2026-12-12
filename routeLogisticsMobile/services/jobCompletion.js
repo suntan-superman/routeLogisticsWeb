@@ -3,7 +3,8 @@ import { auth } from '../constants/firebase';
 import { getClaims, requireWorkspace } from './tenancy';
 import { readWorkspace } from './workspaceApi';
 import { offlineScope, isOffline, readCache, writeCache, saveJobOffline, queuedWork, getQueuedOperation, resolveOffline, flushOffline } from './offline';
-import { isEstimateVisit, completionEstimateOutcome, ESTIMATE_OUTCOMES } from './estimateVisitPolicy';
+import { isEstimateVisit, completionEstimateOutcome } from './estimateVisitPolicy';
+import { completionProblem } from './completionValidation';
 
 const active = new Map();
 const fail = (message, code = 'failed-precondition', operationId) => Object.assign(new Error(message), { code, operationId });
@@ -17,13 +18,10 @@ function validateJob(job, retry = false) {
   if (!['scheduled', 'en-route', 'in-progress'].includes(job.status) && !(retry && job.status === 'completed')) throw fail(job.status === 'cancelled' ? 'This job was cancelled. A manager must reopen it before you can complete it.' : job.status === 'completed' ? 'This job is already completed. Refresh the job list.' : `This job cannot be completed from its current status (${job.status || 'unknown'}).`);
 }
 function completionFields(draft, job) {
+  const problem = completionProblem(draft, job);
+  if (problem) throw fail(problem.message, 'invalid-argument');
   const actualWorkDone = String(draft?.actualWorkDone || '').trim(), completionNotes = String(draft?.completionNotes || '').trim(), departureExceptionReason = String(draft?.departureExceptionReason || '').trim();
-  if (!actualWorkDone) throw fail('Describe the work completed before submitting.', 'invalid-argument');
-  if (actualWorkDone.length > 10000 || completionNotes.length > 10000) throw fail('Work details and notes must each be at most 10,000 characters.', 'invalid-argument');
   const hours = String(draft?.actualHours ?? '').trim();
-  if (hours && (!Number.isFinite(Number(hours)) || Number(hours) < 0 || Number(hours) > 744)) throw fail('Enter actual work hours between 0 and 744, or leave the optional field empty.', 'invalid-argument');
-  if (draft?.estimateOutcome && (!isEstimateVisit(job) || !Object.hasOwn(ESTIMATE_OUTCOMES, draft.estimateOutcome))) throw fail('Choose a valid outcome for the estimate visit.', 'invalid-argument');
-  if (departureExceptionReason && (departureExceptionReason.length < 5 || departureExceptionReason.length > 1000)) throw fail('Enter a specific departure exception reason between 5 and 1,000 characters.', 'invalid-argument');
   return { status: 'completed', actualWorkDone, ...(hours ? { actualHours: Number(hours) } : {}), completionNotes,
     ...(departureExceptionReason ? { departureExceptionReason } : {}),
     ...(isEstimateVisit(job) ? { estimateOutcome: completionEstimateOutcome(job, draft?.estimateOutcome) } : {}) };

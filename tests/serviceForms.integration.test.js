@@ -53,6 +53,12 @@ test('final validation, photo job ownership and immutable/idempotent reports pre
   assert.equal(later.photos.length,3);
   assert.deepEqual(later.form.answers.photos,['service-valid-photo']);
   assert.deepEqual(later.reports[0].report.fields.find(field=>field.type==='photos').value,['service-valid-photo']);
+  const selectedPhotos = ['service-valid-photo','service-later-photo-1','service-later-photo-2'];
+  const revised = await forms(request(save(jobId,{...good,photos:selectedPhotos},{expectedVersion:1,operationId:'service-operation-0003'})));
+  assert.equal(revised.version,2);
+  const history = await forms(request({action:'read',jobId}));
+  assert.deepEqual(history.reports[0].report.fields.find(field=>field.type==='photos').value,selectedPhotos);
+  assert.deepEqual(history.reports[1].report.fields.find(field=>field.type==='photos').value,['service-valid-photo']);
   assert.equal(result.reports[0].report.fields.find(field=>field.id==='freeChlorine').unit,'ppm'); assert.equal(JSON.stringify(result).includes('totalCost'),false); assert.equal(JSON.stringify(result).includes('storagePath'),false);
   assert.equal((await db.doc('serviceLogs/service-existing').get()).get('epaRegNo'),'existing-registration');
 });

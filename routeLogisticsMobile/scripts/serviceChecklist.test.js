@@ -11,7 +11,7 @@ const requireMock=name=>{
   if(name.startsWith('@babel/runtime/'))return require(name);
   if(name==='react')return React;
   if(name.endsWith('/services/useJobResources'))return{useJobResourceRefresh:(_resource,id,loader,{enabled})=>{React.useEffect(()=>{if(enabled)loader({query:true}).catch(()=>{});},[id,enabled]);return{refetch:()=>loader().catch(()=>{})};}};
-  if(name==='react-native')return{View:'View',Text:'Text',Pressable:'Pressable'};
+  if(name==='react-native')return{View:'View',Text:'Text',Pressable:'Pressable',Keyboard:{dismiss(){}}};
   if(name.endsWith('/contexts/AuthContext'))return{useAuth:()=>({permissions:{canManage:manager}})};
   if(name.endsWith('/theme/ThemeProvider'))return{useTheme:()=>({palette:{text:'#FFF',secondary:'#CCC',accent:'#0F0'}})};
   if(name.endsWith('/services/workspaceApi'))return{callWorkspace:async(name,data)=>{workspaceCalls.push({name,data});return data.action==='catalog'?{templates:[template]}:server;}};
@@ -45,8 +45,16 @@ test('required validation and persistence errors retain answers until a durable 
   await input('pH reading','7.4');await input('Free chlorine','3');await press('Normal');assert.equal(drafts.at(-1),true);
   failure=new Error('Device storage unavailable.');await press('Finalize service report');assert.match(text(),/Device storage unavailable/);assert.equal(drafts.at(-1),true);
   failure=null;await press('Finalize service report');assert.equal(saves.length,1);assert.equal(saves[0].record.answers.ph,7.4);assert.equal(saves[0].record.templateVersion,1);assert.equal(saves[0].record.status,'completed');
-  assert.deepEqual(localSaves,[{status:'completed'}]);
-  assert.equal(drafts.at(-1),false);assert.equal(busyStates.at(-1),false);assert.match(text(),/Service report pending/);assert.equal(control('Finalize service report'),undefined);
+  assert.deepEqual(localSaves,[{status:'completed',state:'pending'}]);
+  assert.equal(drafts.at(-1),false);assert.equal(busyStates.at(-1),false);assert.match(text(),/Service report saved on device/);assert.equal(control('Finalize service report'),undefined);
+});
+test('server draft and finalized report revisions have distinct durable status labels', async () => {
+  server = { ...server, form: { ...server.form, responseVersion: 1, status: 'draft', answers: { ph: 7.4 } } };
+  await render();
+  assert.match(text(), /revision 1 saved as a draft on server/);
+  server = { ...server, form: { ...server.form, responseVersion: 2, status: 'completed' } };
+  await press('Refresh service checklist');
+  assert.match(text(), /revision 2 finalized and saved to server/);
 });
 test('refresh preserves an unsaved draft and changed template requires explicit review',async()=>{
   await render();await input('pH reading','7.8');server={...server,form:{...server.form,answers:{ph:7.2}}};await press('Refresh service checklist');

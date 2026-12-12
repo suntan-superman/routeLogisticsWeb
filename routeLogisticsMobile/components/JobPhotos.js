@@ -1,6 +1,6 @@
 import { readWorkspace, callWorkspace } from '../services/workspaceApi';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, Image, ScrollView } from 'react-native';
+import { View, Text, Image, Pressable, Modal, ActivityIndicator } from 'react-native';
 import { GlassButton as Button, GlassInput } from './Glass';
 import * as ImagePicker from 'expo-image-picker';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
@@ -27,6 +27,7 @@ export default function JobPhotos({ job, onBusyChange, onDraftChange, onLocalSav
   const [photos, setPhotos] = useState([]), [busy, setBusy] = useState(false), [draft, setDraft] = useState(null);
   const [actionError, setActionError] = useState(''), [loadError, setLoadError] = useState(''), [message, setMessage] = useState('');
   const [referenceCategory, setReferenceCategory] = useState(''), [referenceCaption, setReferenceCaption] = useState(''), [referenceMode, setReferenceMode] = useState(false);
+  const [viewer, setViewer] = useState(null);
   const [ready, setReady] = useState(null), refresh = useRef(null);
   const mounted = useRef(false), generation = useRef(0), loading = useRef(0), locked = useRef(false), selected = useRef(null), retrying = useRef(new Set());
   const deniedRead = useRef(null);
@@ -54,7 +55,9 @@ export default function JobPhotos({ job, onBusyChange, onDraftChange, onLocalSav
       return operation ? { ...photo, state: operation.state, metadata: operation.metadata, uploadedAt: operation.uploadedAt, error: operation.error } : photo;
     }), ...photoRows.filter(row => row.state !== 'synced' && !remote.some(photo => photo.id === `${row.attribution?.userId}_${row.id}`)).map(row => ({ id: row.id, url: row.localUri, state: row.state, error: row.error, metadata: row.metadata, uploadedAt: row.uploadedAt }))];
     setPhotos(merged);
-    callbacks.current.onProgressChange?.({ hasPhotos: merged.length > 0, count: merged.length });
+    const states = merged.map(photo => photo.state).filter(Boolean);
+    const syncState = states.find(state => ['failed','conflict'].includes(state)) || states.find(state => ['pending','syncing'].includes(state)) || 'synced';
+    callbacks.current.onProgressChange?.({ hasPhotos: merged.length > 0, count: merged.length, syncState });
     setLoadError([saved.status === 'rejected' ? `Could not load uploaded photos: ${saved.reason.message}` : '', local.status === 'rejected' ? `Could not read saved photos: ${local.reason.message}` : ''].filter(Boolean).join('\n'));
     if (query && saved.status === 'rejected') throw saved.reason;
     if (query && local.status === 'rejected') throw local.reason;
@@ -63,7 +66,7 @@ export default function JobPhotos({ job, onBusyChange, onDraftChange, onLocalSav
   const resource = useJobResourceRefresh('photos', job?.id, load, { enabled: ready === job?.id && active }); refresh.current = resource.refetch;
   useEffect(() => {
     mounted.current = true; generation.current++; locked.current = false; selected.current = null; deniedRead.current = null;
-    setPhotos([]); setDraft(null); setBusy(false); setActionError(''); setLoadError(''); setMessage(''); setReferenceMode(false); setReferenceCategory(''); setReferenceCaption('');
+    setPhotos([]); setDraft(null); setViewer(null); setBusy(false); setActionError(''); setLoadError(''); setMessage(''); setReferenceMode(false); setReferenceCategory(''); setReferenceCaption('');
     callbacks.current.onBusyChange?.(false); callbacks.current.onDraftChange?.(false); callbacks.current.onProgressChange?.({ hasPhotos: false, count: 0 });
     setReady(job?.id);
     const unsubscribe = subscribeOffline(() => refresh.current?.());
@@ -93,7 +96,7 @@ export default function JobPhotos({ job, onBusyChange, onDraftChange, onLocalSav
   };
   const capture = async camera => {
     if (criticalPending) { setActionError('Acknowledge the current critical alert before capturing job evidence.'); return; }
-    if (locked.current || selected.current || !target.current?.id) return;
+    if (locked.current || selected.current || viewer || !target.current?.id) return;
     const work = { ...target.current }, ticket = generation.current, release = beginNativeInteraction();
     activity(true); setActionError(''); setMessage('');
     try {
@@ -150,11 +153,12 @@ export default function JobPhotos({ job, onBusyChange, onDraftChange, onLocalSav
     {!!message && <Text accessibilityLiveRegion="polite" style={{ color: palette.secondary }}>{message}</Text>}
     {!!error && <Text accessibilityRole="alert" style={{ color: palette.danger }}>{error}</Text>}
     {!!loadError && <Button title="Retry loading photos" disabled={busy} onPress={() => load({ force: true })} />}
-    {!!photos.length && <ScrollView horizontal contentContainerStyle={{ gap: 10, paddingBottom: 4 }}>{photos.map(photo => <View key={photo.id} style={{ width: 116, gap: 4 }}><PrivatePhoto photo={photo} style={{ width: 108, height: 88, borderRadius: 9 }} /><Text style={{ color: palette.secondary, fontSize: 12 }}>{photo.metadata?.referenceCategory ? `${photo.metadata.referenceCategory} · ` : ''}{photoState(photo)}</Text>{!!photo.error && <Text accessibilityRole="alert" style={{ color: palette.danger }}>{photo.error}</Text>}{['failed', 'conflict'].includes(photo.state) && <Button title="Retry photo upload" onPress={() => retryPhoto(photo.id)} />}</View>)}</ScrollView>}
+    {!!photos.length && <><Text style={{ color: palette.text, fontWeight: '700' }}>Job photos · {photos.length}</Text><View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>{photos.map((photo, index) => <View key={photo.id} style={{ width: '47%', minWidth: 116, maxWidth: 180, gap: 4 }}><PrivatePhoto photo={photo} label={`Open job photo ${index + 1}`} onOpen={uri => setViewer({ uri, label: photo.metadata?.referenceCaption || `Job photo ${index + 1}` })} style={{ width: '100%', height: 106, borderRadius: 9 }} /><Text style={{ color: palette.secondary, fontSize: 12 }}>{photo.metadata?.referenceCategory ? `${photo.metadata.referenceCategory} · ` : ''}{photoState(photo)}</Text>{!!photo.error && <Text accessibilityRole="alert" style={{ color: palette.danger }}>{photo.error}</Text>}{['failed', 'conflict'].includes(photo.state) && <Button title="Retry photo upload" onPress={() => retryPhoto(photo.id)} />}</View>)}</View></>}
+    <Modal visible={!!viewer} transparent animationType="fade" onRequestClose={() => setViewer(null)}><View style={{ flex: 1, backgroundColor: '#07120ff2', padding: 20, justifyContent: 'center', gap: 12 }}><Button title="Close photo" secondary onPress={() => setViewer(null)} /><Text style={{ color: '#fff', textAlign: 'center' }}>{viewer?.label}</Text>{viewer?.uri && <Image source={{ uri: viewer.uri }} resizeMode="contain" style={{ width: '100%', flex: 1 }} />}</View></Modal>
   </View>;
 }
 
-function PrivatePhoto({ photo, style }) {
+function PrivatePhoto({ photo, style, label = 'Open job photo', onOpen }) {
   const [uri, setUri] = useState(photo.url || ''), [error, setError] = useState(''), [busy, setBusy] = useState(false);
   const mounted = useRef(false), request = useRef(0);
   useEffect(() => { mounted.current = true; setUri(photo.url || ''); setError(''); return () => { mounted.current = false; request.current++; }; }, [photo.id, photo.url]);
@@ -164,5 +168,6 @@ function PrivatePhoto({ photo, style }) {
     catch (failure) { if (mounted.current && ticket === request.current) setError(failure.message || 'Could not load this photo. Try again.'); }
     finally { if (mounted.current && ticket === request.current) setBusy(false); }
   };
-  return <View>{uri ? <Image source={{ uri }} style={style} /> : <Button title={busy ? 'Loading photo…' : 'View photo'} disabled={busy} onPress={read} />}{!!error && <Text accessibilityRole="alert">{error}</Text>}</View>;
+  useEffect(() => { if (!photo.url) void read(); }, [photo.id, photo.url]);
+  return <View><Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ busy }} onPress={() => uri ? onOpen?.(uri) : read()} style={{ minHeight: 106, justifyContent: 'center', alignItems: 'center' }}>{uri ? <Image source={{ uri }} style={style} /> : busy ? <ActivityIndicator accessibilityLabel="Loading photo thumbnail" /> : <Text>Load thumbnail</Text>}</Pressable>{!!error && <Text accessibilityRole="alert">{error}</Text>}</View>;
 }

@@ -13,7 +13,7 @@ const requireMock = name => {
   if (name === 'react') return React;
   if (name === './NoteAudience') return ({ audience = 'internal' }) => React.createElement('Text', null, audience === 'customer' ? 'Customer-facing after management approval' : audience === 'management' ? 'Management only' : 'Internal — management and assigned technicians');
   if (name.endsWith('/services/useJobResources')) return { useJobResourceRefresh: (_resource, id, loader, { enabled }) => { React.useEffect(() => { if (enabled) loader({ query: true }).catch(() => {}); }, [id, enabled]); return { refetch: () => loader().catch(() => {}) }; } };
-  if (name === 'react-native') return { View: 'View', Text: 'Text', Pressable: 'Pressable', AppState: { currentState: 'active' }, Linking: { openURL: async () => {} } };
+  if (name === 'react-native') return { View: 'View', Text: 'Text', Pressable: 'Pressable', Keyboard: { dismiss() {} }, AppState: { currentState: 'active' }, Linking: { openURL: async () => {} } };
   if (name === 'expo-crypto') return { randomUUID: () => `visit-operation-${++operationSequence}` };
   if (name === 'expo-location') return { Accuracy: { Balanced: 3 }, getForegroundPermissionsAsync: async () => { permissionRequests++; return gpsPermission; }, getCurrentPositionAsync: async () => { gpsRequests++; return gpsFix; }, requestForegroundPermissionsAsync: () => { throw new Error('Visit records must not request permission.'); } };
   if (name.endsWith('/services/firebase')) return { JobService: { updateJob: async (id, patch) => { writes.push({ id, patch }); return update(id, patch); } } };

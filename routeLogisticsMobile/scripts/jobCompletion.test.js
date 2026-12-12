@@ -402,6 +402,12 @@ test('invalid fields, unverified accounts, wrong assignment and cancelled jobs c
   await assert.rejects(f.completeJob({ ...f.job }, { ...draft, actualWorkDone: '  ' }), /Describe the work/);
   await assert.rejects(f.completeJob({ ...f.job }, { ...draft, actualHours: '-1' }), /actual work hours/);
   assert.equal((await f.queuedWork()).length, 0);
+  const zero = fixture(); zero.online(false);
+  await zero.completeJob({ ...zero.job }, { ...draft, actualHours: '0', completionNotes: '' });
+  assert.equal((await zero.queuedWork())[0].patch.actualHours, 0);
+  const omitted = fixture(); omitted.online(false);
+  await omitted.completeJob({ ...omitted.job }, { ...draft, actualHours: '', completionNotes: '' });
+  assert.equal(Object.hasOwn((await omitted.queuedWork())[0].patch, 'actualHours'), false);
 });
 
 test('conflicting completion preserves details and requires explicit retry against reviewed server version', async () => {

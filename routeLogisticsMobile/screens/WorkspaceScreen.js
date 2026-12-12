@@ -206,7 +206,7 @@ export default function WorkspaceScreen() {
       {!!notice && <View style={{ padding: 16 }}><InlineNotice message={notice} /></View>}
     </View>}
     </View>
-    <WorkspaceTabs mode={mode} active={mode === 'management' ? managementTab : tab} busy={interaction.busy || shiftBusy} onSelect={mode === 'management' ? requestManagementTab : requestTab} />
+    <WorkspaceTabs mode={mode} active={jobVisible ? null : mode === 'management' ? managementTab : tab} busy={interaction.busy || shiftBusy} onSelect={mode === 'management' ? requestManagementTab : requestTab} />
     </View>{dialog}
   </View></GlassScreen>}
   </WorkLocation>;

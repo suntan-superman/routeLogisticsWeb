@@ -13,6 +13,7 @@ import JobReassignmentRequest from './JobReassignmentRequest';
 import { isEstimateVisit, ESTIMATE_OUTCOMES, completionEstimateOutcome } from '../services/estimateVisitPolicy';
 import { jobDestination, formatAppointment } from '../services/workPresentation';
 import { completeJob } from '../services/jobCompletion';
+import { completionProblem } from '../services/completionValidation';
 import { getQueuedOperation, resolveOffline, readJobAlerts, saveAlertAcknowledgmentOffline, subscribeOffline, alertKey } from '../services/offline';
 import NoteAudience from './NoteAudience';
 import { tokensForDensity, touchTarget } from '../theme/designTokens';
@@ -69,6 +70,7 @@ export default function JobWorkflow({ job, visible = true, onClose, onChanged, o
   const [saving, setSaving] = useState(false), [reviewing, setReviewing] = useState(false), [photoBusy, setPhotoBusy] = useState(false), [photoDraft, setPhotoDraft] = useState(false);
   const [workBusy, setWorkBusy] = useState(false), [workDraft, setWorkDraft] = useState(false);
   const [serviceBusy, setServiceBusy] = useState(false), [serviceDraft, setServiceDraft] = useState(false);
+  const [serviceStatus, setServiceStatus] = useState(null), [fieldError, setFieldError] = useState(null);
   const [requestBusy,setRequestBusy]=useState(false),[requestDraft,setRequestDraft]=useState(false);
   const [retryOperationId, setRetryOperationId] = useState(null), [savedChange, setSavedChange] = useState(null);
   const [submitted, setSubmitted] = useState(null), [closeRequested, setCloseRequested] = useState(false);
@@ -116,12 +118,18 @@ export default function JobWorkflow({ job, visible = true, onClose, onChanged, o
   }, [scrollToMeasured]);
   const viewportResized = useCallback(event => {
     scrollBounds.current.viewport = event?.nativeEvent?.layout?.height || 0;
+    const { content, viewport } = scrollBounds.current;
+    if (content && viewport && scrollOffset.current > Math.max(0, content - viewport)) {
+      scrollOffset.current = Math.max(0, content - viewport);
+      scrollRef.current?.scrollTo?.({ y: scrollOffset.current, animated: false });
+    }
     if (pendingScroll.current) scrollToMeasured(pendingScroll.current);
   }, [scrollToMeasured]);
   const requestScroll = useCallback(target => {
     // A hidden stage can retain an old layout position after another stage or an
     // alert changes height. Wait for its new onLayout instead of using that y.
     delete scrollLayouts.current[target];
+    scrollBounds.current.content = 0;
     pendingScroll.current = target;
     scrollOffset.current = 0;
     scrollRef.current?.scrollTo?.({ y: 0, animated: false });
@@ -141,7 +149,7 @@ export default function JobWorkflow({ job, visible = true, onClose, onChanged, o
   useEffect(() => { notify.current?.({ busy, hasDraft }); }, [busy, hasDraft]);
   useEffect(() => {
     generation.current++; submitting.current = null; reviewPending.current = null; scrollLayouts.current = {}; scrollBounds.current = { content: 0, viewport: 0 }; scrollOffset.current = 0; pendingScroll.current = 'overview';
-    setMode('details'); setActiveStep(null); setStepProgress({ arrival: !!job?.visitEvidence?.arrivedAt, departure: !!job?.visitEvidence?.departedAt, work: !!job?.workNotes, review: job?.status === 'completed' }); setLocalSteps({}); setExpandedAlerts({}); setAlertDetailsOpen(false); setSummaryOpen(false); setReassignmentOpen(false); setInstructionsExpanded(false); setDraft(emptyDraft()); setError(''); setNotice(''); setSaving(false); setReviewing(false);
+    setMode('details'); setActiveStep(null); setStepProgress({ arrival: !!job?.visitEvidence?.arrivedAt, departure: !!job?.visitEvidence?.departedAt, work: !!job?.workNotes, review: job?.status === 'completed' }); setLocalSteps({}); setServiceStatus(null); setFieldError(null); setExpandedAlerts({}); setAlertDetailsOpen(false); setSummaryOpen(false); setReassignmentOpen(false); setInstructionsExpanded(false); setDraft(emptyDraft()); setError(''); setNotice(''); setSaving(false); setReviewing(false);
     setPhotoBusy(false); setPhotoDraft(false); photoBusyRef.current = false; photoDraftRef.current = false;
     setWorkBusy(false); setWorkDraft(false); workBusyRef.current = false; workDraftRef.current = false;
     setServiceBusy(false); setServiceDraft(false); serviceBusyRef.current = false; serviceDraftRef.current = false;
@@ -207,6 +215,14 @@ export default function JobWorkflow({ job, visible = true, onClose, onChanged, o
   }, [completeStep]);
   const photoProgress = useCallback(progress => {
     setStepProgress(previous => ({ ...previous, photos: previous.photos || !!progress.hasPhotos }));
+    if (progress.hasPhotos) setLocalSteps(previous => ({ ...previous, photos: progress.syncState || 'synced' }));
+  }, []);
+  const checklistStatus = useCallback(status => {
+    setServiceStatus(status);
+    if (status?.form?.responseVersion > 0 || status?.pending) {
+      setStepProgress(previous => ({ ...previous, work: true }));
+      setLocalSteps(previous => ({ ...previous, work: status.pending?.state || 'synced' }));
+    }
   }, []);
   const returnToOverview = useCallback(() => {
     Keyboard?.dismiss?.(); setError(''); setActiveStep(null); requestScroll('overview');
@@ -249,8 +265,9 @@ export default function JobWorkflow({ job, visible = true, onClose, onChanged, o
     ? 'This job was cancelled. A manager must reopen it before it can be completed.'
     : displayJob?.status === 'completed' ? 'This job is already completed. Refresh the job list.'
       : `This job is ${displayJob?.status || 'unavailable'} and cannot be completed. Ask your manager to check its status.`);
-  const showCompletionProblem = (message, kind = 'error') => {
-    setError(message); setCloseRequested(false); setCompletionDialog({ kind, title: 'Completion needs attention', message, tone: 'error' });
+  const showCompletionProblem = (message, kind = 'error', field = null) => {
+    setError(message); setFieldError(field ? { field, message } : null); setCloseRequested(false); setCompletionDialog({ kind, title: 'Completion needs attention', message: message || 'Review the highlighted completion field and retry.', tone: 'error' });
+    if (field) { setActiveStep('review'); requestScroll('stage:review'); }
   };
   const showDrafts = (message = '') => {
     const current = inspectDrafts();
@@ -310,12 +327,12 @@ export default function JobWorkflow({ job, visible = true, onClose, onChanged, o
   };
   const review = async () => {
     if (reviewPending.current !== null || submitting.current !== null) return;
+    setFieldError(null);
     if (missingCritical.length) { showCompletionProblem('Acknowledge the current critical alert before completing normal work.'); return; }
     if (inspectDrafts().hasDraft) { showDrafts(); return; }
     if (accessReason) { showCompletionProblem(accessReason); return; }
-    if (!draft.actualWorkDone.trim()) { showCompletionProblem('Describe the work completed before submitting.'); return; }
-    if (draft.actualWorkDone.trim().length > 10000 || draft.completionNotes.trim().length > 10000) { showCompletionProblem('Work details and completion notes must each be at most 10,000 characters.'); return; }
-    if (draft.actualHours.trim() && (!Number.isFinite(Number(draft.actualHours)) || Number(draft.actualHours) < 0 || Number(draft.actualHours) > 744)) { showCompletionProblem('Enter actual work hours between 0 and 744, or leave the optional field empty.'); return; }
+    const problem = completionProblem(draft, displayJob);
+    if (problem) { showCompletionProblem(problem.message, 'error', problem.field); return; }
     const visit = workActionsRef.current?.getVisitStatus?.();
     if (visit?.arrival && !visit?.departure && !draft.departureExceptionReason.trim()) {
       setCompletionDialog({ kind: 'departure', title: 'Departure has not been recorded', tone: 'error', message: 'An arrival is saved for this visit, but no later departure is saved. Record departure now, or enter an explicit exception reason before continuing. No timestamp or GPS evidence will be created automatically.' });
@@ -351,7 +368,9 @@ export default function JobWorkflow({ job, visible = true, onClose, onChanged, o
       catch (failure) { if (mounted.current && generation.current === ticket) showCompletionProblem(`Completion was saved. Refresh the job list: ${failure.message || 'The updated list could not be loaded.'}`, 'saved'); }
     } catch (failure) {
       if (!mounted.current || generation.current !== ticket) return;
-      setRetryOperationId(failure.operationId || retryOperationId); showCompletionProblem(failure.message || 'Could not complete this job. Check your connection and retry.'); setMode('details'); setActiveStep('review');
+      const message = failure.message || 'Completion could not be saved. Check your connection and retry; your answers remain here.';
+      const field = /hours/i.test(message) ? 'actualHours' : /work completed|work details/i.test(message) ? 'actualWorkDone' : /departure|exception/i.test(message) ? 'departureExceptionReason' : null;
+      setRetryOperationId(failure.operationId || retryOperationId); showCompletionProblem(message, 'error', field); setMode('details'); setActiveStep('review');
     } finally {
       if (submitting.current === ticket) submitting.current = null;
       if (mounted.current && generation.current === ticket) setSaving(false);
@@ -413,11 +432,17 @@ export default function JobWorkflow({ job, visible = true, onClose, onChanged, o
   const visitOutcome = estimateVisit ? ESTIMATE_OUTCOMES[completionEstimateOutcome(displayJob, draft.estimateOutcome)] : 'Service completed';
   const completionSummary = [
     ['Arrival', stepProgress.arrival || !!visitStatus.arrival ? 'Recorded' : 'Not recorded'],
-    ['Work details', stepProgress.work || !!displayJob.workNotes ? 'Saved' : 'Not yet saved'],
+    ['Work details', serviceStatus?.pending ? ['failed','conflict'].includes(serviceStatus.pending.state) ? 'Needs attention' : 'Saved on device' : serviceStatus?.form?.responseVersion > 0 ? serviceStatus.form.status === 'completed' ? 'Report finalized' : 'Draft saved to server' : stepProgress.work || !!displayJob.workNotes ? 'Saved' : 'Not yet saved'],
     ['Photos and evidence', stepProgress.photos ? 'Reviewed' : 'No evidence marked reviewed'],
     ['Departure', stepProgress.departure || !!visitStatus.departure ? 'Recorded' : 'Not recorded'],
     ['Visit outcome', visitOutcome],
   ];
+  const checklistAnswers = serviceStatus?.pending?.record?.answers || serviceStatus?.form?.answers || {};
+  const suggestedCompletion = (serviceStatus?.form?.template?.fields || []).filter(field => field.type !== 'photos').map(field => {
+    const answer = checklistAnswers[field.id];
+    const value = Array.isArray(answer) ? answer.join(', ') : answer == null ? '' : String(answer).trim();
+    return value ? `${field.label}: ${value}` : '';
+  }).filter(Boolean).join('; ').slice(0, 10000);
   const needsStageReview = !completionRecorded && completionSummary[0][1] === 'Recorded' && completionSummary[3][1] !== 'Recorded';
   const arrivalTime = Date.parse(visitStatus.arrival?.occurredAt || visitStatus.arrival?.recordedAt || displayJob.visitEvidence?.arrivedAt || '');
   const departureTime = Date.parse(visitStatus.departure?.occurredAt || visitStatus.departure?.recordedAt || displayJob.visitEvidence?.departedAt || '');
@@ -431,19 +456,19 @@ export default function JobWorkflow({ job, visible = true, onClose, onChanged, o
   </View>;
   return <View testID="job-workflow" style={{ flex: 1, backgroundColor: palette.background }}>
     <View style={{ flex: 1 }} pointerEvents={completionDialog||closeRequested ? 'none' : 'auto'} accessibilityElementsHidden={!!completionDialog||closeRequested} importantForAccessibility={completionDialog||closeRequested ? 'no-hide-descendants' : 'auto'}>
-    <View testID="workflow-compact-header" style={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 6, gap: 2, borderBottomWidth: 1, borderColor: palette.border }}>
+    <View testID="workflow-compact-header" style={{ paddingHorizontal: 16, paddingTop: 2, paddingBottom: 4, gap: 1, borderBottomWidth: 1, borderColor: palette.border }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         {stageBack && <Pressable accessibilityRole="button" accessibilityLabel="Back to Visit Workflow" onPress={returnToOverview} style={{ minWidth: touchTarget(Platform.OS), minHeight: touchTarget(Platform.OS), alignItems: 'center', justifyContent: 'center' }}><Ionicons name="arrow-back-outline" size={tokens.icon.navigation} color={palette.text} /></Pressable>}
-        <View style={{ flex: 1, minWidth: 0 }}><Text accessibilityRole="header" numberOfLines={2} style={{ color: palette.text, ...tokens.type.title }}>{overview ? 'Visit Workflow' : activeStepLabel || 'Visit Workflow'}</Text><Text numberOfLines={2} style={{ color: palette.text, ...tokens.type.body, fontWeight: '600' }}>{displayJob.customerName || 'Assigned customer'} · {displayJob.serviceType || 'Service visit'}</Text></View>
+        <View style={{ flex: 1, minWidth: 0 }}><Text accessibilityRole="header" numberOfLines={1} style={{ color: palette.text, ...tokens.type.section }}>{overview ? 'Visit Workflow' : activeStepLabel || 'Visit Workflow'}</Text><Text numberOfLines={1} ellipsizeMode="tail" style={{ color: palette.text, ...tokens.type.support, fontWeight: '600' }}>{displayJob.customerName || 'Assigned customer'} · {displayJob.serviceType || 'Service visit'}</Text></View>
         {overview && <GlassButton secondary title="Close" accessibilityLabel="Close job details" disabled={busy} onPress={close} style={{ minHeight: 44, paddingVertical: 6, paddingHorizontal: 12 }} />}
       </View>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 5 }}><Text style={{ flexShrink: 1, color: palette.secondary, ...tokens.type.support }}>{appointmentLabel} · Estimated duration: {durationLabel}</Text><StatusBadge status={displayJob.status} />{!!displayJob.syncState && <StatusBadge syncState={displayJob.syncState} />}{estimateVisit && <Text style={{ color: palette.accent, ...tokens.type.support, fontWeight: '700' }}>Estimate Visit</Text>}{submitted?.status === 'queued' && <Text style={{ color: palette.secondary, ...tokens.type.support }}>Awaiting synchronization</Text>}</View>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-        <Text accessibilityLabel={activeStepNumber ? `Visit step ${activeStepNumber} of 5: ${activeStepLabel}` : `${Object.values(stepProgress).filter(Boolean).length} of 5 stages completed`} style={{ color: palette.secondary, ...tokens.type.support }}>{activeStepNumber ? `${activeStepNumber} / 5` : `${Object.values(stepProgress).filter(Boolean).length} / 5 done`}</Text>
+        <Text accessibilityLabel={activeStepNumber ? `Visit step ${activeStepNumber} of 5: ${activeStepLabel}` : `${Object.values(stepProgress).filter(Boolean).length} of 5 stages completed`} style={{ color: palette.secondary, ...tokens.type.support }}>{activeStepNumber ? `Step ${activeStepNumber} of 5` : `${Object.values(stepProgress).filter(Boolean).length} of 5 done`}</Text>
         {!!activeAlerts.length && <Pressable testID="workflow-safety-indicator" accessibilityRole="button" accessibilityLabel={`${activeHazards} active critical ${activeHazards === 1 ? 'hazard' : 'hazards'}${missingCritical.length ? ', acknowledgment required' : pendingAlertSync ? ', acknowledgment waiting to sync' : ', acknowledged where required'}. Show warning details`} accessibilityState={{ expanded: showAlertDetails }} onPress={() => { if (!missingCritical.length) setAlertDetailsOpen(value => !value); }} style={{ minHeight: touchTarget(Platform.OS), flexDirection: 'row', alignItems: 'center', gap: 5 }}><Ionicons name="warning-outline" size={tokens.icon.inline} color={missingCritical.length ? palette.danger : '#D97706'} /><Text style={{ color: missingCritical.length ? palette.danger : palette.secondary, ...tokens.type.support, fontWeight: '700' }}>{activeHazards ? `${activeHazards} active ${activeHazards === 1 ? 'hazard' : 'hazards'}` : `${activeAlerts.length} alerts`}{missingCritical.length ? ' · Review required' : pendingAlertSync ? ' · Sync pending' : activeHazards ? ' · Acknowledged' : ' · View'}</Text></Pressable>}
       </View>
     </View>
-    <KeyboardAwareScrollView scrollRef={scrollRef} includeKeyboardOverlapPadding={false} onLayout={viewportResized} onContentSizeChange={contentResized} onScroll={event => { scrollOffset.current = event?.nativeEvent?.contentOffset?.y || 0; }} bounces={false} alwaysBounceVertical={false} contentContainerStyle={{ paddingHorizontal: 16, gap: tokens.spacing.section }}>
+    <KeyboardAwareScrollView scrollRef={scrollRef} includeKeyboardOverlapPadding={false} includeSafeAreaPadding={false} keyboardBottomPadding={12} onLayout={viewportResized} onContentSizeChange={contentResized} onScroll={event => { scrollOffset.current = event?.nativeEvent?.contentOffset?.y || 0; }} bounces={false} alwaysBounceVertical={false} contentContainerStyle={{ paddingHorizontal: 16, gap: tokens.spacing.section }}>
       {!!error && <InlineNotice tone="error" message={error} />}
       {!!notice && <InlineNotice tone="success" message={notice} />}
       {busy && <View accessibilityLiveRegion="polite" style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}><ActivityIndicator color={palette.accent} /><Text style={{ flex: 1, color: palette.secondary, fontSize: 14, lineHeight: 21 }}>{saving ? 'Saving completion…' : reviewing ? 'Loading saved work…' : workBusy ? 'Saving your work…' : 'Finish or cancel the current action to continue.'}</Text></View>}
@@ -493,18 +518,18 @@ export default function JobWorkflow({ job, visible = true, onClose, onChanged, o
       </View>
       <View style={{ display: mode === 'details' && activeStep === 'work' ? 'flex' : 'none' }} accessibilityElementsHidden={mode !== 'details' || activeStep !== 'work'} importantForAccessibility={mode === 'details' && activeStep === 'work' ? 'auto' : 'no-hide-descendants'} pointerEvents={mode === 'details' && activeStep === 'work' ? 'auto' : 'none'}>
         {estimateVisit && onPrepareEstimate && (permissions.can?.('estimates.manage') || permissions.can?.('estimates.prepareAssigned')) && !['cancelled', 'canceled'].includes(displayJob.status) && <Card><SectionHeader title="Inspection scope" /><GlassButton title={displayJob.estimateId ? 'View Estimate' : 'Prepare Estimate'} disabled={busy || hasDraft || missingCritical.length > 0} onPress={() => { if (!missingCritical.length) onPrepareEstimate(displayJob); }} /></Card>}
-        {!estimateVisit && <ServiceChecklist key={job.id} job={job} active={mode === 'details' && activeStep === 'work' && !completionDialog} draftActionsRef={checklistActionsRef} readOnly={!!accessReason || ['completed','cancelled','canceled'].includes(displayJob.status)} criticalPending={missingCritical.length > 0} onBusyChange={updateServiceBusy} onDraftChange={updateServiceDraft} onLocalSave={result => { setLocalSteps(previous => ({ ...previous, work: result?.state || 'pending' })); completeStep('work', 'Service checklist saved on this device.'); }} />}
+        {!estimateVisit && <ServiceChecklist key={job.id} job={job} active={mode === 'details' && !completionDialog} draftActionsRef={checklistActionsRef} readOnly={!!accessReason || ['completed','cancelled','canceled'].includes(displayJob.status)} criticalPending={missingCritical.length > 0} onBusyChange={updateServiceBusy} onDraftChange={updateServiceDraft} onStatusChange={checklistStatus} onLocalSave={result => { setLocalSteps(previous => ({ ...previous, work: result?.state || 'pending' })); setStepProgress(previous => ({ ...previous, work: true })); setNotice(result?.status === 'completed' ? 'Service report finalized on device. Synchronization status is shown in Work details.' : 'Service draft saved on device. Synchronization status is shown in Work details.'); }} />}
       </View>
       <View testID="workflow-stage-photos" onLayout={event => captureScrollLayout('stage:photos', event)} style={{ display: mode === 'details' && activeStep === 'photos' ? 'flex' : 'none' }} accessibilityElementsHidden={mode !== 'details' || activeStep !== 'photos'} importantForAccessibility={mode === 'details' && activeStep === 'photos' ? 'auto' : 'no-hide-descendants'} pointerEvents={mode === 'details' && activeStep === 'photos' ? 'auto' : 'none'}>
         <Card>
-          <JobPhotos key={job.id} job={job} active={mode === 'details' && !completionDialog} criticalPending={missingCritical.length > 0} onBusyChange={updatePhotoBusy} onDraftChange={updatePhotoDraft} onProgressChange={photoProgress} onLocalSave={result => { setLocalSteps(previous => ({ ...previous, photos: result?.state || 'pending' })); completeStep('photos', 'Photo saved on this device.'); }} />
+          <JobPhotos key={job.id} job={job} active={mode === 'details' && !completionDialog} criticalPending={missingCritical.length > 0} onBusyChange={updatePhotoBusy} onDraftChange={updatePhotoDraft} onProgressChange={photoProgress} onLocalSave={result => { setLocalSteps(previous => ({ ...previous, photos: result?.state || 'pending' })); setStepProgress(previous => ({ ...previous, photos: true })); setNotice('Photo saved on device. You can add another photo or review the evidence.'); }} />
           <GlassButton secondary title="Mark evidence reviewed and return" disabled={busy || photoDraft || missingCritical.length > 0} onPress={() => completeStep('photos', 'Photo evidence reviewed.')} />
         </Card>
       </View>
       <View testID="workflow-stage-review" onLayout={event => captureScrollLayout('stage:review', event)} style={{display:mode==='details'&&activeStep==='review'?'flex':'none',gap:16}} accessibilityElementsHidden={mode!=='details'||activeStep!=='review'} importantForAccessibility={mode==='details'&&activeStep==='review'?'auto':'no-hide-descendants'} pointerEvents={mode==='details'&&activeStep==='review'?'auto':'none'}>
         <Card><SectionHeader title={completionRecorded ? 'Completed visit' : 'Review & complete'} />
           {needsStageReview && <InlineNotice tone="error" message="Departure has not been recorded. Record departure or document an exception before completing." />}
-          <Pressable testID="completion-stage-summary-toggle" accessibilityRole="button" accessibilityLabel={summaryOpen || needsStageReview ? 'Hide visit stage summary' : 'Show visit stage summary'} accessibilityState={{ expanded: summaryOpen || needsStageReview }} onPress={() => setSummaryOpen(value => !value)} style={{ minHeight: touchTarget(Platform.OS), flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}><Text style={{ color: palette.text, ...tokens.type.body, fontWeight: '700' }}>Visit stages · {completionSummary.slice(0,4).filter(([,value]) => value === 'Recorded' || value === 'Saved' || value === 'Reviewed').length}/4 recorded</Text><Ionicons name={summaryOpen || needsStageReview ? 'chevron-up' : 'chevron-down'} size={tokens.icon.inline} color={palette.secondary} /></Pressable>
+          <Pressable testID="completion-stage-summary-toggle" accessibilityRole="button" accessibilityLabel={summaryOpen || needsStageReview ? 'Hide visit stage summary' : 'Show visit stage summary'} accessibilityState={{ expanded: summaryOpen || needsStageReview }} onPress={() => setSummaryOpen(value => !value)} style={{ minHeight: touchTarget(Platform.OS), flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}><Text style={{ color: palette.text, ...tokens.type.body, fontWeight: '700' }}>Visit stages · {completionSummary.slice(0,4).filter(([,value]) => !value.startsWith('Not') && value !== 'Needs attention' && value !== 'No evidence marked reviewed').length}/4 recorded</Text><Ionicons name={summaryOpen || needsStageReview ? 'chevron-up' : 'chevron-down'} size={tokens.icon.inline} color={palette.secondary} /></Pressable>
           {(summaryOpen || needsStageReview || completionRecorded) && <View style={{gap:4}}>{completionSummary.map(([label,value],index)=>index < 4 && !completionRecorded ? <Pressable key={label} accessibilityRole="button" accessibilityLabel={`Review ${label}: ${value}`} disabled={busy || missingCritical.length > 0} onPress={() => openStage(workflowSteps[index][0])} style={{minHeight:touchTarget(Platform.OS),flexDirection:'row',gap:12,alignItems:'center',justifyContent:'space-between',borderBottomWidth:1,borderColor:palette.border}}><Text style={{color:palette.secondary,...tokens.type.body}}>{label}</Text><Text style={{flex:1,color:palette.text,...tokens.type.body,fontWeight:'600',textAlign:'right'}}>{value}</Text><Ionicons name="chevron-forward" size={15} color={palette.secondary}/></Pressable> : <View key={label} style={{minHeight:36,flexDirection:'row',gap:12,alignItems:'center',justifyContent:'space-between'}}><Text style={{color:palette.secondary,...tokens.type.body}}>{label}</Text><Text style={{flex:1,color:palette.text,...tokens.type.body,fontWeight:'600',textAlign:'right'}}>{value}</Text></View>)}</View>}
           {elapsedMinutes !== null && <Text style={{ color: palette.secondary, ...tokens.type.support }}>Recorded visit duration: {Math.floor(elapsedMinutes / 60)}h {elapsedMinutes % 60}m · enter actual labor hours separately</Text>}
           {completionRecorded ? <View style={{gap:8}} testID="completed-visit-readonly">
@@ -516,9 +541,11 @@ export default function JobWorkflow({ job, visible = true, onClose, onChanged, o
             {submitted?.status==='queued'&&<InlineNotice message="Saved on Device — Awaiting Synchronization"/>}
           </View> : <View style={{gap:12}}>
             {estimateVisit&&<View style={{gap:8}}><SectionHeader title="Visit outcome" subtitle="Quote needed is selected by default. Customer delivery remains a management action."/>{Object.entries(ESTIMATE_OUTCOMES).filter(([value])=>value!=='estimate_pending').map(([value,label])=><GlassButton key={value} secondary={completionEstimateOutcome(displayJob,draft.estimateOutcome)!==value} title={label} accessibilityLabel={`Completion outcome: ${label}`} disabled={saving} onPress={()=>setDraft(current=>({...current,estimateOutcome:value}))}/>)}</View>}
-            <GlassInput label="Work completed" value={draft.actualWorkDone} onChangeText={value=>setDraft(current=>({...current,actualWorkDone:value}))} editable={!saving} multiline/>
-            <GlassInput label="Actual hours worked" value={draft.actualHours} onChangeText={value=>setDraft(current=>({...current,actualHours:value}))} editable={!saving} keyboardType="decimal-pad"/>
-            <NoteAudience /><GlassInput label="Completion notes" value={draft.completionNotes} onChangeText={value=>setDraft(current=>({...current,completionNotes:value}))} editable={!saving} multiline/>
+            {!!suggestedCompletion && <GlassButton secondary title="Use checklist answers as work summary" disabled={saving} onPress={() => setDraft(current => ({ ...current, actualWorkDone: suggestedCompletion }))} />}
+            <Text style={{ color: palette.secondary, ...tokens.type.support }}>Work completed is required. Actual labor hours and completion notes are optional; zero hours is allowed.</Text>
+            <GlassInput label="Work completed" error={fieldError?.field === 'actualWorkDone' ? fieldError.message : ''} value={draft.actualWorkDone} onChangeText={value=>{setFieldError(null);setDraft(current=>({...current,actualWorkDone:value}));}} editable={!saving} multiline/>
+            <GlassInput label="Actual hours worked" error={fieldError?.field === 'actualHours' ? fieldError.message : ''} value={draft.actualHours} onChangeText={value=>{setFieldError(null);setDraft(current=>({...current,actualHours:value}));}} editable={!saving} keyboardType="decimal-pad"/>
+            <NoteAudience /><GlassInput label="Completion notes" error={fieldError?.field === 'completionNotes' ? fieldError.message : ''} value={draft.completionNotes} onChangeText={value=>{setFieldError(null);setDraft(current=>({...current,completionNotes:value}));}} editable={!saving} multiline/>
             {estimateVisit&&<InlineNotice message={displayJob.estimateId?'A draft estimate is linked to this visit. Management review and customer delivery remain separate.':'Completing this visit will place it in management’s Quote Needed queue. It will not create pricing or contact the customer.'}/>}
             {!!savedChange?.server&&<InlineNotice tone="error"><SectionHeader title="Review the latest online work"/><Text style={{color:palette.text,lineHeight:22}}>Status: {savedChange.server.status||'Not supplied'}</Text><Text style={{color:palette.text,lineHeight:22}}>Work completed: {savedChange.server.actualWorkDone||'Not recorded'}</Text><Text style={{color:palette.text,lineHeight:22}}>Notes: {savedChange.server.notes||savedChange.server.completionNotes||'Not recorded'}</Text></InlineNotice>}
             {!canComplete&&<InlineNotice tone={completionRecorded?'success':'error'} message={blockedCompletionReason()}/>}

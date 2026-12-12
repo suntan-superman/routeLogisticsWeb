@@ -56,10 +56,10 @@ afterEach(async () => {
 test('DuckDuckGo on Windows receives a visible explanation without attempting push registration', async () => {
   env.unsupportedBrowser = 'duckduckgo-windows';
   await act(async () => { tree = create(React.createElement(Control)); });
-  const button = tree.root.findByProps({ 'aria-label': 'Web notifications unavailable' });
+  const button = tree.root.findByProps({ 'aria-label': 'Web push needs Chrome or Edge' });
 
   assert.equal(button.props.title, duckDuckGoMessage);
-  assert.match(button.findAllByType('span').flatMap(span => span.children).join(''), /Notifications unavailable/);
+  assert.match(button.findAllByType('span').flatMap(span => span.children).join(''), /Use Chrome or Edge for alerts/);
   assert.equal(env.supportChecks, 0);
   await act(async () => button.props.onClick());
   assert.deepEqual(env.toasts, [{ text: duckDuckGoMessage, options: { icon: 'ℹ️' } }]);
@@ -68,7 +68,7 @@ test('DuckDuckGo on Windows receives a visible explanation without attempting pu
 test('masked Windows WebView2 browsers receive the unsupported push explanation', async () => {
   env.unsupportedBrowser = 'windows-webview2';
   await act(async () => { tree = create(React.createElement(Control)); });
-  const button = tree.root.findByProps({ 'aria-label': 'Web notifications unavailable' });
+  const button = tree.root.findByProps({ 'aria-label': 'Web push needs Chrome or Edge' });
 
   assert.equal(button.props.title, webViewMessage);
   assert.equal(env.supportChecks, 0);

@@ -36,7 +36,7 @@ const ReportsPage = () => {
 
   const reportTypes = [
     { value: 'comprehensive', label: 'Comprehensive Report', icon: ChartBarIcon },
-    { value: 'revenue', label: 'Revenue Analysis', icon: CurrencyDollarIcon },
+    { value: 'revenue', label: 'Completed Job Value', icon: CurrencyDollarIcon },
     { value: 'performance', label: 'Performance Metrics', icon: ClipboardDocumentListIcon },
     { value: 'customers', label: 'Customer Analytics', icon: UsersIcon }
   ];
@@ -202,7 +202,7 @@ const ReportsPage = () => {
                 </div>
                 <div className="ml-5 w-0 flex-1">
                   <dl>
-                    <dt className="text-sm font-medium text-gray-500 truncate">Total Revenue</dt>
+                    <dt className="text-sm font-medium text-gray-500">Completed Job Value</dt>
                     <dd className="text-lg font-medium text-gray-900">{formatCurrency(analytics.totalRevenue)}</dd>
                   </dl>
                 </div>
@@ -287,11 +287,11 @@ const ReportsPage = () => {
       {/* Analytics Sections */}
       {analytics && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          {/* Revenue Analytics */}
+          {/* Completed job value analytics */}
           <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
             <h3 className="text-lg font-medium text-gray-900 mb-4 flex items-center">
               <CurrencyDollarIcon className="h-5 w-5 mr-2 text-green-500" />
-              Revenue Analytics
+              Completed Job Value
             </h3>
             <div className="space-y-3">
               <div className="flex justify-between">
@@ -305,10 +305,6 @@ const ReportsPage = () => {
               <div className="flex justify-between">
                 <span className="text-sm text-gray-600">This Month</span>
                 <span className="text-sm font-medium">{formatCurrency(analytics.revenueThisMonth)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-sm text-gray-600">Growth Rate</span>
-                <span className="text-sm font-medium text-green-600">+{analytics.revenueGrowth.percentage.toFixed(1)}%</span>
               </div>
             </div>
           </div>
@@ -325,16 +321,8 @@ const ReportsPage = () => {
                 <span className="text-sm font-medium">{analytics.completedJobs}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-sm text-gray-600">On-Time Completion</span>
-                <span className="text-sm font-medium">{formatPercentage(analytics.onTimeCompletionRate)}</span>
-              </div>
-              <div className="flex justify-between">
                 <span className="text-sm text-gray-600">Average Duration</span>
                 <span className="text-sm font-medium">{analytics.averageJobDuration.toFixed(1)} hrs</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-sm text-gray-600">Customer Satisfaction</span>
-                <span className="text-sm font-medium">{analytics.customerSatisfactionScore.toFixed(1)}/5.0</span>
               </div>
             </div>
           </div>
@@ -355,11 +343,11 @@ const ReportsPage = () => {
                 <span className="text-sm font-medium">{analytics.newCustomers}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-sm text-gray-600">Retention Rate</span>
+                <span className="text-sm text-gray-600">Repeat-Service Customer Share</span>
                 <span className="text-sm font-medium">{formatPercentage(analytics.customerRetentionRate)}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-sm text-gray-600">Top Customer Revenue</span>
+                <span className="text-sm text-gray-600">Top Customer Completed Job Value</span>
                 <span className="text-sm font-medium">{formatCurrency(analytics.topCustomers[0]?.revenue || 0)}</span>
               </div>
             </div>
@@ -397,7 +385,7 @@ const ReportsPage = () => {
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Month</th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Jobs</th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Completed</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Revenue</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Completed Job Value</th>
                 </tr>
               </thead>
               <tbody className="bg-white divide-y divide-gray-200">

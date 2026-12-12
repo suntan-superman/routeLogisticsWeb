@@ -27,6 +27,7 @@ const BADGE = {
   void: 'bg-red-100 text-red-700',
   overdue: 'bg-amber-100 text-amber-800',
 };
+const STATUS_LABELS = { all: 'All', draft: 'Draft', awaiting_approval: 'Awaiting approval', approved: 'Approved', issued: 'Issued', partially_paid: 'Partially paid', overdue: 'Overdue', paid: 'Paid', void: 'Void', sent: 'Sent' };
 const EMPTY_INVOICES = [];
 
 const pdfUrl = base64 => URL.createObjectURL(new Blob([Uint8Array.from(atob(base64), char => char.charCodeAt(0))], { type: 'application/pdf' }));
@@ -145,7 +146,7 @@ const InvoicesPage = () => {
       <div className="flex gap-2 flex-wrap">
         {['all', 'draft', 'awaiting_approval', 'approved', 'issued', 'partially_paid', 'overdue', 'paid', 'void'].map((f) => (
           <button key={f} onClick={() => setFilter(f)} className={`px-3 py-1 rounded-full text-sm capitalize ${filter === f ? 'bg-primary-600 text-white' : 'bg-white border text-gray-700'}`}>
-            {f}
+            {STATUS_LABELS[f]}
           </button>
         ))}
       </div>
@@ -172,9 +173,9 @@ const InvoicesPage = () => {
                     <td className="px-4 py-3 font-medium">{inv.invoiceNumber || 'Draft — unnumbered'}{inv.financialVersion !== 2 && <p className="mt-1 text-xs font-normal text-amber-800">Legacy test record</p>}</td>
                     <td className="px-4 py-3">{inv.customerName || '—'}</td>
                     <td className="px-4 py-3">{inv.dueDate}</td>
-                    <td className="px-4 py-3"><span className={`px-2 py-0.5 rounded-full text-xs font-semibold capitalize ${BADGE[status]}`}>{status}</span></td>
+                    <td className="px-4 py-3"><span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${BADGE[status]}`}>{STATUS_LABELS[status] || status}</span></td>
                     <td className="px-4 py-3 text-right">{money(inv.total)}{inv.financialVersion === 2 && inv.issuedSnapshot && <p className="text-xs">Due {money((inv.balanceCents || 0) / 100)}</p>}</td>
-                    <td className="px-4 py-3 space-x-2 whitespace-nowrap">
+                    <td className="px-4 py-3"><div className="flex min-w-[12rem] flex-wrap items-center gap-x-3 gap-y-2">
                       {manage && inv.financialVersion === 2 && ['issued','partially_paid'].includes(inv.status) && paymentsConfigured && <button disabled={busy} className="text-primary-700 underline disabled:opacity-50" onClick={() => setPaymentInvoice(inv.id)}>{paymentMode === 'test' ? 'Test card payment' : 'Card payment'}</button>}
                       {manage && inv.financialVersion === 2 && ['issued','partially_paid','paid'].includes(inv.status) && <button className="text-primary-700 underline" onClick={() => setLedgerInvoice(inv)}>Payments & credits</button>}
                       {manage && inv.financialVersion !== 2 && <button className="text-primary-700 underline" onClick={() => setHistoryInvoice(inv.id)}>Legacy payment history</button>}
@@ -194,7 +195,7 @@ const InvoicesPage = () => {
                       {manage && inv.status === 'void' && inv.jobId && <button disabled={busy} className="text-primary-700 underline disabled:opacity-50" onClick={() => setReplacementInvoice({ invoiceId: inv.id, jobId: inv.jobId, revision: inv.revision ?? 0, scopeId: invoiceQuery.scopeId })}>Review replacement</button>}
                       {busy && <span role="status" className="text-xs text-gray-600">Confirming invoice…</span>}
                       {actionErrors[inv.id] && <div className="max-w-sm whitespace-normal text-red-800"><p role="alert">{actionErrors[inv.id]}</p><button type="button" disabled={busy} className="underline" onClick={() => invoiceQuery.refetch()}>Refresh invoice before retrying</button></div>}
-                    </td>
+                    </div></td>
                   </tr>
                 );
               })}

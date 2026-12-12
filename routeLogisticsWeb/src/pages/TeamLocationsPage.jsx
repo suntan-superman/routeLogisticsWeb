@@ -105,17 +105,26 @@ function TeamLocationsWorkspace() {
     <h1 className="text-2xl font-bold">Team shifts and locations</h1>
     <p>On-duty staff share their position between jobs as well as during visits. Shift status is separate from GPS freshness. Mobile updates target every {policy.intervalMinutes} minutes; device permissions and operating-system scheduling can delay them.</p>
     <p className="text-sm text-gray-600">Staff explicitly start and end shifts in the mobile app. A shift lasts at most {policy.maxShiftHours || 12} hours. This page refreshes every 30 seconds.</p>
-    {company?.ownerId === currentUser?.uid && <section className="space-y-4 rounded border bg-white p-4" aria-label="Owner location policy">
-      <h2 className="font-semibold">Location policy</h2>
+    <div className="grid grid-cols-3 gap-3" aria-label="Team location summary">
+      {[
+        ['Team members', roster.length],
+        ['On duty', roster.filter(member => member.onDuty || member.dutyStatus === 'on-duty').length],
+        ['Current GPS fixes', locations.filter(location => locationState(location, now, policy.freshAfterSeconds) === 'live').length],
+      ].map(([label, value]) => <div key={label} className="rounded border bg-white p-3"><strong className="block text-xl">{value}</strong><span className="text-xs text-gray-600">{label}</span></div>)}
+    </div>
+    {company?.ownerId === currentUser?.uid && <details className="rounded border bg-white" aria-label="Owner location policy">
+      <summary className="cursor-pointer p-4 font-semibold">Location policy</summary>
+      <div className="space-y-4 border-t p-4">
       <div className="flex flex-wrap items-end gap-3"><label>On-duty GPS update interval<SelectControl aria-label="On-duty GPS update interval" className="mt-1 block rounded border-gray-300" value={intervalMinutes} disabled={busy} onChange={event => setIntervalMinutes(Number(event.target.value))}>{[1,3,5].map(value => <option key={value} value={value}>{value} minute{value === 1 ? '' : 's'}</option>)}</SelectControl></label><button className="btn-primary" disabled={busy || !intervalChanged} onClick={() => save(false)}>Save interval</button></div>
       <div className="flex flex-wrap items-end gap-3"><label>Location history retention (hours)<input aria-label="Location history retention (hours)" className="mt-1 block w-24 rounded border-gray-300" type="number" min="1" max="168" value={hours} disabled={busy} onChange={event => setHours(event.target.value)} /></label><button className="btn-secondary" disabled={busy || !retentionChanged || !Number.isFinite(Number(hours)) || Number(hours) < 1 || Number(hours) > 168} onClick={() => save(true)}>Save retention</button></div>
       <p className="text-sm text-gray-600">This retention applies to the current shared fix, recorded GPS history, and its tracking-state events. Default 24 hours; maximum 168 hours. Reducing it shortens retained records.</p>
-    </section>}
+      </div>
+    </details>}
     <div className="flex flex-wrap items-center gap-4"><button onClick={load} className="underline">Refresh list</button>{!mapReady && <button onClick={showMap} disabled={busy || !locations.length} className="underline disabled:opacity-50">Show team locations on map</button>}</div>
     {message && <p role="status" className="text-emerald-800">{message}</p>}
     {(error || teamQuery.error || jobsQuery.error || teamQuery.data?.truncated) && <p role="alert" className="text-red-700">{error || teamQuery.error?.message || jobsQuery.error?.message || 'Showing the first 500 location records.'}</p>}
-    <ul className="divide-y rounded border bg-white">{roster.map(member => <li className="space-y-2 p-4" key={member.memberId}><strong>{member.name}</strong><TeamLocationStatus member={member} now={now} freshAfterSeconds={policy.freshAfterSeconds} /><StaffAvailabilityEditor companyId={company?.id} member={member} allowed={['owner', 'manager'].includes(role)} onChanged={load} /></li>)}</ul>
-    {!roster.length && !error && <p>No active team members are available to display.</p>}
     <div ref={element} className={mapReady ? 'h-96 rounded border bg-gray-100' : 'h-0'} aria-label="Team location map" />
+    <ul className="divide-y rounded border bg-white">{roster.map(member => <li className="flex flex-wrap items-start gap-3 p-3" key={member.memberId}><strong className="min-w-36 flex-1">{member.name}</strong><div className="min-w-56 flex-[2]"><TeamLocationStatus member={member} now={now} freshAfterSeconds={policy.freshAfterSeconds} /></div><StaffAvailabilityEditor companyId={company?.id} member={member} allowed={['owner', 'manager'].includes(role)} onChanged={load} /></li>)}</ul>
+    {!roster.length && !error && <p>No active team members are available to display.</p>}
   </div>;
 }

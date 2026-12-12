@@ -47,7 +47,6 @@ class ReportingService {
         // Revenue metrics
         totalRevenue: this.calculateTotalRevenue(jobs),
         averageJobValue: this.calculateAverageJobValue(jobs),
-        revenueGrowth: this.calculateRevenueGrowth(jobs, dateRange),
         
         // Job metrics
         totalJobs: jobs.length,
@@ -63,7 +62,6 @@ class ReportingService {
         
         // Estimate metrics
         totalEstimates: estimates.length,
-        estimateConversionRate: this.calculateEstimateConversionRate(estimates, jobs),
         averageEstimateValue: this.calculateAverageEstimateValue(estimates),
         
         // Time-based metrics
@@ -82,11 +80,7 @@ class ReportingService {
         monthlyTrends: this.calculateMonthlyTrends(jobs, dateRange),
         
         // Top customers
-        topCustomers: this.calculateTopCustomers(customers, jobs),
-        
-        // Performance metrics
-        onTimeCompletionRate: this.calculateOnTimeCompletionRate(jobs),
-        customerSatisfactionScore: this.calculateCustomerSatisfactionScore(jobs)
+        topCustomers: this.calculateTopCustomers(customers, jobs)
       };
 
       return {
@@ -249,16 +243,6 @@ class ReportingService {
     return totalRevenue / completedJobs.length;
   }
 
-  static calculateRevenueGrowth(jobs) {
-    // This would compare current period to previous period
-    // For now, return a placeholder calculation
-    const currentRevenue = this.calculateTotalRevenue(jobs);
-    return {
-      percentage: 12.5, // Placeholder
-      amount: currentRevenue * 0.125
-    };
-  }
-
   // Job calculations
   static calculateCompletionRate(jobs) {
     if (jobs.length === 0) return 0;
@@ -300,20 +284,6 @@ class ReportingService {
   }
 
   // Estimate calculations
-  static calculateEstimateConversionRate(estimates, jobs) {
-    if (estimates.length === 0) return 0;
-    
-    // Count estimates that led to jobs (simplified logic)
-    const convertedEstimates = estimates.filter(estimate => {
-      return jobs.some(job => 
-        job.customerName === estimate.customerName && 
-        job.serviceType === estimate.serviceType
-      );
-    }).length;
-    
-    return (convertedEstimates / estimates.length) * 100;
-  }
-
   static calculateAverageEstimateValue(estimates) {
     if (estimates.length === 0) return 0;
     
@@ -462,27 +432,6 @@ class ReportingService {
       .slice(0, 10);
   }
 
-  // Performance calculations
-  static calculateOnTimeCompletionRate(jobs) {
-    const completedJobs = jobs.filter(job => job.status === 'completed');
-    if (completedJobs.length === 0) return 0;
-    
-    // Simplified calculation - jobs completed on or before scheduled date
-    const onTimeJobs = completedJobs.filter(job => {
-      const scheduledDate = new Date(job.date);
-      const completedDate = new Date(job.completedAt || job.updatedAt);
-      return completedDate <= scheduledDate;
-    }).length;
-    
-    return (onTimeJobs / completedJobs.length) * 100;
-  }
-
-  static calculateCustomerSatisfactionScore(jobs) {
-    // Placeholder calculation - would need actual rating data
-    const completedJobs = jobs.filter(job => job.status === 'completed');
-    return completedJobs.length > 0 ? 4.7 : 0; // Placeholder score
-  }
-
   // Generate comprehensive report
   static async generateReport(reportType = 'comprehensive', dateRange = 'month') {
     try {
@@ -534,7 +483,7 @@ class ReportingService {
 
   static getReportTitle(reportType) {
     const titles = {
-      revenue: 'Revenue Analysis Report',
+      revenue: 'Completed Job Value Report',
       performance: 'Performance Metrics Report',
       customers: 'Customer Analytics Report',
       comprehensive: 'Comprehensive Business Report'
@@ -544,10 +493,10 @@ class ReportingService {
 
   static generateReportSummary(analytics, reportType) {
     const summaries = {
-      revenue: `Total revenue: $${analytics.totalRevenue.toFixed(2)}, Average job value: $${analytics.averageJobValue.toFixed(2)}`,
-      performance: `Completion rate: ${analytics.completionRate.toFixed(1)}%, On-time completion: ${analytics.onTimeCompletionRate.toFixed(1)}%`,
-      customers: `Total customers: ${analytics.totalCustomers}, Retention rate: ${analytics.customerRetentionRate.toFixed(1)}%`,
-      comprehensive: `Revenue: $${analytics.totalRevenue.toFixed(2)}, Jobs: ${analytics.totalJobs}, Customers: ${analytics.totalCustomers}, Completion rate: ${analytics.completionRate.toFixed(1)}%`
+      revenue: `Completed job value: $${analytics.totalRevenue.toFixed(2)}, Average job value: $${analytics.averageJobValue.toFixed(2)}`,
+      performance: `Completion rate: ${analytics.completionRate.toFixed(1)}%, Completed jobs: ${analytics.completedJobs}`,
+      customers: `Total customers: ${analytics.totalCustomers}, Repeat-service customer share: ${analytics.customerRetentionRate.toFixed(1)}%`,
+      comprehensive: `Completed job value: $${analytics.totalRevenue.toFixed(2)}, Jobs: ${analytics.totalJobs}, Customers: ${analytics.totalCustomers}, Completion rate: ${analytics.completionRate.toFixed(1)}%`
     };
     return summaries[reportType] || summaries.comprehensive;
   }
@@ -555,12 +504,12 @@ class ReportingService {
   static generateRevenueReport(analytics) {
     return [
       {
-        title: 'Revenue Overview',
+        title: 'Completed Job Value Overview',
         data: [
-          { label: 'Total Revenue', value: `$${analytics.totalRevenue.toFixed(2)}` },
+          { label: 'Completed Job Value', value: `$${analytics.totalRevenue.toFixed(2)}` },
           { label: 'Average Job Value', value: `$${analytics.averageJobValue.toFixed(2)}` },
-          { label: 'Revenue This Week', value: `$${analytics.revenueThisWeek.toFixed(2)}` },
-          { label: 'Revenue This Month', value: `$${analytics.revenueThisMonth.toFixed(2)}` }
+          { label: 'Completed Job Value This Week', value: `$${analytics.revenueThisWeek.toFixed(2)}` },
+          { label: 'Completed Job Value This Month', value: `$${analytics.revenueThisMonth.toFixed(2)}` }
         ]
       },
       {
@@ -581,7 +530,6 @@ class ReportingService {
           { label: 'Total Jobs', value: analytics.totalJobs },
           { label: 'Completed Jobs', value: analytics.completedJobs },
           { label: 'Completion Rate', value: `${analytics.completionRate.toFixed(1)}%` },
-          { label: 'On-Time Completion', value: `${analytics.onTimeCompletionRate.toFixed(1)}%` },
           { label: 'Average Duration', value: `${analytics.averageJobDuration.toFixed(1)} hours` }
         ]
       },
@@ -603,11 +551,11 @@ class ReportingService {
           { label: 'Total Customers', value: analytics.totalCustomers },
           { label: 'Active Customers', value: analytics.activeCustomers },
           { label: 'New Customers', value: analytics.newCustomers },
-          { label: 'Retention Rate', value: `${analytics.customerRetentionRate.toFixed(1)}%` }
+          { label: 'Repeat-Service Customer Share', value: `${analytics.customerRetentionRate.toFixed(1)}%` }
         ]
       },
       {
-        title: 'Top Customers by Revenue',
+        title: 'Top Customers by Completed Job Value',
         data: analytics.topCustomers.slice(0, 5).map(customer => ({
           label: customer.name,
           value: `$${customer.revenue.toFixed(2)}`
@@ -625,7 +573,7 @@ class ReportingService {
         title: 'Monthly Trends',
         data: analytics.monthlyTrends.map(trend => ({
           label: trend.month,
-          value: `${trend.jobs} jobs, $${trend.revenue.toFixed(2)} revenue`
+          value: `${trend.jobs} jobs, $${trend.revenue.toFixed(2)} completed job value`
         }))
       }
     ];

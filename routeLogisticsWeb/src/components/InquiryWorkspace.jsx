@@ -165,8 +165,11 @@ export default function InquiryWorkspace({ customers = [], onCustomerSaved }) {
     ? <button type="button" className="text-sm text-primary-700 underline" onClick={() => navigate(`/estimates?estimate=${encodeURIComponent(inquiry.estimateId)}`)}>{inquiry.status === 'estimate_approved_scheduling_needed' ? 'Schedule Approved Work' : 'Open estimate'}</button>
     : null;
   if (!can?.('customers.manage')) return null;
-  return <section aria-label="Inquiry and estimate follow-up" className="space-y-4 rounded-xl border bg-white p-5">
-    <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-semibold">Inquiries and estimate follow-ups</h2><p className="text-sm text-gray-600">Reuse a customer, choose the service property, then schedule an estimate visit.</p></div><button type="button" className="btn-primary" onClick={() => setSelection({ scopeId: query.scopeId, inquiry: null })}>New Inquiry</button></div>
+  return <section aria-label="Inquiry and estimate follow-up" className="rounded-xl border bg-white">
+    <details open>
+    <summary className="cursor-pointer p-4 text-lg font-semibold">Inquiries and estimate follow-ups <span className="ml-2 text-sm font-normal text-gray-600">{query.isPending ? 'Loading…' : `${rows.length} loaded`}</span></summary>
+    <div className="space-y-4 border-t p-4">
+    <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-gray-600">Reuse a customer, choose the service property, then schedule an estimate visit.</p><button type="button" className="btn-primary" onClick={() => setSelection({ scopeId: query.scopeId, inquiry: null })}>New Inquiry</button></div>
     <div className="flex flex-wrap gap-2">{[['all','All inquiries'],['new','New'],['due','Follow-ups due'],['overdue','Overdue'],['scheduled','Scheduled estimates'],['closed','Closed']].map(([id, title]) => <button key={id} type="button" aria-pressed={filter === id} className={`rounded-full border px-3 py-1 text-sm ${filter === id ? 'border-primary-600 bg-primary-50 text-primary-800' : 'bg-white text-gray-700'}`} onClick={() => { setFilter(id); setExpanded(false); }}>{title}</button>)}</div>
     {query.isPending && <p role="status">Loading inquiries…</p>}{query.error && <p role="alert" className="text-red-800">{query.error.message} <button type="button" className="underline" onClick={() => query.refetch()}>Retry inquiries</button></p>}
     {query.data && !rows.length && <p className="text-sm text-gray-600">No inquiries in this view.</p>}
@@ -174,5 +177,7 @@ export default function InquiryWorkspace({ customers = [], onCustomerSaved }) {
     {rows.length > 6 && <button type="button" className="text-sm text-primary-700 underline" onClick={() => setExpanded(value => !value)}>{expanded ? 'Show fewer inquiries' : `Show ${rows.length - 6} more inquiries`}</button>}{query.data?.hasMore && <p className="text-xs text-amber-800">Only the 500 most recent inquiries are included; older follow-ups may not appear.</p>}
     {editor && <InquiryDialog key={`${editor.scopeId}:${editor.inquiry?.id || 'new'}`} scopeId={query.scopeId} inquiry={editor.inquiry} company={company} onClose={() => setSelection(null)} onSaved={saved} onSchedule={scheduleInquiry} />}
     {activeSchedule && <JobFormModal key={`${activeSchedule.scopeId}:${activeSchedule.inquiry.id}`} customers={[activeSchedule.customer, ...customers.filter(row => row.id !== activeSchedule.customer.id)]} defaults={activeSchedule.defaults} onClose={() => setSchedule(null)} onCreated={(job, metadata) => { void invalidate(['jobs','job','inquiries','customers','customer-stats']); if (!metadata?.keepOpen) setSchedule(null); }} />}
+    </div>
+    </details>
   </section>;
 }

@@ -38,6 +38,7 @@ const Layout = ({ children }) => {
   };
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const wideWorkspace = ['/dispatch', '/calendar', '/customers', '/jobs', '/routes', '/estimates', '/invoices', '/team-locations'].includes(location.pathname);
   const operationsAttention=useWorkspaceQuery(['management-attention'],()=>readWorkspace('managementAttention'),{enabled:can('dispatch.manage')});
   const estimateAttention=useWorkspaceQuery(['estimates','management-attention'],()=>callEstimate('list'),{enabled:can('estimates.manage')});
   const estimateCount=(estimateAttention.data?.quoteNeededVisits?.length||0)+(estimateAttention.data?.estimates||[]).filter(row=>row.status==='submitted-for-review').length;
@@ -224,7 +225,7 @@ const Layout = ({ children }) => {
 
         {/* Page content */}
         <main className="py-6">
-          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className={`mx-auto px-4 sm:px-6 lg:px-8 ${wideWorkspace ? 'max-w-[1720px]' : 'max-w-7xl'}`}>
             <EmailVerificationBanner />
             <ConnectionStatus />
             {children}

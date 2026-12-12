@@ -95,7 +95,7 @@ test('scope changes hide old calendar events and new-job drafts synchronously',a
 test('dashboard keeps unknown reads distinct from zero and follows the same refreshed jobs cache',async()=>{
  env.statsFailure='Synthetic statistics unavailable';env.jobsFailure='Synthetic jobs unavailable';await render('pages/HomePage.jsx');assert.equal(labelStat('Total Customers'),'—');assert.equal(labelStat('Active Jobs'),'—');assert.equal(labelStat('Estimate Templates'),'—');assert.match(text(tree.root),/Synthetic statistics unavailable/);
  env.statsFailure=null;env.jobsFailure=null;await refresh(['jobs','customer-stats','template-stats']);assert.equal(labelStat('Total Customers'),'7');assert.equal(labelStat('Active Jobs'),'1');assert.equal(labelStat('Estimate Templates'),'3');
- env.jobs=[{...env.jobs[0],status:'completed'}];await refresh(['jobs']);assert.equal(labelStat('Active Jobs'),'0');assert.equal(labelStat('Monthly Revenue'),'$100');
+ env.jobs=[{...env.jobs[0],status:'completed'}];await refresh(['jobs']);assert.equal(labelStat('Active Jobs'),'0');assert.equal(labelStat('Completed Job Value This Month'),'$100');
 });
 
 test('dashboard derives one idempotent management alert from quote-needed visits and review drafts',async()=>{

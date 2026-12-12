@@ -94,7 +94,6 @@ const CustomerManagementPage = () => {
     totalCustomers: 0,
     activeCustomers: 0,
     inactiveCustomers: 0,
-    totalRevenue: 0
   };
   const statsQuery = useWorkspaceQuery(['customer-stats'], () => CustomerService.getCustomerStats(), { intervalMs: 300000, staleTime: 30000 });
   const stats = statsQuery.data?.stats || emptyStats;
@@ -118,7 +117,7 @@ const CustomerManagementPage = () => {
 
   // Filter states
   const [activeFilter, setActiveFilter] = useState('all'); // all, active, inactive
-  const [sortBy, setSortBy] = useState('name'); // name, createdAt, totalSpent
+  const [sortBy, setSortBy] = useState('name');
 
   const loadCustomers = async (append = false) => {
     if (append) loadedPages.current++;
@@ -163,8 +162,6 @@ const CustomerManagementPage = () => {
           return (a.name || '').localeCompare(b.name || '');
         case 'createdAt':
           return (legacyDate(b.createdAt)?.getTime() || 0) - (legacyDate(a.createdAt)?.getTime() || 0);
-        case 'totalSpent':
-          return (b.totalSpent || 0) - (a.totalSpent || 0);
         default:
           return 0;
       }
@@ -342,13 +339,6 @@ const CustomerManagementPage = () => {
     }
   };
 
-  const formatCurrency = (amount) => {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'USD'
-    }).format(amount || 0);
-  };
-
   const formatDate = formatCustomerDate;
 
   return (
@@ -359,7 +349,6 @@ const CustomerManagementPage = () => {
       className="space-y-6"
     >
       {/* Header */}
-      {can('customers.export') && <CustomerImport onComplete={() => invalidate(['customers', 'customer', 'customer-stats', 'customer-search'])} />}
       {(customerQuery.error || statsQuery.error) && <p role="alert" className="rounded border border-red-200 bg-red-50 p-3 text-red-800">{(customerQuery.error || statsQuery.error).message} <button className="underline" onClick={() => { customerQuery.refetch(); statsQuery.refetch(); }}>Retry customer refresh</button></p>}
       {hasMoreCustomers && <div className="flex flex-wrap items-center gap-3 rounded border bg-white p-4"><p>Showing {customers.length} customers. Search and filters apply to loaded customers.</p><button disabled={isLoading} className="text-primary-700 underline" onClick={() => loadCustomers(true, lastCustomer)}>Load more customers</button></div>}
       <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
@@ -390,10 +379,11 @@ const CustomerManagementPage = () => {
         </div>
       </div>
 
+      {can('customers.export') && <CustomerImport onComplete={() => invalidate(['customers', 'customer', 'customer-stats', 'customer-search'])} />}
       {can('customers.manage') && <InquiryWorkspace customers={customers} onCustomerSaved={retainCustomer} />}
 
       {/* Stats Cards */}
-      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
         <div className="bg-white overflow-hidden shadow-sm rounded-lg border border-gray-200">
           <div className="p-5">
             <div className="flex items-center">
@@ -442,21 +432,6 @@ const CustomerManagementPage = () => {
           </div>
         </div>
 
-        {can('reports.financial') && <div className="bg-white overflow-hidden shadow-sm rounded-lg border border-gray-200">
-          <div className="p-5">
-            <div className="flex items-center">
-              <div className="flex-shrink-0">
-                <div className="h-6 w-6 bg-green-600 rounded-full"></div>
-              </div>
-              <div className="ml-5 w-0 flex-1">
-                <dl>
-                  <dt className="text-sm font-medium text-gray-500 truncate">Total Revenue</dt>
-                  <dd className="text-lg font-medium text-gray-900">{formatCurrency(stats.totalRevenue)}</dd>
-                </dl>
-              </div>
-            </div>
-          </div>
-        </div>}
       </div>
 
       {/* Search and Filters */}
@@ -495,7 +470,6 @@ const CustomerManagementPage = () => {
             >
               <option value="name">Sort by Name</option>
               <option value="createdAt">Sort by Date Added</option>
-              {can('reports.financial') && <option value="totalSpent">Sort by Total Spent</option>}
             </SelectControl>
           </div>
         </div>
@@ -543,7 +517,6 @@ const CustomerManagementPage = () => {
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Customer</th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Contact</th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Location</th>
-                  {can('reports.financial') && <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Total Spent</th>}
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
                 </tr>
@@ -576,9 +549,6 @@ const CustomerManagementPage = () => {
                         {customer.address ? `${customer.address}, ${customer.city}, ${customer.state} ${customer.zipCode}` : '-'}
                       </div>
                     </td>
-                    {can('reports.financial') && <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
-                      {formatCurrency(customer.totalSpent)}
-                    </td>}
                     <td className="px-6 py-4 whitespace-nowrap">
                       <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${
                         customer.isActive 
@@ -955,14 +925,6 @@ const CustomerManagementPage = () => {
                           'Not provided'
                         }
                       </dd>
-                    </div>
-                    {can('reports.financial') && <div>
-                      <dt className="text-sm font-medium text-gray-500">Total Spent</dt>
-                      <dd className="text-sm text-gray-900">{formatCurrency(selectedCustomer.totalSpent)}</dd>
-                    </div>}
-                    <div>
-                      <dt className="text-sm font-medium text-gray-500">Total Jobs</dt>
-                      <dd className="text-sm text-gray-900">{selectedCustomer.totalJobs || 0}</dd>
                     </div>
                     <div>
                       <dt className="text-sm font-medium text-gray-500">Archive status</dt>

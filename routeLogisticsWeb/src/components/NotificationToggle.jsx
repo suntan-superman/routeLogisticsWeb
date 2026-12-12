@@ -36,11 +36,11 @@ const NotificationToggle = () => {
       <button
         type="button"
         onClick={() => toast(unavailableMessage, { icon: 'ℹ️' })}
-        aria-label="Web notifications unavailable"
+        aria-label="Web push needs Chrome or Edge"
         title={unavailableMessage}
         className="shrink-0 whitespace-nowrap rounded-md px-3 py-2 text-left text-sm text-gray-600 hover:bg-gray-50"
       >
-        <span aria-hidden="true">🔕</span><span className="hidden sm:inline"> Notifications unavailable</span>
+        <span aria-hidden="true">🔕</span><span className="hidden sm:inline"> Use Chrome or Edge for alerts</span>
       </button>
     );
   }

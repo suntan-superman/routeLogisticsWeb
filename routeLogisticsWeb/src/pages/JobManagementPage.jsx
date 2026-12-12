@@ -421,14 +421,14 @@ const JobManagementPage = () => {
       {jobsQuery.data?.hasMore&&<p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Showing the first 500 jobs. Summary counts and totals apply to these loaded records.</p>}
 
       {/* Stats Cards */}
-      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div className="bg-white overflow-hidden shadow-sm rounded-lg border border-gray-200">
-          <div className="p-5">
+          <div className="p-4">
             <div className="flex items-center">
               <div className="flex-shrink-0">
                 <ClipboardDocumentListIcon className="h-6 w-6 text-primary-500" />
               </div>
-              <div className="ml-5 w-0 flex-1">
+              <div className="ml-3 w-0 flex-1">
                 <dl>
                   <dt className="text-sm font-medium text-gray-500 truncate">Total Jobs</dt>
                   <dd className="text-lg font-medium text-gray-900">{stats.totalJobs}</dd>
@@ -439,12 +439,12 @@ const JobManagementPage = () => {
         </div>
 
         <div className="bg-white overflow-hidden shadow-sm rounded-lg border border-gray-200">
-          <div className="p-5">
+          <div className="p-4">
             <div className="flex items-center">
               <div className="flex-shrink-0">
                 <div className="h-6 w-6 bg-blue-500 rounded-full"></div>
               </div>
-              <div className="ml-5 w-0 flex-1">
+              <div className="ml-3 w-0 flex-1">
                 <dl>
                   <dt className="text-sm font-medium text-gray-500 truncate">Scheduled</dt>
                   <dd className="text-lg font-medium text-gray-900">{stats.scheduledJobs}</dd>
@@ -455,12 +455,12 @@ const JobManagementPage = () => {
         </div>
 
         <div className="bg-white overflow-hidden shadow-sm rounded-lg border border-gray-200">
-          <div className="p-5">
+          <div className="p-4">
             <div className="flex items-center">
               <div className="flex-shrink-0">
                 <div className="h-6 w-6 bg-green-500 rounded-full"></div>
               </div>
-              <div className="ml-5 w-0 flex-1">
+              <div className="ml-3 w-0 flex-1">
                 <dl>
                   <dt className="text-sm font-medium text-gray-500 truncate">Completed</dt>
                   <dd className="text-lg font-medium text-gray-900">{stats.completedJobs}</dd>
@@ -471,14 +471,14 @@ const JobManagementPage = () => {
         </div>
 
         {can('reports.financial') && <div className="bg-white overflow-hidden shadow-sm rounded-lg border border-gray-200">
-          <div className="p-5">
+          <div className="p-4">
             <div className="flex items-center">
               <div className="flex-shrink-0">
                 <div className="h-6 w-6 bg-green-600 rounded-full"></div>
               </div>
-              <div className="ml-5 w-0 flex-1">
+              <div className="ml-3 w-0 flex-1">
                 <dl>
-                  <dt className="text-sm font-medium text-gray-500 truncate">Revenue</dt>
+                  <dt className="text-sm font-medium leading-tight text-gray-500">Completed Job Value</dt>
                   <dd className="text-lg font-medium text-gray-900">{formatCurrency(stats.totalRevenue)}</dd>
                 </dl>
               </div>

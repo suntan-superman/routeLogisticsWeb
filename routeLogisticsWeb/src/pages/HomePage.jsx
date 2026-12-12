@@ -66,12 +66,21 @@ const HomePage = () => {
   const stats = [
     { name: 'Total Customers', value: counts.customers??'—', icon: UsersIcon },
     { name: 'Active Jobs', value: counts.activeJobs??'—', icon: ClockIcon },
-    ...(can('reports.financial') ? [{ name: 'Monthly Revenue', value: counts.monthRevenue==null?'—':formatMoney(counts.monthRevenue), icon: CurrencyDollarIcon }] : []),
+    ...(can('reports.financial') ? [{ name: 'Completed Job Value This Month', value: counts.monthRevenue==null?'—':formatMoney(counts.monthRevenue), icon: CurrencyDollarIcon }] : []),
     { name: 'Estimate Templates', value: counts.templates??'—', icon: DocumentTextIcon },
   ];
 
   return (
     <div className="space-y-6">
+      <Motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.5 }}
+        className="rounded-lg border border-gray-200 bg-white p-5 shadow-sm"
+      >
+        <h1 className="text-2xl font-bold text-gray-900">Welcome back, {userProfile?.name || 'User'}!</h1>
+        <p className="text-sm text-gray-600">Manage your field service business from one place</p>
+      </Motion.div>
       {can('estimates.manage') && !!((estimateAttentionQuery.data?.quoteNeededVisits?.length || 0) + (estimateAttentionQuery.data?.estimates || []).filter(row => row.status === 'submitted-for-review').length) && <Link to="/estimates" className="block rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-950 hover:bg-amber-100">
         <strong>Estimates need management attention</strong><span className="ml-2">{estimateAttentionQuery.data?.quoteNeededVisits?.length || 0} completed visits need quotes · {(estimateAttentionQuery.data?.estimates || []).filter(row => row.status === 'submitted-for-review').length} drafts await review</span>
       </Link>}
@@ -88,36 +97,12 @@ const HomePage = () => {
       </div>}
       {jobsQuery.data?.hasMore&&<p role="status" className="text-sm text-amber-900">Job summaries cover the first 500 loaded jobs.</p>}
       {canViewUsage && <section className="space-y-3" aria-label="Company usage summary"><div className="flex items-center justify-between"><h2 className="text-lg font-semibold">Company usage</h2><button type="button" className="text-sm text-primary-700 underline" onClick={() => usageQuery.refetch()}>Refresh usage</button></div>{usageQuery.isPending && <p role="status">Calculating usage…</p>}{usageQuery.error && <p role="alert">{usageQuery.error.message}</p>}<UsageMetrics metrics={usageQuery.data?.metrics} compact /></section>}
-      {/* Welcome Section */}
-      <Motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5 }}
-        className="bg-white rounded-lg shadow-sm border border-gray-200 p-6"
-      >
-        <div className="flex items-center">
-          <div className="flex-shrink-0">
-            <div className="h-12 w-12 bg-primary-500 rounded-lg flex items-center justify-center">
-              <span className="text-white font-bold text-xl">RL</span>
-            </div>
-          </div>
-          <div className="ml-4">
-            <h1 className="text-2xl font-bold text-gray-900">
-              Welcome back, {userProfile?.name || 'User'}!
-            </h1>
-            <p className="text-gray-600">
-              Manage your field service business from one place
-            </p>
-          </div>
-        </div>
-      </Motion.div>
-
       {/* Stats Grid */}
       <Motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.5, delay: 0.1 }}
-        className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4"
+        className="grid grid-cols-2 gap-3 lg:grid-cols-4"
       >
         {stats.map((stat) => {
           const Icon = stat.icon;
@@ -126,14 +111,14 @@ const HomePage = () => {
               key={stat.name}
               className="bg-white overflow-hidden shadow-sm rounded-lg border border-gray-200"
             >
-              <div className="p-5">
+              <div className="p-4">
                 <div className="flex items-center">
                   <div className="flex-shrink-0">
                     <Icon className="h-6 w-6 text-gray-400" />
                   </div>
-                  <div className="ml-5 w-0 flex-1">
+                  <div className="ml-3 w-0 flex-1">
                     <dl>
-                      <dt className="text-sm font-medium text-gray-500 truncate">
+                      <dt className="text-sm font-medium leading-tight text-gray-500">
                         {stat.name}
                       </dt>
                       <dd className="text-lg font-medium text-gray-900">

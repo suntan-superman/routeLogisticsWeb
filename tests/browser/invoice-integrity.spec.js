@@ -62,12 +62,12 @@ test('PW-INVOICE-01 @smoke owner reviews approved 108.25 terms, creates once and
   await invoiceRow.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(invoiceRow.getByRole('button', { name: 'Issue', exact: true })).toBeVisible();
   await invoiceRow.getByRole('button', { name: 'Issue', exact: true }).click();
-  await expect(invoiceRow.getByText('issued', { exact: true })).toBeVisible();
+  await expect(invoiceRow.getByText('Issued', { exact: true })).toBeVisible();
   await expect(invoiceRow).toContainText(/\d{8}-I\d{3}/);
   await expect(invoiceRow.getByRole('button', { name: 'View PDF', exact: true })).toBeVisible();
   await invoiceRow.getByRole('button', { name: 'Void', exact: true }).click();
   await page.getByRole('dialog', { name: 'Void this invoice?', exact: true }).getByRole('button', { name: 'Void invoice', exact: true }).click();
-  await expect(invoiceRow.getByText('void', { exact: true })).toBeVisible();
+  await expect(invoiceRow.getByText('Void', { exact: true })).toBeVisible();
   await invoiceRow.getByRole('button', { name: 'Review replacement', exact: true }).click();
   const replacement = page.getByRole('dialog', { name: 'Review replacement invoice', exact: true });
   await expect(replacement).toContainText('$108.25'); expect(await createdForJob()).toHaveLength(1);

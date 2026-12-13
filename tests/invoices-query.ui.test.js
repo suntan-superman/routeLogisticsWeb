@@ -12,6 +12,7 @@ const importer=name=>{
  if(name==='react')return React;
  if(name==='react-hot-toast')return{__esModule:true,default:{success(){},error(){}}};
  if(name.endsWith('/useWorkspaceQuery'))return workspaceHooks;
+ if(name.endsWith('/useScopedScreenPreferences'))return{useScopedScreenPreferences:(_scope,_screen,defaults)=>{const[value,setValue]=React.useState(defaults);return[value,patch=>setValue(previous=>({...previous,...patch})),()=>setValue(defaults)];}};
  if(name.endsWith('/workspaceQueryPolicy'))return{workspaceAccessError:error=>['permission-denied','unauthenticated'].includes(String(error?.code||'').split('/').pop())};
  if(name.endsWith('/services/tenancy')||name==='./tenancy')return{canManage:()=>true,can:()=>true,scopeWhere:()=>({companyId:'synthetic-company'})};
  if(name.endsWith('/services/invoiceService'))return service;

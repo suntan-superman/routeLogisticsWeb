@@ -2,6 +2,8 @@ import { useState } from 'react';
 import toast from 'react-hot-toast';
 import { callWorkspace } from '../services/workspaceApi';
 import SelectControl from '../components/SelectControl';
+import { useAuth } from '../contexts/AuthContext';
+import { useScopedScreenPreferences } from '../hooks/useScopedScreenPreferences';
 
 const reports = [
   ['daily_operations', 'Daily Operations'], ['technician_productivity', 'Technician Productivity'],
@@ -17,8 +19,16 @@ const displayValue = (key, value) => value === null || value === undefined || va
 const numericColumn = key => key.endsWith('Cents') || ['jobs', 'completed', 'scheduled', 'inProgress', 'cancelled', 'visits', 'daysLate', 'durationMinutes'].includes(key);
 
 export default function FinancialReportsPage() {
-  const [type, setType] = useState('daily_operations'), [startDate, setStartDate] = useState(() => iso(new Date(new Date().getFullYear(), new Date().getMonth(), 1))), [endDate, setEndDate] = useState(() => iso(new Date()));
-  const [filters, setFilters] = useState({ customerId: '', technicianId: '', service: '', status: '' });
+  const { currentUser, company } = useAuth();
+  const defaults = { type: 'daily_operations', startDate: iso(new Date(new Date().getFullYear(), new Date().getMonth(), 1)), endDate: iso(new Date()), technicianId: '', service: '', status: '' };
+  const [preferences, updatePreferences, resetPreferences] = useScopedScreenPreferences(`${currentUser?.uid || ''}:${company?.id || ''}`, 'financial-reports', defaults, { type: value => reports.some(([key]) => key === value), startDate: value => /^\d{4}-\d{2}-\d{2}$/.test(value), endDate: value => /^\d{4}-\d{2}-\d{2}$/.test(value) });
+  const { type, startDate, endDate } = preferences;
+  const setType = type => updatePreferences({ type });
+  const setStartDate = startDate => updatePreferences({ startDate });
+  const setEndDate = endDate => updatePreferences({ endDate });
+  const [customerId, setCustomerId] = useState('');
+  const filters = { customerId, technicianId: preferences.technicianId, service: preferences.service, status: preferences.status };
+  const setFilters = updater => { const next = typeof updater === 'function' ? updater(filters) : updater; setCustomerId(next.customerId); updatePreferences({ technicianId: next.technicianId, service: next.service, status: next.status }); };
   const [report, setReport] = useState(null), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const query = format => ({ type, startDate, endDate, filters: Object.fromEntries(Object.entries(filters).filter(([, value]) => value.trim())), format });
   const run = async format => {
@@ -45,7 +55,7 @@ export default function FinancialReportsPage() {
         <label>Service<input value={filters.service} onChange={event => setFilters(previous => ({ ...previous, service: event.target.value }))} className="mt-1 w-full rounded border p-2" /></label>
         <label>Status<SelectControl value={filters.status} onChange={event => setFilters(previous => ({ ...previous, status: event.target.value }))} className="mt-1 w-full rounded border p-2"><option value="">All statuses</option>{(type === 'revenue_invoicing' || type === 'payments_received' || type === 'ar_aging' ? ['issued','partially_paid','paid'] : ['scheduled','in-progress','completed','cancelled']).map(status => <option key={status} value={status}>{status.replaceAll('_',' ')}</option>)}</SelectControl></label>
       </div>
-      <div className="mt-4 flex flex-wrap gap-2"><button type="button" disabled={busy} onClick={() => run('data')} className="btn-primary">{busy ? 'Preparing…' : 'Generate report'}</button><button type="button" disabled={busy} onClick={() => run('csv')} className="btn-secondary">Download CSV</button><button type="button" disabled={busy} onClick={() => run('pdf')} className="btn-secondary">Download PDF</button></div>
+      <div className="mt-4 flex flex-wrap gap-2"><button type="button" disabled={busy} onClick={() => run('data')} className="btn-primary">{busy ? 'Preparing…' : 'Generate report'}</button><button type="button" disabled={busy} onClick={() => run('csv')} className="btn-secondary">Download CSV</button><button type="button" disabled={busy} onClick={() => run('pdf')} className="btn-secondary">Download PDF</button><button type="button" className="btn-secondary" onClick={() => { resetPreferences(); setCustomerId(''); setReport(null); }}>Reset filters</button></div>
       {error && <p role="alert" className="mt-3 text-red-700">{error}</p>}
     </section>
     {report && <section className="overflow-hidden rounded-xl border bg-white shadow-sm" aria-label={`${report.title} report`}>

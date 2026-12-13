@@ -23,7 +23,7 @@ const JobApplicationLog = ({ job }) => {
   const live = useRef(false), generation = useRef(0), lock = useRef(false);
   const scope = [user?.uid, company?.id || job.companyId, role, job.id].join(':');
   const changed = open && JSON.stringify(form) !== JSON.stringify(blank);
-  const { confirmDiscard } = useUnsavedChanges(changed, { scope: `job:${job.id}`, message: 'Your chemical application record has not been saved. Leave without saving it?' });
+  const { confirmDiscard } = useUnsavedChanges(changed, { scope: `job:${job.id}`, message: 'Your chemical application record has not been saved. Leave without saving it?', changes: Object.keys(form).filter(key => form[key] !== blank[key]).map(key => ({ label: key.replace(/([A-Z])/g, ' $1'), from: 'Empty', to: 'Entered' })), save: event => submit(event || { preventDefault() {} }) });
 
   const load = async () => { const result = await logsQuery.refetch(); if (result.error) setError('Application recorded, but the list could not refresh. Reload the job to view the saved record.'); };
 
@@ -45,8 +45,8 @@ const JobApplicationLog = ({ job }) => {
 
   const submit = async (e) => {
     e.preventDefault();
-    if (lock.current || !changed) return;
-    if (!form.product.trim() || !form.targetPest.trim() || !Number.isFinite(Number(form.amount)) || !(Number(form.amount) > 0)) { toast.error('Enter a product, positive amount used, and target pest before saving.'); return; }
+    if (lock.current || !changed) return false;
+    if (!form.product.trim() || !form.targetPest.trim() || !Number.isFinite(Number(form.amount)) || !(Number(form.amount) > 0)) { toast.error('Enter a product, positive amount used, and target pest before saving.'); return false; }
     const ticket = generation.current; lock.current = true; setSaving(true); setError('');
     try {
       const res = await addServiceLog({
@@ -58,10 +58,10 @@ const JobApplicationLog = ({ job }) => {
       applicationDate: job.date,
       applicatorName: user?.displayName || user?.email || '',
       });
-      if (!live.current || ticket !== generation.current) return;
+      if (!live.current || ticket !== generation.current) return false;
       if (!res.success) throw new Error(res.error || 'The application record was not saved. Your input is retained.');
-      toast.success('Application recorded'); setForm(blank); setOpen(false); await load(true);
-    } catch (failure) { if (live.current && ticket === generation.current) { const detail = failure.message || 'The application record was not saved. Your input is retained.'; setError(detail); toast.error(detail); } }
+      toast.success('Application recorded'); setForm(blank); setOpen(false); await load(true); return true;
+    } catch (failure) { if (live.current && ticket === generation.current) { const detail = failure.message || 'The application record was not saved. Your input is retained.'; setError(detail); toast.error(detail); } return false; }
     finally { if (live.current && ticket === generation.current) { lock.current = false; setSaving(false); } }
   };
 

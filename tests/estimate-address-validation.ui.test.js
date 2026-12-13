@@ -31,6 +31,7 @@ function compile(relative) {
     if (name === 'react') return React;
     if (name.endsWith('/NoteVisibilityBadge')) return { __esModule: true, default: ({ audience }) => React.createElement('span', { 'aria-label': audience === 'management' ? 'Management only' : audience === 'customer' ? 'Customer-facing' : 'Internal — management and assigned technicians' }) };
     if(name.endsWith('/useWorkspaceQuery'))return workspaceHooks;
+    if(name.endsWith('/useScopedScreenPreferences'))return{useScopedScreenPreferences:(_scope,_screen,defaults)=>{const[value,setValue]=React.useState(defaults);return[value,patch=>setValue(previous=>({...previous,...patch})),()=>setValue(defaults)];}};
     if(name.endsWith('/SelectControl'))return{__esModule:true,default:selectControlMock(React)};
     if(name.endsWith('/workspaceQueryPolicy'))return{workspaceAccessError:error=>['permission-denied','unauthenticated','not-found','workspace-changed'].includes(String(error?.code||'').split('/').pop())};
     if (name === 'react-hot-toast') return { __esModule: true, default: { success: message => env.toasts.push(message), error: message => env.toasts.push(message) } };

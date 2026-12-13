@@ -15,6 +15,7 @@ import { useWorkspaceQuery, useInvalidateWorkspace } from '../hooks/useWorkspace
 import { workspaceAccessError } from '../services/workspaceQueryPolicy';
 import PdfPreviewDialog from '../components/PdfPreviewDialog';
 import SelectControl from '../components/SelectControl';
+import { useScopedScreenPreferences } from '../hooks/useScopedScreenPreferences';
 
 const money = (n) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(n || 0);
 
@@ -38,8 +39,16 @@ const InvoicesPage = () => {
   const invoiceQuery = useWorkspaceQuery(['invoices', 200], () => listInvoices());
   const invoices = invoiceQuery.data?.invoices || EMPTY_INVOICES, loading = invoiceQuery.isPending;
   const invalidate = useInvalidateWorkspace();
-  const [filter, setFilter] = useState('all');
-  const [search, setSearch] = useState(''), [dateFrom, setDateFrom] = useState(''), [dateTo, setDateTo] = useState(''), [sort, setSort] = useState('newest');
+  const [viewPreferences, setViewPreferences, resetViewPreferences] = useScopedScreenPreferences(invoiceQuery.scopeId, 'invoices', { filter: 'all', search: '', dateFrom: '', dateTo: '', sort: 'newest' }, {
+    filter: value => Object.hasOwn(STATUS_LABELS, value), sort: value => ['newest', 'oldest', 'due', 'customer'].includes(value),
+    dateFrom: value => !value || /^\d{4}-\d{2}-\d{2}$/.test(value), dateTo: value => !value || /^\d{4}-\d{2}-\d{2}$/.test(value),
+  });
+  const { filter, search, dateFrom, dateTo, sort } = viewPreferences;
+  const setFilter = value => setViewPreferences({ filter: value });
+  const setSearch = value => setViewPreferences({ search: value });
+  const setDateFrom = value => setViewPreferences({ dateFrom: value });
+  const setDateTo = value => setViewPreferences({ dateTo: value });
+  const setSort = value => setViewPreferences({ sort: value });
   const [paymentInvoice, setPaymentInvoice] = useState(null);
   const [historyInvoice, setHistoryInvoice] = useState(null);
   const [ledgerInvoice, setLedgerInvoice] = useState(null);
@@ -178,6 +187,7 @@ const InvoicesPage = () => {
         <label>To<input aria-label="Invoice date to" type="date" className="mt-1 block rounded border-gray-300" value={dateTo} onChange={event => setDateTo(event.target.value)} /></label>
         <label>Sort<SelectControl aria-label="Sort invoices" className="mt-1 block rounded border-gray-300" value={sort} onChange={event => setSort(event.target.value)}><option value="newest">Newest</option><option value="oldest">Oldest</option><option value="due">Due date</option><option value="customer">Customer</option></SelectControl></label>
         <button type="button" className="btn-secondary" onClick={exportCsv} disabled={!shown.length}>Download CSV</button>
+        <button type="button" className="btn-secondary" onClick={resetViewPreferences}>Reset filters</button>
       </div>
       {invoiceQuery.error && <p role="alert" className="rounded border border-red-200 bg-red-50 p-3 text-red-800">{invoiceQuery.error.message} <button className="underline" onClick={() => invoiceQuery.refetch()}>Retry invoice refresh</button></p>}
 

@@ -42,6 +42,9 @@ const mock = name => {
   if (name.endsWith('/NoteVisibilityBadge')) return { __esModule: true, default: ({ audience }) => React.createElement('span', { 'aria-label': audience === 'management' ? 'Management only' : audience === 'customer' ? 'Customer-facing' : 'Internal — management and assigned technicians' }) };
   if(name==='react')return React;
   if(name.endsWith('/AppointmentKindBadge'))return{__esModule:true,default:()=>null};
+  if(name.endsWith('/JobStatusBadge'))return{__esModule:true,default:({status})=>React.createElement('span',null,status)};
+  if(name.endsWith('/hooks/useScopedScreenPreferences'))return{useScopedScreenPreferences:(_scope,_screen,defaults)=>{const[value,setValue]=React.useState(defaults);return[value,patch=>setValue(previous=>({...previous,...patch})),()=>setValue(defaults)];}};
+  if(name.endsWith('/utils/quarterHours'))return{isQuarterHour:value=>/^\d\d:(00|15|30|45)$/.test(value),quarterHourOptions:()=>[],formatClockTime:value=>value};
   if(name.endsWith('/appointmentKind'))return{isEstimateVisit:job=>job?.appointmentKind==='estimate_visit',estimateOutcomeLabel:()=>'',estimateOutcomes:[]};
   if(name.endsWith('/components/JobWorkDetails'))return{__esModule:true,default:compile('components/JobWorkDetails.jsx')};
   if(name==='react-hot-toast')return{__esModule:true,default:{success:message=>env.toasts.push({kind:'success',message}),error:message=>env.toasts.push({kind:'error',message})}};
@@ -84,8 +87,8 @@ const mock = name => {
 };
 function compile(relative) { const result={exports:{}};new Function('React','require','module','exports',transformSync(fs.readFileSync(path.resolve(__dirname,'../routeLogisticsWeb/src',relative),'utf8'),{loader:'jsx',format:'cjs'}).code)(React,mock,result,result.exports);return result.exports.default; }
 async function render(relative,props={}) { const Page=compile(relative);await act(async()=>{tree=create(React.createElement(Page,props),{createNodeMock:()=>({focus(){},contains:()=>false,querySelectorAll:()=>[],isConnected:true})});});await act(settle); }
-const button=label=>tree.root.findAll(node=>node.type==='button'&&node.children.join('')===label)[0];
-const click=async label=>{await act(async()=>button(label).props.onClick());await act(settle);};
+const button=label=>tree.root.findAll(node=>node.type==='button'&&(node.children.join('')===label||node.props['aria-label']===label))[0];
+const click=async label=>{assert.ok(button(label), `Missing ${label}; buttons: ${tree.root.findAll(node=>node.type==='button').map(node=>node.children.join('')).join(' | ')}`);await act(async()=>button(label).props.onClick());await act(settle);};
 const input=label=>tree.root.findByProps({'aria-label':label});
 const change=async(label,value)=>{await act(async()=>input(label).props.onChange({target:{value}}));};
 const dialog=label=>tree.root.findAll(node=>node.props.role==='dialog'&&(!label||node.props['aria-label']===label))[0];

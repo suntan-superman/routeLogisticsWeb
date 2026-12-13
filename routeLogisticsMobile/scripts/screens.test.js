@@ -21,6 +21,7 @@ native.ScrollView = ({ refreshControl, children, ...props }) => React.createElem
 native.AppState = { currentState: 'active', addEventListener: (_event, listener) => { appListeners.add(listener); return { remove: () => appListeners.delete(listener) }; } };
 native.BackHandler = { addEventListener: (_event, listener) => { backListeners.add(listener); return { remove: () => backListeners.delete(listener) }; } };
 Object.assign(native, { StyleSheet: { create: x => x, absoluteFill: {}, absoluteFillObject: {} }, Platform: { OS: 'ios', select: x => x.ios }, Alert: { alert() {} }, Linking: { openURL: async () => {} }, Modal: ({ visible, children }) => visible ? React.createElement('Modal', null, children) : null });
+native.useWindowDimensions = () => ({ width: 390, height: 844, fontScale: 1, scale: 3 });
 const palette = { background: '#07120F', surface: '#14241F', glass: '#14241F', text: '#EFFAF5', secondary: '#B0C8BE', border: '#405D4E', input: '#14241F', accent: '#62E3B3', button: '#087B55', danger: '#FFAAA3', highlight: '#FFFFFF', glow: '#164D38' };
 const nativeApplication = { nativeApplicationVersion: '1.0.0', nativeBuildVersion: '27' };
 function NativePushSettingsMock() {
@@ -170,7 +171,7 @@ test('pending and revoked verified accounts can review deletion and legal links 
     await press(tree, 'Delete my account');
     assert.match(textOf(tree), /Review account deletion|1 unsynced edit/);
     assert.equal(reviews, 1); assert.equal(accepts, 0); assert.equal(deletes, 0);
-    assert.doesNotMatch(textOf(tree), /Manage work|Open company settings on the web|Your schedule|Manage services|Save profile & preferences/);
+    assert.doesNotMatch(textOf(tree), /Manage work|Open company settings on the web|Your schedule|Manage services|Save changes/);
     await press(tree, 'Cancel account deletion');
     assert.match(textOf(tree), status === 'pending' ? /Join your company/ : /Company access removed/);
     native.Linking.openURL = async () => { throw new Error('Unavailable'); };
@@ -250,11 +251,13 @@ test('Settings formats personal phone input and saves the displayed number witho
   currentAuth.updateUserProfile = async data => { saved = data; return { success: true }; };
   const tree = await render('screens/SettingsScreen.js');
   const phone = () => tree.root.findAll(node => node.type === 'TextInput' && node.props.accessibilityLabel === 'Your phone number')[0];
+  assert.match(textOf(tree), /Standard display density/);
+  assert.doesNotMatch(textOf(tree), /Comfortable display density|Saved only on this device/);
   assert.equal(phone().props.value, '(661) 602-5407');
   await act(async () => phone().props.onChangeText('16615550123'));
   assert.equal(phone().props.value, '(661) 555-0123');
   assert.equal(phone().props.keyboardType, 'phone-pad');
-  await press(tree, 'Save profile & preferences');
+  await press(tree, 'Save changes');
   assert.equal(saved.phoneNumber, '(661) 555-0123'); assert.equal(saved.businessName, undefined);
 });
 
@@ -308,7 +311,7 @@ test('notification collapse preserves unsaved changes and keeps an activated nat
   await press(tree, 'Notification preferences');
   assert.equal(notification('Email notifications').props.value, true);
   assert.equal(nativePushMounts, 1);
-  await press(tree, 'Save profile & preferences');
+  await press(tree, 'Save changes');
   assert.deepEqual({ name: saved.name, email: saved.emailNotifications, sms: saved.smsNotifications }, { name: 'Updated name', email: true, sms: true });
 });
 

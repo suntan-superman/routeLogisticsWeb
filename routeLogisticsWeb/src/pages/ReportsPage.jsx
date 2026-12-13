@@ -19,12 +19,17 @@ import {
 import toast from 'react-hot-toast';
 import { can } from '../services/tenancy';
 import OperationsReportsPage from './OperationsReportsPage';
+import { useAuth } from '../contexts/AuthContext';
+import { useScopedScreenPreferences } from '../hooks/useScopedScreenPreferences';
 
 const ReportsPage = () => {
+  const { currentUser, company } = useAuth();
+  const [preferences, updatePreferences, resetPreferences] = useScopedScreenPreferences(`${currentUser?.uid || ''}:${company?.id || ''}`, 'reports', { range: 'month', type: 'comprehensive' }, { range: value => ['week','month','quarter','year'].includes(value), type: value => ['comprehensive','revenue','performance','customers'].includes(value) });
   const [report, setReport] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
-  const [selectedDateRange, setSelectedDateRange] = useState('month');
-  const [selectedReportType, setSelectedReportType] = useState('comprehensive');
+  const selectedDateRange = preferences.range, selectedReportType = preferences.type;
+  const setSelectedDateRange = range => updatePreferences({ range });
+  const setSelectedReportType = type => updatePreferences({ type });
   const [showReportModal, setShowReportModal] = useState(false);
 
   const dateRanges = [
@@ -179,6 +184,7 @@ const ReportsPage = () => {
                 <option key={range.value} value={range.value}>{range.label}</option>
               ))}
             </SelectControl>
+            <button type="button" className="btn-secondary" onClick={resetPreferences}>Reset filters</button>
             <button
               onClick={generateReport}
               disabled={isLoading}

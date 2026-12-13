@@ -14,8 +14,9 @@ const { alertsForJob, propertyIdForJob, missingCriticalAcknowledgments } = requi
 const { prepareAppointmentLinks, commitAppointmentLinks } = require('./appointmentLinks');
 const { summarizeManagementAttention } = require('./shared/managementAttention');
 const { checkCompanyCreation, recordCompanyCreation } = require('./companyRegistration');
+const { BUILTINS, relevantBuiltinTemplates } = require('./serviceForms');
 
-const JOB_FIELDS = ['userId', 'companyId', 'customerId', 'customerName', 'customerPhone', 'serviceType', 'serviceCategory', 'title', 'address', 'city', 'state', 'zipCode', 'serviceArea', 'date', 'time', 'windowStart', 'windowEnd', 'estimatedDuration', 'duration', 'priority', 'status', 'assignedTo', 'assignedToUid', 'assignedToName', 'assignmentNeedsAttention', 'assignmentReview', 'rescheduleRequired', 'servicePlanId', 'servicePlanDate', 'workNotes', 'actualWorkDone', 'actualHours', 'completionNotes', 'departureExceptionReason', 'completedAt', 'cancelledAt', 'cancellationReason', 'cancelledBy', 'createdAt', 'updatedAt', 'appointmentKind', 'billable', 'estimateOutcome', 'inquiryId', 'servicePropertyId', 'propertyAccessInstructions'];
+const JOB_FIELDS = ['userId', 'companyId', 'customerId', 'customerName', 'customerPhone', 'serviceType', 'serviceTemplateSelection', 'serviceCategory', 'title', 'address', 'city', 'state', 'zipCode', 'serviceArea', 'date', 'time', 'windowStart', 'windowEnd', 'estimatedDuration', 'duration', 'priority', 'status', 'assignedTo', 'assignedToUid', 'assignedToName', 'assignmentNeedsAttention', 'assignmentReview', 'rescheduleRequired', 'servicePlanId', 'servicePlanDate', 'workNotes', 'actualWorkDone', 'actualHours', 'completionNotes', 'departureExceptionReason', 'completedAt', 'cancelledAt', 'cancellationReason', 'cancelledBy', 'createdAt', 'updatedAt', 'appointmentKind', 'billable', 'estimateOutcome', 'inquiryId', 'servicePropertyId', 'propertyAccessInstructions'];
 const PRICING_FIELDS = ['totalCost', 'estimatedCost', 'laborRate', 'laborHours', 'materialCost', 'materials', 'scopeOfWork', 'notes', 'description', 'servicePlanId'];
 const CUSTOMER_FIELDS = ['userId', 'companyId', 'name', 'firstName', 'lastName', 'email', 'emailNormalized', 'phone', 'phoneNumber', 'address', 'city', 'state', 'zipCode', 'postalCode', 'isActive', 'status', 'deletedAt', 'createdAt', 'updatedAt', 'lastServiceDate', 'totalJobs', 'emailConsent', 'notes', 'serviceInstructions'];
 const APPLICATION_FIELDS = ['product', 'epaRegNo', 'activeIngredient', 'amount', 'unit', 'targetPest', 'areaTreated', 'method', 'applicatorLicense', 'notes'];
@@ -49,6 +50,7 @@ function projectJob(id, data, role) {
   const property = data.serviceProperty && typeof data.serviceProperty === 'object' ? { serviceProperty: pick(data.serviceProperty, ['address', 'formattedAddress', 'postalCode', 'latitude', 'longitude', 'validated', 'source', 'unit', 'label', 'propertyId', 'accessInstructions']) } : {};
   const area = hasCapability(role, 'jobs.schedule') && data.serviceAreaEligibility ? { serviceAreaEligibility: pick(data.serviceAreaEligibility, ['status', 'settingsRevision', 'serviceCategory', 'purpose', 'checkedAt', 'exceptionId', 'continuedFromServicePlan']) } : {};
   return { id, ...pick(data, JOB_FIELDS), ...operational, dispatchNotes, ...coordinates(data), ...property, ...area,
+    ...(hasCapability(role, 'jobs.schedule') && data.serviceTemplateSelection ? { serviceTemplateSelection: data.serviceTemplateSelection } : {}),
     ...(hasCapability(role, 'jobs.pricing') ? pick(data, [...PRICING_FIELDS, 'invoiceBalance']) : { notes: typeof data.workNotes === 'string' ? data.workNotes : '' }) };
 }
 function projectCustomer(id, data, role) {
@@ -110,7 +112,7 @@ function workDataHandlers(db, config = {}) {
       }
       if (resource === 'managementAttention') {
         if (!hasCapability(scope.role, 'dispatch.manage')) throw new HttpsError('permission-denied', 'Management attention access is required.');
-        const rows = await scoped(db, 'jobs', scope).select('companyId', 'userId', 'customerId', 'customerName', 'customerPhone', 'serviceType', 'serviceCategory', 'address', 'city', 'state', 'zipCode', 'appointmentKind', 'estimateOutcome', 'status', 'date', 'time', 'windowStart', 'windowEnd', 'estimatedDuration', 'duration', 'assignedTo', 'assignedToName', 'reassignmentRequest', 'assignmentNeedsAttention', 'assignmentReview', 'rescheduleRequired', 'schedulingAttention', 'visitEvidence', 'arrivedAt', 'workStartedAt', 'actualStartedAt', 'startedAt', 'deletedAt', 'updatedAt').get();
+        const rows = await scoped(db, 'jobs', scope).select('companyId', 'userId', 'customerId', 'customerName', 'customerPhone', 'serviceType', 'serviceTemplateSelection', 'serviceCategory', 'address', 'city', 'state', 'zipCode', 'appointmentKind', 'estimateOutcome', 'status', 'date', 'time', 'windowStart', 'windowEnd', 'estimatedDuration', 'duration', 'assignedTo', 'assignedToName', 'reassignmentRequest', 'assignmentNeedsAttention', 'assignmentReview', 'rescheduleRequired', 'schedulingAttention', 'visitEvidence', 'arrivedAt', 'workStartedAt', 'actualStartedAt', 'startedAt', 'deletedAt', 'updatedAt').get();
         const source = rows.docs.map(row => ({ id: row.id, ...row.data() }));
         const attention = summarizeManagementAttention(source, { now: Date.now(), timeZone: scope.company?.get('timeZone') });
         const wanted = new Set(Object.values(attention.jobIds).flat());
@@ -216,6 +218,12 @@ function workDataHandlers(db, config = {}) {
       const input = { ...(data.job || {}) };
       const permitted = [...JOB_FIELDS, ...PRICING_FIELDS, 'latitude', 'longitude', 'workNotes'];
       const patch = action === 'assign' ? { assignedTo: data.memberId || null } : pick(input, permitted.filter(key => !['userId', 'companyId', 'createdAt', 'updatedAt', 'assignedToName', 'assignedToUid', 'assignmentNeedsAttention', 'assignmentReview', 'servicePlanId', 'servicePlanDate', 'cancelledAt', 'cancellationReason', 'cancelledBy'].includes(key)));
+      if (Object.hasOwn(input, 'serviceTemplateSelection')) {
+        if (process.env.RL_SERVICE_FORMS_ENABLED !== 'true') throw new HttpsError('failed-precondition', 'Service forms are not enabled for job booking.');
+        const choice = input.serviceTemplateSelection;
+        if (choice !== null && (!choice || typeof choice !== 'object' || Array.isArray(choice) || !Number.isInteger(choice.version) || choice.version < 1)) throw new HttpsError('invalid-argument', 'Choose a valid service template or No template.');
+        patch.serviceTemplateSelection = choice === null ? null : { id: documentId(choice.id, 'template'), version: choice.version };
+      }
       if (patch.status && !['scheduled', 'en-route', 'in-progress', 'completed', 'cancelled'].includes(patch.status)) throw new HttpsError('invalid-argument', 'Invalid job status.');
       if (patch.status === 'cancelled' && !hasCapability(scope.role, 'jobs.cancel')) throw new HttpsError('permission-denied', 'Cancellation access is required.');
       const initial = action === 'create' ? null : await ref.get();
@@ -287,6 +295,25 @@ function workDataHandlers(db, config = {}) {
         }
         await serviceAreas.assertCurrent(tx, area);
         const before = existing.data() || {};
+        const formRef = db.doc(`rlJobServiceForms/${ref.id}`);
+        const hasTemplateChoice = action !== 'delete' && Object.hasOwn(patch, 'serviceTemplateSelection');
+        const currentForm = hasTemplateChoice ? await tx.get(formRef) : null;
+        const currentTemplate = currentForm?.get('template');
+        const existingChoice = before.serviceTemplateSelection || (currentTemplate ? { id: currentTemplate.id, version: currentTemplate.version } : null);
+        const selectionChanged = hasTemplateChoice && JSON.stringify(patch.serviceTemplateSelection) !== JSON.stringify(existingChoice);
+        let selectedTemplate = null;
+        if (patch.serviceTemplateSelection && (selectionChanged || action === 'create')) {
+          const choice = patch.serviceTemplateSelection;
+          selectedTemplate = BUILTINS.find(row => row.id === choice.id && row.version === choice.version);
+          if (!selectedTemplate) {
+            const key = createHash('sha256').update(JSON.stringify([scope.companyId || `solo:${scope.uid}`, choice.id, choice.version])).digest('hex');
+            const published = await tx.get(db.doc(`rlServiceTemplates/${key}`));
+            selectedTemplate = published.get('template');
+          }
+          if (!selectedTemplate) throw new HttpsError('failed-precondition', 'The selected service template is no longer available.');
+          if (BUILTINS.some(row => row.id === choice.id) && !relevantBuiltinTemplates(scope.company?.data(), { ...before, ...patch }).some(row => row.id === choice.id && row.version === choice.version)) throw new HttpsError('failed-precondition', 'The selected template does not match this service.');
+        }
+        if (selectionChanged && (currentForm?.get('responseVersion') || 0) > 0) throw new HttpsError('failed-precondition', 'This service form has saved answers. Preserve its report and use the existing revision workflow before changing the template.');
         if (patch.status === 'completed' && before.status !== 'completed') patch.operationalAlertSnapshot = alertsForJob({ id: ref.id, ...before, ...patch, status: before.status || 'scheduled' }, customer?.data());
         if (before.status === 'cancelled' && patch.status && patch.status !== 'cancelled') throw new HttpsError('failed-precondition', 'A cancelled appointment remains in history. Schedule a new appointment instead of reactivating it.');
         if (action === 'delete') {
@@ -322,6 +349,11 @@ function workDataHandlers(db, config = {}) {
           const changes = Object.keys(patch).filter(key => JSON.stringify(before[key] ?? null) !== JSON.stringify(patch[key])).map(key => ({ field: key, label: key, from: before[key] ?? '', to: patch[key] ?? '' }));
           const revision = { at: updatedAt, by: request.auth.token.name || request.auth.token.email || scope.uid, reason: String(input.revisions?.at(-1)?.reason || '').slice(0, 1000), changes, action };
           tx.update(ref, { ...patch, updatedAt, lastModifiedAt: updatedAt, isModified: true, originalDetails: before.originalDetails || pick(before, [...JOB_FIELDS, ...PRICING_FIELDS]), revisions: [...(Array.isArray(before.revisions) ? before.revisions : []), revision] });
+        }
+        if (selectionChanged || action === 'create' && selectedTemplate) {
+          if (selectedTemplate) tx.set(formRef, { userId: scope.uid, ...(scope.companyId ? { companyId: scope.companyId } : {}), scopeKey: scope.companyId || `solo:${scope.uid}`, jobId: ref.id, template: selectedTemplate, assignmentVersion: (currentForm?.get('assignmentVersion') || 0) + 1, responseVersion: 0, answers: {}, status: 'draft', serviceDate: patch.date || before.date || null, updatedAt });
+          else if (currentForm?.exists) tx.delete(formRef);
+          tx.create(db.collection('rlAudit').doc(), { action: 'service-template.assign', companyId: scope.companyId || null, actorId: scope.uid, jobId: ref.id, templateId: selectedTemplate?.id || null, templateVersion: selectedTemplate?.version || null, createdAt: updatedAt });
         }
         const audit = db.collection('rlAudit').doc();
         tx.create(audit, { action: `job.${action}`, companyId: scope.companyId, actorId: scope.uid, jobId: ref.id, fromMemberId: before.assignedTo || null, toMemberId: patch.assignedTo ?? before.assignedTo ?? null, ...(action === 'cancel' ? { reason: patch.cancellationReason || '' } : {}), createdAt: updatedAt });

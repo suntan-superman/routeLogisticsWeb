@@ -1,9 +1,11 @@
 const { HttpsError } = require('firebase-functions/v2/https');
+const { createHash } = require('node:crypto');
 const { documentId, requireManager, rateLimit } = require('./security');
 const { requireCapability } = require('./access');
 const { version } = require('./offline');
 const { serviceAreaWorkflow, storedGeometry, servicePropertySite } = require('./serviceAreaWorkflows');
 const { calendarDate, normalizeRecurrence, nextRecurrenceDate, firstOccurrenceOnOrAfter, frequencyDaysForRule } = require('./recurrenceRules');
+const { BUILTINS } = require('./serviceForms');
 
 function planDuration(value) {
   const duration = value === undefined ? 1 : Number(value);
@@ -41,6 +43,7 @@ function buildInitialPlan(scope, job, settings = {}) {
     customerId: documentId(job.customerId, 'customer'),
     customerName: String(job.customerName || '').trim().slice(0, 200), customerPhone: String(job.customerPhone || '').trim().slice(0, 100),
     serviceType: String(job.serviceType || 'Service').trim().slice(0, 200), serviceCategory: String(job.serviceCategory || '').trim().slice(0, 200), notes: String(job.notes || '').trim().slice(0, 3000),
+    ...(job.serviceTemplateSelection ? { serviceTemplateSelection: job.serviceTemplateSelection } : {}),
     address: job.serviceProperty?.address || job.address || '', ...storedGeometry(job), ...(servicePropertySite(job) || {}),
     time, estimatedDuration: planDuration(job.estimatedDuration ?? job.duration), price, active: true,
     recurrence, frequencyDays: frequencyDaysForRule(recurrence), nextServiceDate: nextRecurrenceDate(recurrence, job.date),
@@ -107,6 +110,17 @@ async function generateVisit(db, id, expectedDate, authorize = async () => {}, o
     const { date, nextServiceDate } = nextVisit(plan);
     const jobRef = db.collection('jobs').doc(`rl_plan_${id}_${date}`);
     const [existing, customer] = await Promise.all([tx.get(jobRef), tx.get(db.collection('customers').doc(documentId(plan.customerId)))]);
+    let pinnedTemplate = null;
+    if (!existing.exists && plan.serviceTemplateSelection) {
+      const choice = plan.serviceTemplateSelection;
+      pinnedTemplate = BUILTINS.find(row => row.id === choice.id && row.version === choice.version);
+      if (!pinnedTemplate) {
+        const scopeKey = plan.companyId || `solo:${plan.userId}`;
+        const key = createHash('sha256').update(JSON.stringify([scopeKey, choice.id, choice.version])).digest('hex');
+        pinnedTemplate = (await tx.get(db.doc(`rlServiceTemplates/${key}`))).get('template');
+      }
+      if (!pinnedTemplate) throw new HttpsError('failed-precondition', 'The pinned service template version is missing. Management must review this plan.');
+    }
     if (!customer.exists || (plan.companyId ? customer.get('companyId') !== plan.companyId : customer.get('userId') !== plan.userId || customer.get('companyId'))) throw new HttpsError('failed-precondition', 'Customer does not belong to this service plan.');
     const job = {
       userId: plan.userId, ...(plan.companyId ? { companyId: plan.companyId } : {}),
@@ -116,6 +130,7 @@ async function generateVisit(db, id, expectedDate, authorize = async () => {}, o
       ...(servicePropertySite(plan) || {}),
       ...(plan.serviceAreaEligibility ? { serviceAreaEligibility: { ...plan.serviceAreaEligibility, continuedFromServicePlan: id } } : {}),
       appointmentKind: 'service', status: 'scheduled', date, time: plan.time || '09:00', estimatedDuration: planDuration(plan.estimatedDuration ?? plan.duration), totalCost: Number(plan.price || 0), notes: plan.notes || '',
+      ...(plan.serviceTemplateSelection ? { serviceTemplateSelection: plan.serviceTemplateSelection } : {}),
       servicePlanId: id, servicePlanDate: date, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
     };
     let selected;
@@ -130,6 +145,7 @@ async function generateVisit(db, id, expectedDate, authorize = async () => {}, o
       Object.assign(job, { assignedTo: selected.assignedTo || null, assignedToName: selected.assignedToName || '', assignedToUid: selected.assignedToUid || null, assignmentNeedsAttention: selected.assignmentNeedsAttention === true, ...(selected.assignmentReview ? { assignmentReview: selected.assignmentReview } : {}), ...(selected.schedulingAttention ? { schedulingAttention: selected.schedulingAttention, rescheduleRequired: true } : {}) });
       scheduling.commit(tx, selected);
       tx.create(jobRef, job);
+      if (pinnedTemplate) tx.create(db.doc(`rlJobServiceForms/${jobRef.id}`), { userId: plan.userId, ...(plan.companyId ? { companyId: plan.companyId } : {}), scopeKey: plan.companyId || `solo:${plan.userId}`, jobId: jobRef.id, template: pinnedTemplate, assignmentVersion: 1, responseVersion: 0, answers: {}, status: 'draft', serviceDate: date, updatedAt: job.createdAt });
     }
     tx.update(ref, { nextServiceDate, lastJobId: jobRef.id, lastGeneratedFor: date, updatedAt: new Date().toISOString(), ...(selected ? { assignmentNeedsAttention: selected.assignmentNeedsAttention === true, assignmentReview: selected.assignmentReview || null } : {}) });
     return { jobId: jobRef.id, nextServiceDate };

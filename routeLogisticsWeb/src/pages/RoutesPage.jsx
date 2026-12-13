@@ -14,6 +14,7 @@ import { currentOrNextJob, serviceVehicleMarkerElement, teamLocationPopupElement
 import { useAuth } from '../contexts/AuthContext';
 import { clampMapHeight, mapHeightBounds, readRouteLayout, routeLayoutKey } from '../utils/routeLayout';
 import { technicianDisplayName } from '../utils/technicianDisplayName';
+import { useScopedScreenPreferences } from '../hooks/useScopedScreenPreferences';
 const call = (name, data) => callWorkspace(name, data);
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const layoutStorage = () => { try { return window.localStorage; } catch { return null; } };
@@ -29,10 +30,15 @@ function routeMarker(label, kind) {
 function RoutePlanner({ initialMemberId = '', initialDate = today() }) {
   const { company, currentUser } = useAuth();
   const layoutKey = routeLayoutKey(currentUser?.uid, company?.id);
+  const [routePreferences, setRoutePreferences, resetRoutePreferences] = useScopedScreenPreferences(`${currentUser?.uid || ''}:${company?.id || ''}`, 'daily-routes', { memberId: initialMemberId, date: initialDate }, { memberId: value => typeof value === 'string' && value.length <= 120, date: value => /^\d{4}-\d{2}-\d{2}$/.test(value) });
   const [layout, setLayout] = useState(() => readRouteLayout(layoutStorage(), layoutKey, window.innerHeight));
   const [warningsOpen, setWarningsOpen] = useState(false);
   const drag = useRef(null);
-  const [memberId, setMemberId] = useState(initialMemberId), [date, setDate] = useState(initialDate);
+  const { memberId, date } = routePreferences;
+  const setMemberId = value => setRoutePreferences({ memberId: value });
+  const setMemberIdRef = useRef(setMemberId);
+  setMemberIdRef.current = setMemberId;
+  const setDate = value => setRoutePreferences({ date: value });
   const teamQuery = useWorkspaceQuery(['team'], () => call('rlGetRoutingTeam'));
   const locationsQuery = useWorkspaceQuery(['team-locations'], () => call('rlGetTeamLocations'), { enabled: false });
   const team = teamQuery.data?.team || [];
@@ -76,9 +82,10 @@ function RoutePlanner({ initialMemberId = '', initialDate = today() }) {
   useEffect(() => {
     const data = teamQuery.data;
     if (!data) return;
-    setMemberId(current => current || data.team[0]?.id || '');
+    if (memberId && !data.team.some(member => member.id === memberId)) setMemberIdRef.current(data.team[0]?.id || '');
+    else if (!memberId) setMemberIdRef.current(data.team[0]?.id || '');
     if (!touched.current && !editor.current.stops.length) setStartAddress(data.startAddress || '');
-  }, [teamQuery.data]);
+  }, [teamQuery.data, memberId]);
   useEffect(() => { const lifecycle = generation; return () => { lifecycle.current++; detailWindow.current?.close(); overlays.current.forEach((item) => { if (item.setMap) item.setMap(null); else item.map = null; }); }; }, []);
   const applyRoute = useCallback(data => {
     const state = editor.current, order = data.saved?.jobIds || [];
@@ -171,7 +178,7 @@ function RoutePlanner({ initialMemberId = '', initialDate = today() }) {
     finally { saving.current = false; if (ticket === generation.current) setBusy(false); }
   };
   return <div className="space-y-3">
-    <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-2xl font-bold">Daily routes</h1><button type="button" onClick={resetLayout} className="min-h-10 rounded border px-3 text-sm">Reset layout</button></div>
+    <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-2xl font-bold">Daily routes</h1><div className="flex gap-2"><button type="button" onClick={() => { reset(); resetRoutePreferences(); }} className="min-h-10 rounded border px-3 text-sm">Reset filters</button><button type="button" onClick={resetLayout} className="min-h-10 rounded border px-3 text-sm">Reset layout</button></div></div>
     <div className="flex flex-wrap items-end gap-3"><label>Technician<SelectControl className="block rounded border-gray-300" value={memberId} disabled={busy} onChange={async (e) => { const value = e.target.value; if (!changed || await confirmDiscard()) { reset(); setMemberId(value); } }}>{team.map((m) => <option key={m.id} value={m.id}>{technicianDisplayName(m)}</option>)}</SelectControl></label><label>Service date<input className="block rounded border-gray-300" type="date" value={date} disabled={busy} onChange={async (e) => { const value = e.target.value; if (!changed || await confirmDiscard()) { reset(); setDate(value); } }} /></label><button disabled={busy || !memberId} onClick={load} className="rounded bg-primary-600 px-4 py-2 text-white disabled:opacity-50">Load jobs</button></div>
     <div className="rounded border bg-white px-4 py-3"><label className="block text-sm font-medium">Start address<input className="mt-1 w-full rounded border-gray-300" value={startAddress} maxLength={500} onChange={(e) => { touched.current = true; setStartAddress(e.target.value); clearRoute(); }} disabled={busy} placeholder="Leave empty to start at the first job" /></label><div className="mt-2 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm"><label className="inline-flex min-h-10 items-center gap-2"><input type="checkbox" checked={returnToStart} onChange={(e) => { touched.current = true; setReturnToStart(e.target.checked); clearRoute(); }} disabled={busy || !startAddress.trim()} /> Return to start</label><label className="inline-flex min-h-10 items-center gap-2"><input type="checkbox" checked={keepAppointments} onChange={(e) => { touched.current = true; setKeepAppointments(e.target.checked); clearRoute(); }} disabled={busy} /> Keep appointment order</label><div className="flex min-h-10 items-center gap-2"><span className="font-medium">Depart</span><TimeSelect label="Depart" hideLabel value={startTime} onChange={time => { touched.current = true; setStartTime(time); clearRoute(); }} disabled={busy} className="w-40" /></div></div><p className="mt-1 text-xs text-gray-600">{keepAppointments ? 'Travel estimates exclude service time.' : 'Optimizing stop order may shorten the route but conflict with scheduled appointment times. Review warnings before saving.'}</p></div>
     <div className="flex flex-wrap items-center gap-3"><button disabled={busy || !chosen.length} onClick={calculate} className="rounded bg-primary-600 px-4 py-2 text-white disabled:opacity-50">{busy ? 'Working…' : 'Calculate route'}</button><button disabled={busy || !changed || !chosen.length || chosen.length > 25} onClick={save} className="rounded border px-4 py-2 disabled:opacity-50">Save stop order</button>{Array.from({ length: Math.ceil(chosen.length / 4) }, (_, i) => <a key={i} href={googleNavigation(chosen.slice(i * 4, i * 4 + 4))} target="_blank" rel="noreferrer" className="self-center underline">Navigate stops {i * 4 + 1}–{Math.min(chosen.length, i * 4 + 4)}</a>)}</div>

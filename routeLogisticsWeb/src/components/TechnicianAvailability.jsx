@@ -30,7 +30,22 @@ export default function TechnicianAvailability({ companyId, memberId = '', membe
       const label = name;
       return { id: member.id, name, email, label, role: member.role, fieldWorkEnabled: member.fieldWorkEnabled !== false && member.availability?.fieldWorkEnabled !== false };
     });
-    return [...new Map(rows.map(member => [member.id, member])).values()];
+    const unique = [...new Map(rows.map(member => [member.id, member])).values()];
+    const nameCounts = new Map();
+    unique.forEach(member => nameCounts.set(member.name, (nameCounts.get(member.name) || 0) + 1));
+    const roleCounts = new Map();
+    unique.forEach(member => { const key = `${member.name}:${member.role}`; roleCounts.set(key, (roleCounts.get(key) || 0) + 1); });
+    const duplicateNumbers = new Map();
+    for (const member of unique) {
+      const key = `${member.name}:${member.role}`;
+      if (roleCounts.get(key) > 1 && !duplicateNumbers.has(key)) {
+        [...unique].filter(other => `${other.name}:${other.role}` === key).sort((a, b) => a.id.localeCompare(b.id))
+          .forEach((other, index) => duplicateNumbers.set(other.id, index + 1));
+      }
+    }
+    return unique.map(member => ({ ...member, label: nameCounts.get(member.name) > 1
+      ? `${member.name} · ${member.role === 'manager' ? 'Manager' : member.role === 'owner' ? 'Owner' : 'Technician'}${duplicateNumbers.has(member.id) ? ` ${duplicateNumbers.get(member.id)}` : ''}`
+      : member.name }));
   }, [rosterQuery.data]);
   knownMembers.forEach(member => labels.current.values.set(member.id, member.label));
   const rosterCurrent = !!rosterQuery.data, rosterLoading = rosterQuery.isPending && !rosterCurrent;

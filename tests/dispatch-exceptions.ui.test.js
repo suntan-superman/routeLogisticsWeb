@@ -15,8 +15,11 @@ const importer = name => {
   if (name.endsWith('/MapResizeHandle')) return { __esModule: true, default: () => null };
   if (name.endsWith('/DispatchAppointmentChange')) return { __esModule: true, default: props => { env.change = props; return React.createElement('aside', { 'aria-label': 'Pending appointment change' }, 'Review before saving'); } };
   if (name.endsWith('/technicianDisplayName')) return { technicianDisplayName: (row, fallback = 'Technician') => row?.name || row?.assignedToName || row?.email || fallback };
+  if (name.endsWith('/utils/quarterHours')) return { formatClockTime: value => value };
   if (name === 'react') return React;
   if (name.endsWith('/AppointmentKindBadge')) return { __esModule: true, default: () => null };
+  if (name.endsWith('/JobStatusBadge')) return { __esModule: true, default: ({ status }) => React.createElement('span', null, status) };
+  if (name.endsWith('/useScopedScreenPreferences')) return { useScopedScreenPreferences: (_scope, _screen, defaults) => { const [value, setValue] = React.useState(defaults); return [value, patch => setValue(previous => ({ ...previous, ...patch })), () => setValue(defaults)]; } };
   if (name.endsWith('/NoteVisibilityBadge')) return { __esModule: true, default: ({ audience }) => React.createElement('span', { 'aria-label': audience === 'management' ? 'Management only' : audience === 'customer' ? 'Customer-facing' : 'Internal — management and assigned technicians' }) };
   if (name.endsWith('/appointmentKind')) return { isEstimateVisit: job => job?.appointmentKind === 'estimate_visit', estimateOutcomeLabel: () => '' };
   if (name.endsWith('/JobWorkDetails')) { const value = { exports: {} }; new Function('React', 'require', 'module', 'exports', transformSync(fs.readFileSync(path.resolve(__dirname, '../routeLogisticsWeb/src/components/JobWorkDetails.jsx'), 'utf8'), { loader: 'jsx', format: 'cjs' }).code)(React, importer, value, value.exports); return value.exports; }

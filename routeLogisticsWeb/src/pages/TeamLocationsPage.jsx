@@ -105,7 +105,7 @@ function TeamLocationsWorkspace() {
     } catch (failure) { if (ticket === generation.current) { setError(failure.message); toast.error(failure.message || 'Location policy could not be saved.'); } }
     finally { saving.current = false; if (ticket === generation.current) setBusy(false); }
   };
-  return <div className="space-y-5">
+  return <div className="space-y-5 pb-24">
     <h1 className="text-2xl font-bold">Team shifts and locations</h1>
     <p>On-duty staff share their position between jobs as well as during visits. Shift status is separate from GPS freshness. Mobile updates target every {policy.intervalMinutes} minutes; device permissions and operating-system scheduling can delay them.</p>
     <p className="text-sm text-gray-600">Staff explicitly start and end shifts in the mobile app. A shift lasts at most {policy.maxShiftHours || 12} hours. This page refreshes every 30 seconds.</p>

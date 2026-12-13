@@ -60,7 +60,7 @@ test('estimate tabs isolate controls and preserve the server version', async ({ 
   await page.getByRole('button', { name: 'Open estimate' }).first().click();
   await expect(page.getByRole('tab', { name: /Details/ })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('tab', { name: /Scope & Pricing/ }).click();
-  await expect(page.getByRole('heading', { name: 'Labor and materials' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Pricing line items' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Customer or prospect' })).toHaveCount(0);
   await page.getByRole('tab', { name: /Photos/ }).click();
   await expect(page.getByRole('heading', { name: /Work photos/ })).toBeVisible();

@@ -39,7 +39,7 @@ function formView(form) { return form ? { template: form.template, assignmentVer
 function serviceFormsHandler(db, { enabled = () => false, now = () => new Date().toISOString() } = {}) {
   return async request => {
     const data = request.data || {}, action = data.action;
-    const manage = ['publish','assign'].includes(action);
+    const manage = ['publish','assign','setDefault'].includes(action);
     const scope = await requireCapability(db, request, manage ? 'jobs.schedule' : action === 'save' ? 'jobs.work' : 'jobs.read');
     await rateLimit(db, 'service-forms', scope.uid, 90);
     const scopeKey = scope.companyId || `solo:${scope.uid}`, scopeFields = { userId: scope.uid, ...(scope.companyId ? { companyId: scope.companyId } : {}), scopeKey };
@@ -52,8 +52,8 @@ function serviceFormsHandler(db, { enabled = () => false, now = () => new Date()
         if (member.get('uid') !== scope.uid || member.get('companyId') !== scope.companyId || member.get('role') !== scope.role || member.get('status') !== 'active') throw new HttpsError('permission-denied', 'Your current membership no longer permits this service operation.');
       }
     };
-    if (!['catalog','read','publish','assign','save'].includes(action)) throw new HttpsError('invalid-argument', 'Choose a service-template action.');
-    if (['publish','assign','save'].includes(action) && !enabled()) throw new HttpsError('failed-precondition', 'Service forms are not enabled yet. Existing work and chemical records are unchanged.');
+    if (!['catalog','read','publish','assign','setDefault','save'].includes(action)) throw new HttpsError('invalid-argument', 'Choose a service-template action.');
+    if (['publish','assign','setDefault','save'].includes(action) && !enabled()) throw new HttpsError('failed-precondition', 'Service forms are not enabled yet. Existing work and chemical records are unchanged.');
     if (action === 'catalog') {
       let job = null;
       if (data.jobId) {
@@ -62,7 +62,29 @@ function serviceFormsHandler(db, { enabled = () => false, now = () => new Date()
       }
       const heads = hasCapability(scope.role, 'jobs.schedule') ? await db.collection('rlServiceTemplateHeads').where('scopeKey', '==', scopeKey).limit(100).get() : { docs: [] };
       const builtins = relevantBuiltinTemplates(scope.company?.data(), job?.data());
-      return { enabled: enabled(), templates: [...builtins, ...heads.docs.map(row => row.get('template')).filter(Boolean)] };
+      return { enabled: enabled(), templates: [...builtins, ...heads.docs.map(row => row.get('template')).filter(Boolean)], defaults: scope.company?.get('serviceTemplateDefaults') || {} };
+    }
+    if (action === 'setDefault') {
+      if (!scope.companyId) throw new HttpsError('failed-precondition', 'Choose a company workspace.');
+      const serviceType = String(data.serviceType || '').trim();
+      if (!serviceType || serviceType.length > 120 || /[.\/\[\]*`]/.test(serviceType)) throw new HttpsError('invalid-argument', 'Choose a valid service type.');
+      const selection = data.template === null ? null : { id: documentId(data.template?.id), version: Number(data.template?.version) };
+      const template = selection && (BUILTINS.find(row => row.id === selection.id && row.version === selection.version)
+        || (await db.doc(`rlServiceTemplates/${hash([scopeKey, selection.id, selection.version])}`).get()).get('template'));
+      if (selection && (!template || !Number.isInteger(selection.version) || selection.version < 1)) throw new HttpsError('invalid-argument', 'Choose an available template version.');
+      const companyRef = db.doc(`companies/${scope.companyId}`);
+      await db.runTransaction(async tx => {
+        await recheck(tx);
+        const company = await tx.get(companyRef);
+        const services = [...(company.get('serviceCategories') || []), ...(company.get('services') || [])].map(row => typeof row === 'string' ? row : row?.name).filter(Boolean);
+        if (services.length && !services.some(row => row.toLocaleLowerCase() === serviceType.toLocaleLowerCase())) throw new HttpsError('failed-precondition', 'Choose a service in this company’s catalog.');
+        if (template && BUILTINS.some(row => row.id === template.id) && !relevantBuiltinTemplates(company.data(), { serviceType }).some(row => row.id === template.id)) throw new HttpsError('failed-precondition', 'Choose a template suitable for this service.');
+        const defaults = { ...(company.get('serviceTemplateDefaults') || {}) };
+        if (selection) defaults[serviceType] = selection; else delete defaults[serviceType];
+        tx.update(companyRef, { serviceTemplateDefaults: defaults });
+        tx.create(db.collection('rlAudit').doc(), { action: 'service-template.default', ...scopeFields, actorId: scope.uid, serviceType, template: selection, createdAt: now() });
+      });
+      return { serviceType, template: selection };
     }
     if (action === 'publish') {
       let template; try { template = validateTemplate(data.template); } catch (error) { invalid(error); }

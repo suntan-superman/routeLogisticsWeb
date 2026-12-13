@@ -68,11 +68,11 @@ export default function DeleteAccountSettings() {
       }
     } finally { deleting.current = false; if (mounted.current) setBusy(false); }
   };
-  return <GlassCard>
-    <Text style={{ color: palette.text, fontSize: 17, fontWeight: '700' }}>Delete account</Text>
+  return <GlassCard style={{ borderColor: palette.danger, backgroundColor: `${palette.danger}12` }}>
+    <Text style={{ color: palette.danger, fontSize: 17, fontWeight: '700' }}>Danger Zone · Delete account</Text>
     {step === 'deleted' ? <Text accessibilityLiveRegion="polite" style={{ color: palette.accent }}>{completionMessage}</Text> : <>
       <Text style={{ color: palette.secondary, lineHeight: 21 }}>Permanently delete your personal Route Logistics account and sign-in access on web and mobile.</Text>
-      {step === 'closed' ? <GlassButton secondary title="Delete my account" icon="trash-outline" onPress={review} /> : <View style={{ gap: 12 }}>
+      {step === 'closed' ? <GlassButton destructive title="Delete my account" icon="trash-outline" onPress={review} /> : <View style={{ gap: 12 }}>
         <Text style={{ color: palette.text, fontWeight: '700' }}>{cleanupPending ? 'Finish clearing this device' : step === 'review' ? 'Review account deletion' : 'Confirm permanent deletion'}</Text>
         <Text style={{ color: palette.secondary, lineHeight: 21 }}>Account: {user?.email}</Text>
         <Text style={{ color: palette.secondary, lineHeight: 21 }}>Your personal profile, device registrations, location-sharing access, and Route Logistics login will be removed. Company-owned customers, jobs, invoices, photos, and service history remain with the company.</Text>
@@ -87,7 +87,7 @@ export default function DeleteAccountSettings() {
           <GlassInput label="Type your full email address" value={emailConfirmation} onChangeText={setEmailConfirmation} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="off" textContentType="none" importantForAutofill="no" maxLength={254} editable={!busy} />
           <GlassInput label="Type DELETE to confirm" value={confirmation} onChangeText={setConfirmation} autoCapitalize="characters" autoCorrect={false} editable={!busy} />
           {!!pendingWork && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}><Text style={{ color: palette.text, lineHeight: 21, flex: 1 }}>I agree to permanently discard the unsynced edits and photos on this device.</Text><Switch accessibilityLabel="Discard unsynced work on this device" value={discard} disabled={busy} onValueChange={setDiscard} trackColor={{ false: palette.border, true: palette.button }} thumbColor="#FFFFFF" /></View>}
-          <GlassButton title="Permanently delete my account" icon="trash-outline" busy={busy} disabled={!canDelete} onPress={submit} />
+          <GlassButton destructive title="Permanently delete my account" icon="trash-outline" busy={busy} disabled={!canDelete} onPress={submit} />
         </>}
         {cleanupPending && <><Text style={{ color: palette.danger, lineHeight: 21 }}>Your deletion request is already accepted and account access is revoked. It cannot be cancelled. Retry only removes this account’s remaining saved data from this device.</Text><GlassButton title="Retry device cleanup" busy={busy} disabled={!canDelete} onPress={submit} /></>}
         {!!error && <Text accessibilityRole="alert" style={{ color: palette.danger, lineHeight: 21 }}>{error}</Text>}

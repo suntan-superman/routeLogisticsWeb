@@ -19,6 +19,8 @@ import ServicePropertyDirectory from './ServicePropertyDirectory';
 import { estimateOutcomes } from '../utils/appointmentKind';
 import NoteVisibilityBadge from './NoteVisibilityBadge';
 import { useConfirm } from './ConfirmProvider';
+import { callWorkspace } from '../services/workspaceApi';
+import { useWorkspaceQuery } from '../hooks/useWorkspaceQuery';
 
 const todayStr = () => {
   const d = new Date();
@@ -38,6 +40,7 @@ const emptyForm = (defaults, job) => (job ? {
   inquiryId: job.inquiryId || '',
   servicePropertyId: job.servicePropertyId || '',
   serviceType: job.serviceType || '',
+  serviceTemplateChoice: job.serviceTemplateSelection ? JSON.stringify(job.serviceTemplateSelection) : '',
   date: job.date || todayStr(),
   time: job.time || '09:00',
   estimatedDuration: String(job.estimatedDuration ?? job.duration ?? '1'),
@@ -53,6 +56,7 @@ const emptyForm = (defaults, job) => (job ? {
   inquiryId: '',
   servicePropertyId: '',
   serviceType: '',
+  serviceTemplateChoice: '',
   date: todayStr(),
   time: '09:00',
   estimatedDuration: '1',
@@ -81,6 +85,17 @@ const JobFormModal = ({ customers, defaults, job: initialJob, onClose, onCreated
   const isEdit = !!job;
   const initialCustomer = !job && customers.find(customer => customer.id === defaults?.customerId);
   const [form, setForm] = useState(() => emptyForm(defaults, job));
+  const templateCatalog = useWorkspaceQuery(['service-forms', 'catalog'], () => callWorkspace('rlServiceForms', { action: 'catalog' }), { enabled: !!company?.id && !!can?.('jobs.schedule') });
+  const existingServiceForm = useWorkspaceQuery(['service-forms', 'job', job?.id], () => callWorkspace('rlServiceForms', { action: 'read', jobId: job.id }), { enabled: !!company?.id && !!job?.id && !job.serviceTemplateSelection && !!can?.('jobs.schedule') });
+  const availableTemplates = useMemo(() => templateCatalog.data?.templates || [], [templateCatalog.data?.templates]);
+  const templateTouched = useRef(false);
+  useEffect(() => {
+    const template = existingServiceForm.data?.form?.template;
+    if (!job || job.serviceTemplateSelection || !template || templateTouched.current) return;
+    const choice = JSON.stringify({ id: template.id, version: template.version });
+    setForm(previous => ({ ...previous, serviceTemplateChoice: choice }));
+    setSavedForm(previous => JSON.stringify({ ...JSON.parse(previous), serviceTemplateChoice: choice }));
+  }, [job, existingServiceForm.data]);
   const [property, setProperty] = useState(() => propertyFor(job || defaults, initialCustomer, company?.serviceCategories)), [savedProperty, setSavedProperty] = useState(() => propertySnapshot(propertyFor(job || defaults, initialCustomer, company?.serviceCategories)));
   const initialCustomerPending = useRef(!job && !!defaults?.customerId && !initialCustomer && !propertyFor(defaults).address);
   const [serviceAreaPolicy, setServiceAreaPolicy] = useState(null);
@@ -117,16 +132,28 @@ const JobFormModal = ({ customers, defaults, job: initialJob, onClose, onCreated
     }
     return options;
   }, [serviceCatalog, form.serviceType, isEdit, estimateVisit, inquiryLinked]);
+  useEffect(() => {
+    if (job || templateTouched.current || !templateCatalog.data?.enabled || !form.serviceType) return;
+    const choice = templateCatalog.data.defaults?.[form.serviceType];
+    if (!choice || !availableTemplates.some(row => row.id === choice.id && row.version === choice.version)) return;
+    setForm(previous => previous.serviceTemplateChoice ? previous : { ...previous, serviceTemplateChoice: JSON.stringify(choice) });
+  }, [job, templateCatalog.data, form.serviceType, availableTemplates]);
+  const chosenTemplate = availableTemplates.find(row => JSON.stringify({ id: row.id, version: row.version }) === form.serviceTemplateChoice);
   const compactInquirySchedule = !isEdit && inquiryLinked && estimateVisit;
   const canSaveCustomerAddress = !!can?.('customers.manage') && !!selectedCustomer && !!currentAddress.trim() && currentAddress.trim() !== selectedCustomerAddress.trim();
-  const alive = useRef(false), savingRef = useRef(false), closing = useRef(false);
+  const alive = useRef(false), savingRef = useRef(false), closing = useRef(false), saveSucceeded = useRef(false);
   const addressEditCustomer = useRef(null);
   const propertyChanged = propertySnapshot(property) !== savedProperty;
   const locationChanged = propertyChanged || isEdit && form.customerId !== job.customerId;
   const formDirty = formSnapshot(form) !== savedForm || propertyChanged || saveCustomerAddress || repeatSnapshot !== savedRepeat;
   const warnDirty = formDirty || !!reason.trim();
   const canSubmit = isEdit ? formDirty : !!form.customerId && !!form.serviceType.trim() && !!form.date && !!form.time && (!company?.id || !!serviceAreaPolicy);
-  const {confirmDiscard} = useUnsavedChanges(warnDirty,{message:'You have unsaved job details. Leave without saving them?'});
+  const savedValues = JSON.parse(savedForm);
+  const visibleFields = { serviceType: 'Service type', serviceTemplateChoice: 'Service checklist', date: 'Date', time: 'Start time', estimatedDuration: 'Duration', assignedTo: 'Technician', priority: 'Priority', totalCost: 'Price' };
+  const changes = Object.entries(visibleFields).filter(([field]) => String(savedValues[field] ?? '') !== String(form[field] ?? '')).map(([field, fieldLabel]) => ({ label: fieldLabel, from: ['serviceTemplateChoice','assignedTo','totalCost'].includes(field) ? 'Saved value' : savedValues[field] || 'Empty', to: field === 'serviceTemplateChoice' ? chosenTemplate?.name || 'No template' : ['assignedTo','totalCost'].includes(field) ? 'Changed value' : form[field] || 'Empty' }));
+  if (propertyChanged) changes.push({ label: 'Service property', from: 'Previous property', to: 'Changed property' });
+  if (reason.trim()) changes.push({ label: 'Change note', from: 'Empty', to: 'Entered' });
+  const {confirmDiscard} = useUnsavedChanges(warnDirty,{message:'You have unsaved job details. Leave without saving them?', changes, save: async () => { saveSucceeded.current = false; await submit({ preventDefault() {} }); return saveSucceeded.current; }});
   const requestClose = useCallback(async()=>{if(savingRef.current||closing.current)return;closing.current=true;try{if(!warnDirty||await confirmDiscard())onClose();}finally{closing.current=false;}},[warnDirty,confirmDiscard,onClose]);
   const selectTab = next => { if (!jobTabs.some(([key]) => key === next)) return; setActiveTab(next); if (bodyScroll.current) bodyScroll.current.scrollTop = 0; };
   const onTabKeyDown = (event, key) => { const index = jobTabs.findIndex(([candidate]) => candidate === key); const next = event.key === 'ArrowRight' ? (index + 1) % jobTabs.length : event.key === 'ArrowLeft' ? (index + jobTabs.length - 1) % jobTabs.length : event.key === 'Home' ? 0 : event.key === 'End' ? jobTabs.length - 1 : -1; if (next < 0) return; event.preventDefault(); const target = jobTabs[next][0]; selectTab(target); document.getElementById?.(`job-form-tab-${target}`)?.focus(); };
@@ -166,6 +193,10 @@ const JobFormModal = ({ customers, defaults, job: initialJob, onClose, onCreated
     if (field === 'serviceType') {
       const category = catalogCategory(value, company?.serviceCategories);
       setProperty(previous => ({ ...previous, serviceCategory: category, exceptionId: null, confirmed: false }));
+      if (!isEdit && !templateTouched.current) {
+        const choice = templateCatalog.data?.defaults?.[value];
+        setForm(previous => ({ ...previous, serviceTemplateChoice: choice ? JSON.stringify(choice) : '' }));
+      }
     }
     setPastAck(false);
     setForm((f) => ({ ...f, [field]: value, ...(field === 'appointmentKind' && value === 'estimate_visit' ? { totalCost: '0' } : {}), ...(field === 'address' ? { servicePropertyId: '' } : {}) }));
@@ -198,6 +229,7 @@ const JobFormModal = ({ customers, defaults, job: initialJob, onClose, onCreated
 
   const submit = async (e) => {
     e.preventDefault();
+    saveSucceeded.current = false;
     if(savingRef.current || !canSubmit)return;
     const customer = customers.find((c) => c.id === form.customerId);
     if (!customer) return showRequired('Select a customer.', 'property');
@@ -235,6 +267,7 @@ const JobFormModal = ({ customers, defaults, job: initialJob, onClose, onCreated
       customerName: customer.name,
       customerPhone: customer.phone || '',
       serviceType: form.serviceType.trim(),
+      ...(templateCatalog.data?.enabled && (form.serviceTemplateChoice || templateTouched.current || !!job?.serviceTemplateSelection) ? { serviceTemplateSelection: form.serviceTemplateChoice ? JSON.parse(form.serviceTemplateChoice) : null } : {}),
       date: form.date,
       time: form.time,
       estimatedDuration: duration,
@@ -281,6 +314,7 @@ const JobFormModal = ({ customers, defaults, job: initialJob, onClose, onCreated
     } } catch(error) { if(alive.current) { setAddressValidation(error.addressValidation || null); if (error.scheduling) setSchedulingError({ fingerprint: requestedSchedule, result: error.scheduling }); showRequired(error.message || 'Unable to save this job. Your changes are available to retry.', error.scheduling ? 'schedule' : error.addressValidation ? 'property' : activeTab); }return; }
     finally { savingRef.current=false;if(alive.current)setSaving(false); }
     const keepOpen = !!addressWarning && !!saved?.id;
+    saveSucceeded.current = true;
     if (saved?.id) setPersistedJob(saved);
     setPastAck(false); setAddressEditing(false); addressEditCustomer.current = null;
     setSavedWarning(keepOpen ? addressWarning : ''); setFormError('');
@@ -317,6 +351,11 @@ const JobFormModal = ({ customers, defaults, job: initialJob, onClose, onCreated
           {!compactInquirySchedule && <div>
             <ThemedSelect label="Service type" required value={form.serviceType} options={serviceTypeOptions} onChange={value => set('serviceType', value)} disabled={saving || !serviceTypeOptions.length} placeholder={serviceTypeOptions.length ? 'Choose a company service…' : 'No company services configured'} />
             {!serviceCatalog.length && <p className="mt-1 text-sm text-amber-700">Add services in Company Settings before scheduling a service job.</p>}
+          </div>}
+          {templateCatalog.data?.enabled && !estimateVisit && <div className="space-y-2">
+            <ThemedSelect label="Service checklist template" value={form.serviceTemplateChoice} options={[{ value: '', label: 'No template' }, ...availableTemplates.map(template => ({ value: JSON.stringify({ id: template.id, version: template.version }), label: `${template.name || template.title || template.id} · v${template.version}` }))]} onChange={value => { templateTouched.current = true; set('serviceTemplateChoice', value); }} disabled={saving} />
+            <p className="text-xs text-gray-600">Select a checklist for this job or keep No template. Saved answers cannot be replaced by changing a template.</p>
+            {!!form.serviceType && !!form.serviceTemplateChoice && <button type="button" className="text-sm font-medium text-primary-700 underline" disabled={saving} onClick={async () => { try { await callWorkspace('rlServiceForms', { action: 'setDefault', serviceType: form.serviceType, template: JSON.parse(form.serviceTemplateChoice) }); await templateCatalog.refetch(); toast.success(`Default template saved for ${form.serviceType}.`); } catch (error) { toast.error(error.message || 'Could not save the service default.'); } }}>Use as default for {form.serviceType}</button>}
           </div>}
 
           <div ref={propertyPanel}>
@@ -377,6 +416,7 @@ const JobFormModal = ({ customers, defaults, job: initialJob, onClose, onCreated
               <dl className="mt-2 grid gap-x-5 gap-y-2 sm:grid-cols-2">
                 <div><dt className="text-gray-500">Customer</dt><dd className="font-medium">{selectedCustomer?.name || 'Choose a customer'}</dd></div>
                 <div><dt className="text-gray-500">Service</dt><dd className="font-medium">{form.serviceType || 'Choose a service'}</dd></div>
+                <div><dt className="text-gray-500">Service checklist</dt><dd className="font-medium">{chosenTemplate ? `${chosenTemplate.name || chosenTemplate.title || chosenTemplate.id} · v${chosenTemplate.version}` : 'No template'}</dd></div>
                 <div><dt className="text-gray-500">Property</dt><dd className="font-medium">{currentAddress || 'Choose a property'}</dd></div>
                 <div><dt className="text-gray-500">Schedule</dt><dd className="font-medium">{form.date || 'Choose a date'} · {form.time || 'Choose a time'}</dd></div>
                 <div><dt className="text-gray-500">Technician</dt><dd className="font-medium">{form.assignedTo ? selectedTechnicianName || (job?.assignedToName && job.assignedTo === form.assignedTo ? job.assignedToName : 'Assigned technician selected') : 'Unassigned'}</dd></div>

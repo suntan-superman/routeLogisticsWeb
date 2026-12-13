@@ -75,7 +75,7 @@ const JobPhotos = ({ job }) => {
                 <button
                   type="button"
                   onClick={() => remove(photo)}
-                  className="mt-2 rounded border border-red-300 px-2 py-1 text-xs text-red-700 hover:bg-red-50"
+                  className="btn-danger mt-2 min-h-10 rounded px-3 py-1 text-xs"
                   aria-label="Delete photo"
                 >
                   Delete photo

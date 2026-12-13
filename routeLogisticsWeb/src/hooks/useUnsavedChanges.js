@@ -9,12 +9,14 @@ function useProtection() {
 }
 
 // Register each form independently; one provider owns navigation protection.
-export function useUnsavedChanges(isDirty, { message, scope } = {}) {
+export function useUnsavedChanges(isDirty, { message, scope, changes, save } = {}) {
   const { register, unregister, confirmDiscard } = useProtection();
   const registration = useRef(Symbol('unsaved form'));
+  const details = useRef(null);
+  details.current = { changes, save };
   useEffect(() => {
     const key = registration.current;
-    register(key, !!isDirty, message, scope);
+    register(key, !!isDirty, message, scope, () => details.current);
     return () => unregister(key);
   }, [register, unregister, isDirty, message, scope]);
   const scopedConfirm = useMemo(() => scope === undefined ? confirmDiscard : () => confirmDiscard(scope), [confirmDiscard, scope]);

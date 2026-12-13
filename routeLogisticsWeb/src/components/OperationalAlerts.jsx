@@ -64,12 +64,14 @@ export default function OperationalAlerts({ target, customerId, propertyId, jobI
     } catch (failure) { setError(failure.message || 'Alert was not saved.'); }
     finally { setSaving(false); }
   };
-  return <section aria-label={target === 'property' ? 'Service property alerts' : 'Job alerts'} className="space-y-3 rounded-lg border border-amber-200 bg-amber-50/40 p-4 text-gray-900">
+  const active = alerts.filter(row => row.active);
+  const urgent = active.some(row => ['important', 'critical'].includes(row.severity));
+  return <section aria-label={target === 'property' ? 'Service property alerts' : 'Job alerts'} className={`space-y-3 rounded-lg border p-4 text-gray-900 ${urgent ? 'border-amber-300 bg-amber-50/40' : 'border-gray-200 bg-white'}`}>
     <div className="flex items-center justify-between gap-3"><h4 className="font-semibold">{target === 'property' ? 'Service property alerts' : 'Job alerts'}</h4><button type="button" className="text-sm text-primary-700 underline" onClick={refresh} disabled={loading}>Refresh alerts</button></div>
     <p className="text-xs text-gray-600">Internal staff guidance. Only Critical alerts require technician acknowledgment for each assigned visit; Important and Information alerts do not.</p>
     {loading && <p role="status" className="text-sm">Loading alerts…</p>}
-    {alerts.filter(row => row.active).map(row => <article key={row.id} className="rounded border bg-white p-3 text-sm">
-      <p className="font-semibold">{severityLabel[row.severity] || row.severity} · {row.title}</p>
+    {active.map(row => <article key={row.id} className={`rounded border bg-white p-3 text-sm ${row.severity === 'critical' ? 'border-red-400' : row.severity === 'important' ? 'border-amber-300' : 'border-gray-200'}`}>
+      <p className="font-semibold">{row.severity === 'critical' ? '⚠ ' : row.severity === 'important' ? '● ' : 'ℹ '}{severityLabel[row.severity] || row.severity} · {row.title}</p>
       <p className="text-xs text-gray-600">{categoryLabel[row.category] || row.category} · Version {row.version}</p>
       <p className="mt-1 whitespace-pre-wrap break-words">{row.description}</p>
       {target === 'job' && row.severity === 'critical' && <p role="status" className={`mt-2 rounded px-2 py-1 text-xs font-semibold ${acknowledgmentStatus?.records?.some(receipt => receipt.alertKey === `${row.source || 'job'}:${row.id}:${row.version}`) ? 'bg-green-100 text-green-900' : 'bg-amber-100 text-amber-900'}`}>
@@ -84,7 +86,7 @@ export default function OperationalAlerts({ target, customerId, propertyId, jobI
       {canManage && row.source !== 'property' && <button type="button" className="mt-2 text-primary-700 underline" onClick={() => start(row)}>Edit or deactivate</button>}
     </article>)}
     {canManage && alerts.filter(row => row.active === false && row.source !== 'property').map(row => <article key={row.id} className="rounded border bg-white p-3 text-sm opacity-75"><p className="font-semibold">Inactive · {row.title}</p><p className="text-xs text-gray-600">Version {row.version} · Staff do not see this alert</p><button type="button" className="mt-2 text-primary-700 underline" onClick={() => start(row)}>Edit or reactivate</button></article>)}
-    {!loading && !alerts.some(row => row.active) && <p className="text-sm text-gray-600">No active alerts for this {target === 'property' ? 'property' : 'job'}.</p>}
+    {!loading && !active.length && <p className="text-sm text-gray-600">No active alerts for this {target === 'property' ? 'property' : 'job'}.</p>}
     {canManage && !draft && <button type="button" className="btn-secondary" onClick={() => start(null)}>Add {target === 'property' ? 'property' : 'job'} alert</button>}
     {draft && canManage && <div className="space-y-3 rounded border bg-white p-3">
       <label className="block text-sm">Title<input className={field} maxLength={120} value={draft.title} onChange={event => change('title', event.target.value)} /></label>

@@ -4,7 +4,7 @@ const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const req = require('node:module').createRequire(require('node:path').resolve(__dirname, '../functions/package.json'));
 const { initializeApp, deleteApp } = req('firebase-admin/app');
-const { getFirestore } = req('firebase-admin/firestore');
+const { getFirestore, FieldValue } = req('firebase-admin/firestore');
 const { workDataHandlers } = require('../functions/workData');
 const { recurringHandlers } = require('../functions/recurring');
 const { serviceAreaHandlers } = require('../functions/serviceAreas');
@@ -21,7 +21,7 @@ before(() => {
 after(async () => {
   if (!db) return;
   for (const f of fixtures) {
-    for (const collection of ['jobs', 'servicePlans', 'rlScheduleLocks', 'rlScheduleOperations', 'rlAudit', 'rlServiceAreaGeocodes']) {
+    for (const collection of ['jobs', 'servicePlans', 'rlJobServiceForms', 'rlScheduleLocks', 'rlScheduleOperations', 'rlAudit', 'rlServiceAreaGeocodes']) {
       const docs = await db.collection(collection).where(f.solo ? 'userId' : 'companyId', '==', f.solo ? f.uid : f.id).get();
       for (const row of docs.docs) await row.ref.delete();
     }
@@ -77,6 +77,32 @@ test('recurring first job and plan commit together and start generation at the n
   assert.equal(plan.recurrence.frequency, 'weekly'); assert.equal(plan.estimatedDuration, 1); assert.equal(plan.customerId, f.customerId);
   assert.equal((await f.rows('jobs')).length, 1); assert.equal((await f.rows('servicePlans')).length, 1);
   assert.deepEqual(await get(`customers/${f.customerId}`), f.customerBefore);
+});
+
+test('job booking pins a service template atomically and recurring visits keep the same version', async () => {
+  const previous = process.env.RL_SERVICE_FORMS_ENABLED;
+  process.env.RL_SERVICE_FORMS_ENABLED = 'true';
+  try {
+    const f = await fixture();
+    await db.doc(`companies/${f.id}`).update({ serviceCategories: ['Pool maintenance'] });
+    const choice = { id: 'pool-maintenance', version: 1 };
+    const booking = f.booking({ job: f.job({ serviceType: 'Pool maintenance', serviceTemplateSelection: choice }) });
+    const created = await f.api.manageJob(f.request(booking));
+    assert.deepEqual((await get(`jobs/${created.id}`)).serviceTemplateSelection, choice);
+    assert.deepEqual((await get(`servicePlans/${created.servicePlanId}`)).serviceTemplateSelection, choice);
+    assert.equal((await get(`rlJobServiceForms/${created.id}`)).template.id, choice.id);
+    const next = await f.recurring.generateServicePlanJob(f.request({ planId: created.servicePlanId, expectedDate: NEXT }));
+    assert.deepEqual((await get(`jobs/${next.jobId}`)).serviceTemplateSelection, choice);
+    assert.equal((await get(`rlJobServiceForms/${next.jobId}`)).template.version, 1);
+    await db.doc(`rlJobServiceForms/${created.id}`).update({ responseVersion: 1, answers: { ph: 7.2 } });
+    await assert.rejects(f.api.manageJob(f.request({ action: 'update', id: created.id, job: { serviceTemplateSelection: null } })), { code: 'failed-precondition' });
+    assert.deepEqual((await get(`jobs/${created.id}`)).serviceTemplateSelection, choice);
+    await db.doc(`jobs/${next.jobId}`).update({ serviceTemplateSelection: FieldValue.delete() });
+    await f.api.manageJob(f.request({ action: 'update', id: next.jobId, job: { serviceTemplateSelection: null } }));
+    assert.equal((await db.doc(`rlJobServiceForms/${next.jobId}`).get()).exists, false, 'explicit no-template removes an unanswered legacy assignment');
+  } finally {
+    if (previous === undefined) delete process.env.RL_SERVICE_FORMS_ENABLED; else process.env.RL_SERVICE_FORMS_ENABLED = previous;
+  }
 });
 
 test('same-operation retries and concurrent submissions create exactly one plan, first job and booking receipt', async () => {

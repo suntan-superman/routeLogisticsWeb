@@ -80,6 +80,15 @@ test('company template versions are immutable, tenant scoped and feature-disable
   const disabled=serviceFormsHandler(db,{enabled:()=>false}); const jobId=await assigned('disabled');
   await assert.rejects(disabled(request(save(jobId,good))),{code:'failed-precondition'}); assert.equal((await disabled(request({action:'read',jobId}))).enabled,false);
 });
+test('service-type defaults stay tenant scoped and pin an available template version', async () => {
+  const selected = { id: 'pool-maintenance', version: 1 };
+  await forms(request({ action: 'setDefault', serviceType: 'Pool maintenance', template: selected }, owner));
+  assert.deepEqual((await forms(request({ action: 'catalog' }, owner))).defaults['Pool maintenance'], selected);
+  await assert.rejects(forms(request({ action: 'setDefault', serviceType: 'Pool maintenance', template: { id: 'pest-control', version: 1 } }, owner)), { code: 'failed-precondition' });
+  await assert.rejects(forms(request({ action: 'setDefault', serviceType: 'Pool maintenance', template: null }, tech)), { code: 'permission-denied' });
+  await forms(request({ action: 'setDefault', serviceType: 'Pool maintenance', template: null }, owner));
+  assert.equal((await forms(request({ action: 'catalog' }, owner))).defaults['Pool maintenance'], undefined);
+});
 test('revoked membership and direct client access cannot read or mutate private service records',async()=>{
   const jobId=await assigned('revoked');await db.doc('teamMembers/service-member').update({status:'revoked'});
   await assert.rejects(forms(request({action:'read',jobId})),{code:'permission-denied'});

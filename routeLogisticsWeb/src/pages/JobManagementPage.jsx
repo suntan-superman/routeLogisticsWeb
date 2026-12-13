@@ -16,13 +16,11 @@ import {
   EyeIcon,
   ArrowDownTrayIcon,
   FunnelIcon,
-  CalendarIcon,
   ClockIcon,
   MapPinIcon,
   UserIcon,
   CheckCircleIcon,
-  XCircleIcon,
-  ExclamationTriangleIcon
+  XCircleIcon
 } from '@heroicons/react/24/outline';
 import toast from 'react-hot-toast';
 import { useNavigate } from 'react-router-dom';
@@ -34,6 +32,8 @@ import JobWorkDetails from '../components/JobWorkDetails';
 import OperationalAlerts from '../components/OperationalAlerts';
 import InvoiceCreationDialog from '../components/InvoiceCreationDialog';
 import AppointmentKindBadge from '../components/AppointmentKindBadge';
+import JobStatusBadge from '../components/JobStatusBadge';
+import { useScopedScreenPreferences } from '../hooks/useScopedScreenPreferences';
 import { isEstimateVisit, estimateOutcomes } from '../utils/appointmentKind';
 import { canManage, can } from '../services/tenancy';
 import { useUnsavedChanges } from '../hooks/useUnsavedChanges';
@@ -43,6 +43,8 @@ import { summarizeJobs, inJobPeriod, calendarDay, jobDateRange } from '../utils/
 import { workspaceAccessError } from '../services/workspaceQueryPolicy';
 import { readWorkspace, callWorkspace } from '../services/workspaceApi';
 import { technicianDisplayName } from '../utils/technicianDisplayName';
+import { deriveJobExceptions } from '../utils/jobExceptions';
+import { useAuth } from '../contexts/AuthContext';
 
 const statusInput = job => ({ status: job?.status || '', actualWorkDone: job?.actualWorkDone || '', actualHours: String(job?.actualHours ?? ''), completionNotes: job?.completionNotes || '', cancellationReason: job?.cancellationReason || '', ...(isEstimateVisit(job) ? { estimateOutcome: job?.estimateOutcome || 'estimate_pending' } : {}) });
 const EMPTY=[];
@@ -50,6 +52,7 @@ const unknownStats=Object.fromEntries(Object.keys(summarizeJobs([])).map(key=>[k
 const deniedJobRead=error=>workspaceAccessError(error)||/job not found|not assigned to your workspace|unauthorized to access this job/i.test(error?.message||'');
 
 const JobManagementPage = () => {
+  const { company } = useAuth();
   const navigate = useNavigate();
   const confirm = useConfirm();
 
@@ -72,7 +75,16 @@ const JobManagementPage = () => {
   const setShowNewJob=value=>setNewJobScope(value?jobsQuery.scopeId:null);
   const [saving, setIsLoading] = useState(false);
   const isLoading=saving||(jobsQuery.isLoading&&!jobsQuery.data);
-  const [searchTerm, setSearchTerm] = useState('');
+  const [viewPreferences, setViewPreferences, resetViewPreferences] = useScopedScreenPreferences(jobsQuery.scopeId, 'jobs', { searchTerm: '', activeFilter: 'all', dateFilter: 'all', sortBy: 'date' }, {
+    activeFilter: value => ['all', 'scheduled', 'en-route', 'in-progress', 'completed', 'cancelled'].includes(value),
+    dateFilter: value => ['all', 'today', 'week', 'month'].includes(value),
+    sortBy: value => ['date', 'status', 'customer', 'cost'].includes(value),
+  });
+  const { searchTerm, activeFilter, dateFilter, sortBy } = viewPreferences;
+  const setSearchTerm = value => setViewPreferences({ searchTerm: value });
+  const setActiveFilter = value => setViewPreferences({ activeFilter: value });
+  const setDateFilter = value => setViewPreferences({ dateFilter: value });
+  const setSortBy = value => setViewPreferences({ sortBy: value });
   const [showViewModal, setShowViewModal] = useState(false);
   const [detailTab, setDetailTab] = useState('Overview');
   const [detailActionsOpen, setDetailActionsOpen] = useState(false);
@@ -93,9 +105,6 @@ const JobManagementPage = () => {
   const missedAttentionCount=attentionQuery.data?.attention?.counts?.missed||0;
 
   // Filter states
-  const [activeFilter, setActiveFilter] = useState('all'); // all, scheduled, in-progress, completed, cancelled
-  const [dateFilter, setDateFilter] = useState('all'); // all, today, week, month
-  const [sortBy, setSortBy] = useState('date'); // date, status, customer, cost
 
   // Status update form
   const [statusData, setStatusData] = useState(() => statusInput(null));
@@ -344,36 +353,6 @@ const JobManagementPage = () => {
     });
   };
 
-  const getStatusIcon = (status) => {
-    switch (status) {
-      case 'scheduled':
-        return <CalendarIcon className="h-4 w-4" />;
-      case 'in-progress':
-        return <ClockIcon className="h-4 w-4" />;
-      case 'completed':
-        return <CheckCircleIcon className="h-4 w-4" />;
-      case 'cancelled':
-        return <XCircleIcon className="h-4 w-4" />;
-      default:
-        return <ExclamationTriangleIcon className="h-4 w-4" />;
-    }
-  };
-
-  const getStatusColor = (status) => {
-    switch (status) {
-      case 'scheduled':
-        return 'bg-blue-100 text-blue-800';
-      case 'in-progress':
-        return 'bg-yellow-100 text-yellow-800';
-      case 'completed':
-        return 'bg-green-100 text-green-800';
-      case 'cancelled':
-        return 'bg-red-100 text-red-800';
-      default:
-        return 'bg-gray-100 text-gray-800';
-    }
-  };
-
   return (
     <Motion.div
       initial={{ opacity: 0, y: 20 }}
@@ -559,6 +538,7 @@ const JobManagementPage = () => {
           </div>
           
           <div className="flex gap-2">
+            <button type="button" className="btn-secondary" onClick={resetViewPreferences}>Reset filters</button>
             <SelectControl
               aria-label="Job status filter"
               value={activeFilter}
@@ -657,10 +637,7 @@ const JobManagementPage = () => {
                       </div>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
-                      <span className={`inline-flex items-center px-2 py-1 rounded-full text-xs font-semibold ${getStatusColor(job.status)}`}>
-                        {getStatusIcon(job.status)}
-                        <span className="ml-1 capitalize">{job.status?.replace('-', ' ')}</span>
-                      </span>
+                      <JobStatusBadge status={job.status} overdue={deriveJobExceptions(job, { timeZone: company?.timeZone }).overdue} />
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
                       <div className="text-sm text-gray-900">{assignedName(job)}</div>
@@ -741,7 +718,7 @@ const JobManagementPage = () => {
               <div className="min-w-0">
                 <h3 className="text-xs font-semibold uppercase tracking-wide text-primary-700">Job Details</h3>
                 <p className="break-words text-base font-semibold text-gray-900 sm:truncate sm:text-lg" title={selectedJob.serviceType || 'Service'}>{selectedJob.serviceType || 'Service'}</p>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-600"><span>{selectedJob.customerName || 'Customer not specified'}</span><span>{assignedName(selectedJob)}</span><span className={`inline-flex items-center rounded-full px-2 py-0.5 font-semibold ${getStatusColor(selectedJob.status)}`}>{getStatusIcon(selectedJob.status)}<span className="ml-1 capitalize">{selectedJob.status?.replace('-', ' ') || 'Unknown'}</span></span></div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-600"><span>{selectedJob.customerName || 'Customer not specified'}</span><span>{assignedName(selectedJob)}</span><JobStatusBadge status={selectedJob.status} overdue={deriveJobExceptions(selectedJob, { timeZone: company?.timeZone }).overdue} /></div>
               </div>
                 <button
                   type="button"

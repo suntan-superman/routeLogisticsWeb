@@ -35,6 +35,7 @@ function compile(relative) {
     if (name.endsWith('/SelectControl')) return { __esModule: true, default: props => React.createElement('select', props) };
     if (name === 'react') return React;
     if (name.endsWith('/useWorkspaceQuery')) return hooks;
+    if (name.endsWith('/useScopedScreenPreferences')) return { useScopedScreenPreferences: (_scope, _screen, defaults) => { const [value, setValue] = React.useState(defaults); return [value, patch => setValue(previous => ({ ...previous, ...patch })), () => setValue(defaults)]; } };
     if (name.endsWith('/workspaceQueryPolicy')) return { workspaceAccessError: error => ['functions/permission-denied', 'permission-denied'].includes(error?.code) };
     if (name.endsWith('/invoiceService')) return service;
     if (name.endsWith('/InvoiceCreationDialog')) return { __esModule: true, default: compile('components/InvoiceCreationDialog.jsx').default };

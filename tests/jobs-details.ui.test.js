@@ -15,6 +15,10 @@ function compile(relative) {
     if (name === 'react') return React;
     if (name.endsWith('/useWorkspaceQuery')) return hooks;
     if (name.endsWith('/SelectControl')) return { __esModule: true, default: selectControlMock(React) };
+    if (name.endsWith('/JobStatusBadge')) return { __esModule: true, default: ({ status }) => React.createElement('span', null, status) };
+    if (name.endsWith('/useScopedScreenPreferences')) return { useScopedScreenPreferences: (_scope, _screen, defaults) => { const [value, setValue] = React.useState(defaults); return [value, patch => setValue(previous => ({ ...previous, ...patch })), () => setValue(defaults)]; } };
+    if (name.endsWith('/utils/jobExceptions')) return { deriveJobExceptions: () => ({ overdue: false }) };
+    if (name.endsWith('/AuthContext')) return { useAuth: () => ({ company: { id: 'synthetic-company', timeZone: 'America/Los_Angeles' } }) };
     if (name === 'framer-motion') return { motion: { div: ({ children, ...props }) => React.createElement('div', props, children) } };
     if (name === '@heroicons/react/24/outline') return new Proxy({}, { get: () => () => null });
     if (name === 'react-router-dom') return { useNavigate: () => destination => env.navigation.push(destination) };

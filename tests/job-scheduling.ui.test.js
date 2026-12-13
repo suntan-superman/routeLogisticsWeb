@@ -178,7 +178,7 @@ test('editing an existing recurring visit changes only that visit and cannot rew
   assert.equal(writes().length, 1); const saved = writes()[0].data;
   assert.equal(saved.action, 'update'); assert.equal(saved.id, job.id); assert.equal(saved.expectedVersion, job.updatedAt); assert.equal(saved.job.assignedTo, 'tech-2'); assert.equal(saved.job.time, '10:15');
   assert.equal(saved.recurring, undefined); assert.equal(saved.job.servicePlanId, undefined);
-  assert.ok(env.calls.filter(call => !['rlServiceAreas', 'rlCheckAvailability'].includes(call.name)).every(call => call.name === 'rlManageJob'));
+  assert.ok(env.calls.filter(call => !['rlServiceAreas', 'rlCheckAvailability'].includes(call.name)).every(call => call.name === 'rlManageJob' || call.name === 'rlServiceForms' && ['catalog', 'read'].includes(call.data.action)));
   assert.ok(env.calls.filter(call => call.name === 'rlCheckAvailability' && call.data.action === 'check').every(call => call.data.jobId === job.id));
 });
 test('edited date, time, duration and technician are checked from the draft and require confirmation', async () => {

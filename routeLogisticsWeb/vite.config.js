@@ -1,20 +1,22 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import process from 'node:process'
+import tailwindcss from 'tailwindcss'
+import autoprefixer from 'autoprefixer'
 
 const emulatorBuild = process.env.VITE_FIREBASE_EMULATORS === 'true';
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), ...(emulatorBuild ? [{
-    // The local-only CSP intentionally blocks Google Fonts. A failed vendor
-    // @import also rejects Vite's lazy calendar CSS preload. Use the existing
-    // fallback font in acceptance tests without allowing external requests.
-    name: 'emulator-local-fonts', enforce: 'pre',
-    transform(source, id) {
-      if (/\.css(?:$|\?)/.test(id)) return source.replace(/@import\s+url\(\s*['"]?https:\/\/fonts\.googleapis\.com\/[^)]*\)\s*;/g, '');
-    },
-  }] : [])],
+  plugins: [react()],
+  // The local-only CSP blocks external fonts. Remove the optional vendor
+  // import during CSS processing so it cannot reject Calendar's lazy CSS load.
+  ...(emulatorBuild ? { css: { postcss: { plugins: [tailwindcss(), autoprefixer(), {
+    postcssPlugin: 'emulator-local-fonts',
+    AtRule: { import(rule) {
+      if (/fonts\.googleapis\.com/.test(rule.params)) rule.remove();
+    } },
+  }] } } } : {}),
   // One pure JavaScript policy is shared by Functions, Metro and the web app.
   optimizeDeps: { include: ['../functions/shared/jobExceptions.js'] },
   build: { commonjsOptions: { include: [/node_modules/, /functions[\\/]shared[\\/]jobExceptions\.js$/] } },

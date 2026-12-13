@@ -18,7 +18,7 @@ async function loadDensity(storage) {
   return await storage.getItem(THEME_KEY) === null ? 'compact' : 'comfortable';
 }
 async function saveDensity(storage, density) {
-  if (!DENSITIES.includes(density)) throw new Error('Choose Compact, Comfortable, or Large.');
+  if (!DENSITIES.includes(density)) throw new Error('Choose Compact, Standard, or Large.');
   await storage.setItem(DENSITY_KEY, density);
   return density;
 }

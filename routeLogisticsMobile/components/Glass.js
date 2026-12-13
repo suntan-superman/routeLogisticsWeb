@@ -19,12 +19,12 @@ export function GlassCard({ children, style, contentStyle }) {
     <View style={[{ padding: tokens.spacing.card, gap: tokens.spacing.section }, contentStyle]}>{children}</View>
   </View>;
 }
-export function GlassButton({ title, onPress, icon, iconPlacement = 'inline', secondary = false, disabled = false, busy = false, style, accessibilityLabel }) {
+export function GlassButton({ title, onPress, icon, iconPlacement = 'inline', secondary = false, destructive = false, disabled = false, busy = false, style, accessibilityLabel }) {
   const { palette, tokens: supplied } = useTheme();
   const tokens = supplied || tokensForDensity();
-  const color = secondary ? palette.text : '#FFFFFF';
+  const color = destructive ? palette.danger : secondary ? palette.text : '#FFFFFF';
   return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel || title} accessibilityState={{ disabled: disabled || busy, busy }} disabled={disabled || busy} onPress={onPress}
-    style={({ pressed }) => [styles.button, { minHeight: touchTarget(Platform.OS), borderRadius: tokens.radius.control, paddingHorizontal: tokens.button.horizontal, paddingVertical: tokens.button.vertical }, iconPlacement === 'above' && { flexDirection: 'column', minHeight: 64, paddingVertical: 8, gap: 3 }, { backgroundColor: secondary ? palette.input : palette.button, borderColor: secondary ? palette.border : 'rgba(255,255,255,0.18)', opacity: disabled || busy ? 0.5 : pressed ? 0.8 : 1 }, style]}>
+    style={({ pressed }) => [styles.button, { minHeight: touchTarget(Platform.OS), borderRadius: tokens.radius.control, paddingHorizontal: tokens.button.horizontal, paddingVertical: tokens.button.vertical }, iconPlacement === 'above' && { flexDirection: 'column', minHeight: 64, paddingVertical: 8, gap: 3 }, { backgroundColor: destructive ? palette.surface : secondary ? palette.input : palette.button, borderColor: destructive ? palette.danger : secondary ? palette.border : 'rgba(255,255,255,0.18)', opacity: disabled || busy ? 0.5 : pressed ? 0.8 : 1 }, style]}>
     {busy ? <ActivityIndicator color={color} /> : icon ? <Ionicons name={icon} size={tokens.icon.inline} color={color} /> : null}
     <Text style={{ ...tokens.type.button, color, textAlign: 'center', flexShrink: 1 }}>{title}</Text>
   </Pressable>;

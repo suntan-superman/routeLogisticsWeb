@@ -188,7 +188,8 @@ test.describe('Customer portal — real Firebase emulator journeys', () => {
   });
 
   test('PW-POR-04 opens the selected tenant invoice and read-only payment history', async ({ page, scenario }) => {
-    const original = await scenario.readDoc(`invoices/${scenario.ids.invoiceId}`);
+    const issued = await scenario.seedIssuedInvoice();
+    const original = await scenario.readDoc(`invoices/${issued.id}`);
     await enterPortal(page, scenario);
     // Reviews render immediately above invoices. Wait for that independent read
     // to settle so its layout expansion cannot move the summary between mouse
@@ -197,15 +198,15 @@ test.describe('Customer portal — real Firebase emulator journeys', () => {
     const invoice = records(page).locator('details').filter({ has: page.locator('summary').filter({ hasText: original.invoiceNumber }) });
     await invoice.locator('summary').click();
     await expect(invoice).toHaveJSProperty('open', true);
-    await expect(records(page).getByRole('heading', { name: 'Payment history', exact: true })).toBeVisible();
-    await expect(records(page).getByText('No reconciled payments recorded.', { exact: true })).toBeVisible();
-    await expect(records(page)).toContainText(original.lineItems[0].description);
-    await records(page).getByRole('button', { name: 'Refresh history', exact: true }).click();
-    await expect(records(page).getByText('No reconciled payments recorded.', { exact: true })).toBeVisible();
-    const after = await scenario.readDoc(`invoices/${scenario.ids.invoiceId}`);
+    await expect(invoice.getByText('Payment activity', { exact: true })).toBeVisible();
+    await expect(invoice.getByText('No payments or credits recorded.', { exact: true })).toBeVisible();
+    await expect(records(page)).toContainText(original.issuedSnapshot.lineItems[0].description);
+    await page.getByRole('button', { name: 'Refresh visits and invoices', exact: true }).click();
+    await expect(invoice.getByText('No payments or credits recorded.', { exact: true })).toBeVisible();
+    const after = await scenario.readDoc(`invoices/${issued.id}`);
     // The emulator also runs the normal metadata-stamping trigger. Compare the
     // financial/tenant fields rather than treating its timestamp as a payment.
-    for (const field of ['companyId', 'customerId', 'status', 'total', 'subtotal', 'tax', 'lineItems', 'amountPaid', 'testPaymentStatus']) {
+    for (const field of ['companyId', 'customerId', 'status', 'financialVersion', 'issuedSnapshot', 'totalCents', 'paidCents', 'creditCents', 'balanceCents']) {
       expect(after[field], `${field} changed during a read-only invoice view`).toEqual(original[field]);
     }
     await selectProvider(page, scenario.ids.otherCompanyId);

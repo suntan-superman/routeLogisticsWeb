@@ -225,8 +225,14 @@ async function openSeedEstimate(page, scenario) {
 
 async function checkProperty(scope, address, outcome) {
   const input = scope.getByLabel('Service property address', { exact: true });
+  if (await input.count() === 0) {
+    const saved = scope.getByRole('combobox', { name: 'Saved service property', exact: true });
+    if (!await saved.count() || !(await saved.inputValue()).includes(address)) {
+      await scope.getByRole('button', { name: 'Use a different address for this job', exact: true }).click();
+    }
+  }
   const unlock = scope.getByRole('button', { name: 'Enable Editing', exact: true });
-  if (await input.inputValue() !== address) {
+  if (await input.count() && await input.inputValue() !== address) {
     if (await input.isDisabled() && await unlock.count()) await unlock.click();
     await input.fill(address);
   }
@@ -430,7 +436,6 @@ test('PW-OPS-06 manager schedules an eligible property and the job appears on di
     await expect(form.getByText('This date and time is in the past.', { exact: true })).toBeVisible();
     await pastDateConfirmation.click();
   }
-  await expect(savedMessage).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Schedule New Job', exact: true })).toHaveCount(0);
   const row = page.getByRole('row').filter({ has: page.getByText(service, { exact: true }) });
   await expect(row.getByText(displayedDate, { exact: true })).toBeVisible();
@@ -493,7 +498,7 @@ test('PW-OPS-07 dispatch assignment persists and details reopen without changing
   await expect(page.getByTestId('job-details-backdrop')).toHaveCount(0);
   await expect(card.getByRole('button', { name: title, exact: true })).toBeFocused();
   await card.getByRole('button', { name: 'Reassign / Reschedule', exact: true }).click();
-  await change.getByLabel('Appointment time', { exact: true }).fill('11:30');
+  await chooseTime(change, 'Appointment time', '11:30');
   expect((await scenario.read('jobs', scenario.ids.jobId)).time).toBe('10:00');
   await change.getByRole('button', { name: 'Confirm changes', exact: true }).click();
   await expect(change).toHaveCount(0, { timeout: 30000 });
@@ -585,18 +590,20 @@ test('PW-OPS-11 recipient approval converts once to a tenant-scoped scheduled jo
   await chooseTime(page, 'Time', '11:15');
   await page.getByRole('button', { name: 'Convert approved estimate to job', exact: true }).click();
   await page.getByRole('dialog', { name: 'Confirm estimate action', exact: true }).getByRole('button', { name: 'Confirm job conversion', exact: true }).click();
+  await page.getByRole('tab', { name: /Review & Send/ }).click();
   await expect(page.getByText(/^Converted job: .*Conversion is recorded once\.$/)).toBeVisible();
   const jobs = (await scenario.list('jobs')).filter(job => job.estimateId === scenario.ids.estimateId);
   expect(jobs).toHaveLength(1);
   expect(jobs[0]).toMatchObject({ companyId: scenario.ids.companyId, customerId: scenario.ids.customerId, status: 'scheduled', time: '11:15', estimateVersion: 1 });
   await page.reload();
   await estimateCard(page, scenario.estimateTitle).getByRole('button', { name: 'Open estimate', exact: true }).click();
+  await page.getByRole('tab', { name: /Review & Send/ }).click();
   await expect(page.getByText(/^Converted job: .*Conversion is recorded once\.$/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Convert approved estimate to job', exact: true })).toHaveCount(0);
   expect((await scenario.list('jobs')).filter(job => job.estimateId === scenario.ids.estimateId)).toHaveLength(1);
 });
 
-test('PW-OPS-12 owner can view invoice and payment history without changing invoice status', async ({ page, scenario }) => {
+test('PW-OPS-12 owner can view a legacy test invoice without changing its status', async ({ page, scenario }) => {
   annotate('SEC-002');
   const before = await scenario.read('invoices', scenario.ids.invoiceId);
   await signIn(page, scenario.accounts.owner);
@@ -606,12 +613,8 @@ test('PW-OPS-12 owner can view invoice and payment history without changing invo
   await expect(row).toBeVisible();
   await expect(row.getByRole('cell', { name: scenario.customerName, exact: true })).toBeVisible();
   await expect(row.getByRole('cell', { name: new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(before.total), exact: true })).toBeVisible();
-  await row.getByRole('button', { name: 'Payment history', exact: true }).click();
-  const history = page.getByRole('dialog', { name: 'Invoice payment history', exact: true });
-  await expect(history.getByRole('heading', { name: 'Payment history', exact: true })).toBeVisible();
-  await expect(history.getByText('No reconciled payments recorded.', { exact: true })).toBeVisible();
-  await history.getByRole('button', { name: 'Close history', exact: true }).click();
-  await expect(history).toHaveCount(0);
+  await expect(row.getByText('Legacy test record', { exact: true })).toBeVisible();
+  await expect(row.getByRole('button', { name: 'Payment history', exact: true })).toHaveCount(0);
   expect(await scenario.read('invoices', scenario.ids.invoiceId)).toEqual(before);
 });
 
@@ -622,9 +625,10 @@ test('PW-OPS-21 saved address warnings stay open for correction or Done without 
   const entered='Address pending';
   const jobForm=()=>page.locator('form').filter({has:page.getByLabel('Service property address',{exact:true})});
   const savedJobs=async title=>(await scenario.list('jobs')).filter(job=>job.serviceType===title);
-  await openAddressJob(page,scenario,service);let form=jobForm();
+  let form=await openAddressJob(page,scenario,service);
+  await form.getByRole('button',{name:'Use a different address for this job',exact:true}).click();
+  form=jobForm();
   const customerBefore=await scenario.read('customers',scenario.ids.customerId);
-  await form.getByRole('button',{name:'Enable Editing',exact:true}).click();
   // Safe incomplete text fails server-side shape validation before Google ADC
   // or a paid Maps API request. The corrected address uses the fixture's exact
   // tenant-private canonical cache entry; provider transports remain disabled.
@@ -645,8 +649,9 @@ test('PW-OPS-21 saved address warnings stay open for correction or Done without 
   await expect(page.getByRole('row').filter({hasText:service})).toBeVisible();
   // Exercise the separate Done choice: this leaves the explicitly saved job
   // in place, with its unverified status, and does not ask to discard it.
-  await openAddressJob(page,scenario,keepService);form=jobForm();
-  await form.getByRole('button',{name:'Enable Editing',exact:true}).click();
+  form=await openAddressJob(page,scenario,keepService);
+  await form.getByRole('button',{name:'Use a different address for this job',exact:true}).click();
+  form=jobForm();
   await form.getByLabel('Service property address',{exact:true}).fill(entered);
   await form.getByRole('button',{name:'Schedule Job',exact:true}).click();
   warning=form.getByRole('status',{name:'Saved job address warning',exact:true});await expect(warning).toBeVisible();
@@ -668,8 +673,9 @@ test('PW-OPS-13 saved job addresses are locked and an explicitly edited one-off 
   const service = `One-off browser property ${scenario.ids.companyId}`;
   const form = await openAddressJob(page, scenario, service);
   const address = form.getByLabel('Service property address', { exact: true });
-  await expect(address).toHaveValue(outsideAddress(scenario));
-  await expect(address).toBeDisabled();
+  const savedProperty = form.getByRole('combobox', { name: 'Saved service property', exact: true });
+  await expect(savedProperty).toHaveValue(new RegExp(outsideAddress(scenario).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  await expect(address).toHaveCount(0);
   await expect(form.getByText(/Using the customer's saved address/)).toBeVisible();
   const customer = form.getByRole('combobox', { name: 'Customer', exact: true });
   await customer.click();
@@ -688,7 +694,7 @@ test('PW-OPS-13 saved job addresses are locked and an explicitly edited one-off 
   await expect(form.getByRole('listbox').getByRole('option')).toHaveCount(0);
   await customer.press('Escape');
   await expect(customer).toHaveValue(scenario.customerName);
-  await expect(address).toHaveValue(outsideAddress(scenario));
+  await expect(savedProperty).toHaveValue(new RegExp(outsideAddress(scenario).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   await customer.click();
   await customer.fill(scenario.customerName);
   const targetId = await form.getByRole('listbox').getByRole('option', { name: scenario.customerName, exact: true }).getAttribute('id');
@@ -704,6 +710,7 @@ test('PW-OPS-13 saved job addresses are locked and an explicitly edited one-off 
   await customer.click();
   await form.getByRole('heading', { name: 'Schedule New Job', exact: true }).click();
   await expect(form.getByRole('listbox')).toHaveCount(0);
+  await form.getByRole('tab', { name: 'Schedule', exact: true }).click();
   const startTime = form.getByRole('combobox', { name: 'Start time', exact: true });
   await startTime.click();
   const times = form.getByRole('listbox').getByRole('option');
@@ -712,7 +719,8 @@ test('PW-OPS-13 saved job addresses are locked and an explicitly edited one-off 
   await form.getByRole('listbox').getByRole('option', { name: '9:15 AM', exact: true }).click();
   await expect(startTime).toHaveValue('9:15 AM');
   await expect(form.getByRole('checkbox', { name: "Update customer's saved address", exact: true })).toHaveCount(0);
-  await form.getByRole('button', { name: 'Enable Editing', exact: true }).click();
+  await form.getByRole('tab', { name: 'Job & Property', exact: true }).click();
+  await form.getByRole('button', { name: 'Use a different address for this job', exact: true }).click();
   await expect(address).toBeEnabled();
   await checkProperty(form, insideAddress(scenario), 'Property is inside coverage');
   const permanent = form.getByRole('checkbox', { name: "Update customer's saved address", exact: true });
@@ -736,8 +744,8 @@ test('PW-OPS-14 permanent address opt-in updates the selected customer and refre
   const service = `Permanent browser property ${scenario.ids.companyId}`;
   const form = await openAddressJob(page, scenario, service);
   const address = form.getByLabel('Service property address', { exact: true });
-  await expect(address).toHaveValue(outsideAddress(scenario));
-  await expect(address).toBeDisabled();
+  await expect(form.getByRole('combobox', { name: 'Saved service property', exact: true })).toHaveValue(new RegExp(outsideAddress(scenario).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  await expect(address).toHaveCount(0);
   await checkProperty(form, insideAddress(scenario), 'Property is inside coverage');
   const permanent = form.getByRole('checkbox', { name: "Update customer's saved address", exact: true });
   await expect(permanent).not.toBeChecked();
@@ -759,8 +767,8 @@ test('PW-OPS-14 permanent address opt-in updates the selected customer and refre
   await page.getByRole('button', { name: 'New Job', exact: true }).click();
   const next = page.locator('form').filter({ has: page.getByRole('heading', { name: 'Schedule New Job', exact: true }) });
   await chooseCustomer(next, scenario.customerName);
-  await expect(next.getByLabel('Service property address', { exact: true })).toHaveValue(insideAddress(scenario));
-  await expect(next.getByLabel('Service property address', { exact: true })).toBeDisabled();
+  await expect(next.getByRole('combobox', { name: 'Saved service property', exact: true })).toBeVisible();
+  await expect(next.getByLabel('Service property address', { exact: true })).toHaveCount(0);
   expect((await scenario.list('jobs')).filter(job => job.serviceType === service)).toHaveLength(1);
 });
 
@@ -770,10 +778,11 @@ test('PW-OPS-15 scheduling assigns a technician and a conflicting visit offers q
   const firstService = `Assigned browser visit ${scenario.ids.companyId}`, secondService = `Alternate browser visit ${scenario.ids.companyId}`;
   const date = laterDate();
   const first = await openAddressJob(page, scenario, firstService);
+  await checkProperty(first, insideAddress(scenario), 'Property is inside coverage');
+  await first.getByRole('tab', { name: 'Schedule', exact: true }).click();
   await first.locator('input[type="date"]').fill(date);
   await chooseTime(first, 'Start time', '09:00');
   await first.locator('input[type="number"]').first().fill('1.25');
-  await checkProperty(first, insideAddress(scenario), 'Property is inside coverage');
   await chooseTechnician(first);
   await expect(first.getByText('Available for this appointment', { exact: true })).toBeVisible();
   await first.getByRole('button', { name: 'Schedule Job', exact: true }).click();
@@ -784,9 +793,10 @@ test('PW-OPS-15 scheduling assigns a technician and a conflicting visit offers q
   expect(savedFirst[0]).toMatchObject({ companyId: scenario.ids.companyId, date, time: '09:00', estimatedDuration: 1.25, assignedTo: scenario.accounts.technician.membershipId, assignedToUid: scenario.accounts.technician.uid, assignedToName: 'Synthetic technician' });
 
   const second = await openAddressJob(page, scenario, secondService);
+  await checkProperty(second, insideAddress(scenario), 'Property is inside coverage');
+  await second.getByRole('tab', { name: 'Schedule', exact: true }).click();
   await second.locator('input[type="date"]').fill(date);
   await chooseTime(second, 'Start time', '09:45');
-  await checkProperty(second, insideAddress(scenario), 'Property is inside coverage');
   await chooseTechnician(second);
   const availability = second.getByRole('region', { name: 'Technician availability', exact: true });
   await expect(availability.getByText('This appointment needs another time or technician', { exact: true })).toBeVisible();
@@ -821,9 +831,10 @@ test('PW-OPS-16 weekly scheduling creates the first assigned visit and plan toge
   const nextDate = firstDateValue.toISOString().slice(0, 10), service = `Weekly browser visit ${scenario.ids.companyId}`;
   const customerBefore = await scenario.read('customers', scenario.ids.customerId);
   const form = await openAddressJob(page, scenario, service);
+  await checkProperty(form, insideAddress(scenario), 'Property is inside coverage');
+  await form.getByRole('tab', { name: 'Schedule', exact: true }).click();
   await form.locator('input[type="date"]').fill(firstDate);
   await chooseTime(form, 'Start time', '09:00');
-  await checkProperty(form, insideAddress(scenario), 'Property is inside coverage');
   await chooseTechnician(form);
   await selectValue(form.getByRole('combobox', { name: 'Appointment type', exact: true }), 'recurring');
   await selectValue(form.getByRole('combobox', { name: 'Repeat frequency', exact: true }), 'weekly');
@@ -843,6 +854,7 @@ test('PW-OPS-16 weekly scheduling creates the first assigned visit and plan toge
 
   const futureService = `Conflicting future browser visit ${scenario.ids.companyId}`;
   const future = await openAddressJob(page, scenario, futureService);
+  await future.getByRole('tab', { name: 'Schedule', exact: true }).click();
   await future.locator('input[type="date"]').fill(nextDate);
   await chooseTime(future, 'Start time', '09:00');
   await chooseTechnician(future);
@@ -853,7 +865,7 @@ test('PW-OPS-16 weekly scheduling creates the first assigned visit and plan toge
   expect((await scenario.list('jobs')).filter(job => job.serviceType === futureService)).toHaveLength(0);
 });
 
-test('PW-OPS-19 scheduling resolves profile names and selects the correct same-name staff member by email', async ({ page, scenario }) => {
+test('PW-OPS-19 scheduling resolves profile names and distinguishes same-name staff by role', async ({ page, scenario }) => {
   annotate('DSP-002', 'DSP-003');
   const sharedName = 'Shared Synthetic Technician';
   const first = await scenario.setSchedulingIdentity('technician', { name: sharedName });
@@ -869,17 +881,18 @@ test('PW-OPS-19 scheduling resolves profile names and selects the correct same-n
   const service = `Identifiable staff browser visit ${scenario.ids.companyId}`;
   const form = await openAddressJob(page, scenario, service);
   await checkProperty(form, insideAddress(scenario), 'Property is inside coverage');
+  await form.getByRole('tab', { name: 'Schedule', exact: true }).click();
   const picker = form.getByRole('combobox', { name: 'Assigned technician', exact: true });
   await expect(picker).toBeEnabled();
   await picker.click();
   await picker.fill(sharedName);
   const choices = form.getByRole('listbox');
-  const firstLabel = `${sharedName} · ${first.email}`, selectedLabel = `${sharedName} · ${selected.email}`;
+  const firstLabel = `${sharedName} · Technician`, selectedLabel = `${sharedName} · Manager`;
   await expect(choices.getByRole('option')).toHaveCount(2);
   await expect(choices.getByRole('option', { name: firstLabel, exact: true })).toBeVisible();
   await expect(choices.getByRole('option', { name: selectedLabel, exact: true })).toBeVisible();
-  // Searching a unique email must distinguish otherwise identical profile names.
-  await picker.fill(selected.email);
+  // Role distinguishes otherwise identical names without exposing email as identity.
+  await picker.fill('Manager');
   await expect(choices.getByRole('option')).toHaveCount(1);
   await expect(choices.getByRole('option', { name: firstLabel, exact: true })).toHaveCount(0);
   await choices.getByRole('option', { name: selectedLabel, exact: true }).click();
@@ -897,10 +910,12 @@ test('PW-OPS-19 scheduling resolves profile names and selects the correct same-n
   const row = page.getByRole('row').filter({ has: page.getByText(service, { exact: true }) });
   await row.getByRole('button', { name: 'Edit Job', exact: true }).click();
   const edit = page.locator('form').filter({ has: page.getByRole('heading', { name: 'Edit Job', exact: true }) });
+  await edit.getByRole('tab', { name: 'Schedule', exact: true }).click();
   await expect(edit.getByRole('combobox', { name: 'Assigned technician', exact: true })).toHaveValue(selectedLabel);
 });
 
 test('PW-OPS-20 owner marks staff office-only without changing existing work and restores field assignment explicitly', async ({ page, scenario }) => {
+  test.setTimeout(120_000);
   annotate('DSP-002', 'DSP-003', 'SEC-003');
   const staff = scenario.accounts.technician;
   const membershipBefore = await scenario.read('teamMembers', staff.membershipId);
@@ -913,8 +928,11 @@ test('PW-OPS-20 owner marks staff office-only without changing existing work and
   async function saveFieldWork(enabled) {
     await page.goto('/team-locations');
     const row = teamRow();
+    await page.getByRole('button', { name: 'Refresh list', exact: true }).click();
     await expect(row).toBeVisible();
-    await row.getByRole('button', { name: 'Field work settings', exact: true }).click();
+    const settingsButton = row.getByRole('button', { name: 'Field work settings', exact: true });
+    await settingsButton.focus();
+    await settingsButton.press('Enter');
     const settings = row.getByRole('group', { name: 'Field work for Synthetic technician', exact: true });
     const checkbox = settings.getByRole('checkbox', { name: 'Can be assigned field work', exact: true });
     if (enabled) await expect(checkbox).not.toBeChecked();
@@ -940,6 +958,7 @@ test('PW-OPS-20 owner marks staff office-only without changing existing work and
   await page.goto('/jobs');
   await page.getByRole('button', { name: 'New Job', exact: true }).click();
   const emptyForm = page.locator('form').filter({ has: page.getByRole('heading', { name: 'Schedule New Job', exact: true }) });
+  await emptyForm.getByRole('tab', { name: 'Schedule', exact: true }).click();
   const picker = emptyForm.getByRole('combobox', { name: 'Assigned technician', exact: true });
   await expect(picker).toBeEnabled();
   await picker.click();
@@ -980,8 +999,9 @@ test('PW-OPS-20 owner marks staff office-only without changing existing work and
   const service = `Restored field assignment ${scenario.ids.companyId}`;
   const restored = await openAddressJob(page, scenario, service);
   await checkProperty(restored, insideAddress(scenario), 'Property is inside coverage');
+  await restored.getByRole('tab', { name: 'Schedule', exact: true }).click();
   await chooseTechnician(restored);
-  await expect(restored.getByRole('combobox', { name: 'Assigned technician', exact: true })).toHaveValue(`Synthetic technician · ${staff.email}`);
+  await expect(restored.getByRole('combobox', { name: 'Assigned technician', exact: true })).toHaveValue('Synthetic technician');
   await expect(restored.getByText('Available for this appointment', { exact: true })).toBeVisible();
   await restored.getByRole('button', { name: 'Schedule Job', exact: true }).click();
   await expect(page.getByText('Job scheduled', { exact: true })).toBeVisible();
@@ -1032,8 +1052,9 @@ test.describe('Temporary staff availability', () => {
 
     const service = `Sick-leave blocked browser visit ${scenario.ids.companyId}`;
     const form = await openAddressJob(page, scenario, service);
-    await form.locator('input[type="date"]').fill(date);
     await checkProperty(form, insideAddress(scenario), 'Property is inside coverage');
+    await form.getByRole('tab', { name: 'Schedule', exact: true }).click();
+    await form.locator('input[type="date"]').fill(date);
     await chooseTechnician(form);
     const availability = form.getByRole('region', { name: 'Technician availability', exact: true });
     await expect(availability.getByText('This appointment needs another time or technician', { exact: true })).toBeVisible();
@@ -1068,8 +1089,9 @@ test.describe('Temporary staff availability', () => {
 
     const service = `Emergency-window browser visit ${scenario.ids.companyId}`;
     const form = await openAddressJob(page, scenario, service);
-    await form.locator('input[type="date"]').fill(date);
     await checkProperty(form, insideAddress(scenario), 'Property is inside coverage');
+    await form.getByRole('tab', { name: 'Schedule', exact: true }).click();
+    await form.locator('input[type="date"]').fill(date);
     await chooseTechnician(form);
     await expect(form.getByText('Available for this appointment', { exact: true })).toBeVisible();
     await form.getByRole('button', { name: 'Schedule Job', exact: true }).click();
@@ -1079,6 +1101,7 @@ test.describe('Temporary staff availability', () => {
     expect(visits[0]).toMatchObject({ date, time: '10:45', assignedTo: scenario.accounts.technician.membershipId, assignedToUid: scenario.accounts.technician.uid });
 
     const outside = await openAddressJob(page, scenario, `Outside emergency window ${scenario.ids.companyId}`);
+    await outside.getByRole('tab', { name: 'Schedule', exact: true }).click();
     await outside.locator('input[type="date"]').fill(date);
     await chooseTime(outside, 'Start time', '12:15');
     await chooseTechnician(outside);

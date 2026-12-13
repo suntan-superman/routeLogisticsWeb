@@ -31,7 +31,8 @@ export default function ServiceChecklist({ job, readOnly = false, active = true 
   const templates = catalogQuery.data?.templates || [];
   const savedAnswers = useRef('');
   const formScope = `job:${job.id}`;
-  const { confirmDiscard } = useUnsavedChanges(dirty || !!attempt.current, { scope: formScope, message: 'Your service answers have not been saved. Leave without saving the service report?' });
+  const changedAnswerLabels = data?.form?.template?.fields?.filter(field => JSON.stringify(answers[field.id] ?? null) !== JSON.stringify(data.form.answers?.[field.id] ?? null)).map(field => ({ label: field.label, from: 'Saved answer', to: 'Edited answer' })) || [];
+  const { confirmDiscard } = useUnsavedChanges(dirty || !!attempt.current, { scope: formScope, message: 'Your service answers have not been saved. Leave without saving the service report?', changes: changedAnswerLabels, save: () => save('draft') });
   const invalidate = useCallback(() => { live.current = false; }, []);
   const accept = useCallback((result, explicit = false) => {
       if (!live.current || !result) return;
@@ -74,8 +75,8 @@ export default function ServiceChecklist({ job, readOnly = false, active = true 
   const perform = async action => {
     if (lock.current) return;
     lock.current = true; setBusy(true); setError(''); setNotice('');
-    try { if (!navigator.onLine) throw new Error('Reconnect to save this service report. Your browser draft is retained.'); await action(); }
-    catch (failure) { if (live.current) { const detail = failure.message || 'The service report was not saved. Your draft is retained.'; setError(detail); toast.error(detail); } }
+    try { if (!navigator.onLine) throw new Error('Reconnect to save this service report. Your browser draft is retained.'); await action(); return true; }
+    catch (failure) { if (live.current) { const detail = failure.message || 'The service report was not saved. Your draft is retained.'; setError(detail); toast.error(detail); } return false; }
     finally { lock.current = false; if (live.current) setBusy(false); }
   };
   const save = status => { if (status === 'draft' && !dirtyRef.current && !attempt.current) return; return perform(async () => {

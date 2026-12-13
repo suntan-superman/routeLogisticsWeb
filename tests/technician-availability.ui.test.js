@@ -66,7 +66,7 @@ test('technician choices show names while selections retain membership IDs', asy
   ];
   reset((_name, data) => data.action === 'roster' ? { technicians: people } : available);
   await render({ memberId: '' });
-  assert.deepEqual(tree.root.findAllByType('option').map(option => option.children.join('')), ['Unassigned', 'Luis Gonzales', 'Luis Gonzales', 'Acme manager']);
+  assert.deepEqual(tree.root.findAllByType('option').map(option => option.children.join('')), ['Unassigned', 'Luis Gonzales · Technician 1', 'Luis Gonzales · Technician 2', 'Acme manager']);
   await act(async () => select().props.onChange({ target: { value: 'luis-two' } }));
   assert.deepEqual(env.members, ['luis-two']);
   await update({ memberId: 'luis-two' });

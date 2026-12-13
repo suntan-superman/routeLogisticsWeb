@@ -34,3 +34,10 @@ test('service reports preserve typed readings and template units without copying
   assert.equal(result.fields.find(field => field.id === 'freeChlorine').unit,'ppm');
   assert.equal(result.fields.find(field => field.id === 'freeChlorine').value,2); assert.equal(result.totalCost,undefined);
 });
+test('a finalized revision retains only explicitly selected job photo IDs', () => {
+  const selected = 'uploaded_photo_2';
+  const answers = validateAnswers(pool, { ph: 7.2, freeChlorine: 2, equipment: 'Normal', photos: [selected] }, { complete: true });
+  const report = serviceReport(pool, answers);
+  assert.deepEqual(report.fields.find(field => field.type === 'photos').value, [selected]);
+  assert.equal(report.fields.some(field => JSON.stringify(field.value).includes('uploaded_photo_1')), false);
+});

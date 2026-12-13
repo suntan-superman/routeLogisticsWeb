@@ -7,6 +7,7 @@ export const TRACKED_FIELDS = [
   ['inquiryId', 'Inquiry'],
   ['servicePropertyId', 'Saved service property'],
   ['serviceType', 'Service type'],
+  ['serviceTemplateSelection', 'Service checklist template'],
   ['date', 'Date'],
   ['time', 'Start time'],
   ['estimatedDuration', 'Duration (hrs)'],
@@ -31,11 +32,11 @@ export function diffJob(before, after) {
   return TRACKED_FIELDS.reduce((acc, [key, label]) => {
     // An ordinary legacy edit does not remove or recertify a stored geography
     // snapshot simply because those optional fields were omitted by the form.
-    if ((geographyFields.has(key) || key === 'appointmentKind') && !Object.hasOwn(after, key)) return acc;
+    if ((geographyFields.has(key) || key === 'appointmentKind' || key === 'serviceTemplateSelection') && !Object.hasOwn(after, key)) return acc;
     const beforeValue = key === 'estimatedDuration' ? before.estimatedDuration ?? before.duration : before[key];
     const afterValue = key === 'estimatedDuration' ? after.estimatedDuration ?? after.duration : after[key];
-    const from = key === 'serviceProperty' ? propertyAddress(beforeValue) : key === 'totalCost' || key === 'estimatedDuration' ? Number(beforeValue || 0) : norm(beforeValue);
-    const to = key === 'serviceProperty' ? propertyAddress(afterValue) : key === 'totalCost' || key === 'estimatedDuration' ? Number(afterValue || 0) : norm(afterValue);
+    const from = key === 'serviceTemplateSelection' ? JSON.stringify(beforeValue || null) : key === 'serviceProperty' ? propertyAddress(beforeValue) : key === 'totalCost' || key === 'estimatedDuration' ? Number(beforeValue || 0) : norm(beforeValue);
+    const to = key === 'serviceTemplateSelection' ? JSON.stringify(afterValue || null) : key === 'serviceProperty' ? propertyAddress(afterValue) : key === 'totalCost' || key === 'estimatedDuration' ? Number(afterValue || 0) : norm(afterValue);
     if (from !== to) acc.push({ field: key, label, from: beforeValue ?? '', to: afterValue ?? '' });
     return acc;
   }, []);

@@ -65,6 +65,7 @@ const mock = name => {
     }}},LatLngBounds:class{extend(){}isEmpty(){return false;}}};
   }};
   if(name.endsWith('/utils/routePlanning'))return utilities('routePlanning');
+  if(name.endsWith('/hooks/useScopedScreenPreferences'))return{useScopedScreenPreferences:(_scope,_screen,defaults)=>{const[value,setValue]=React.useState(defaults);return[value,patch=>setValue(previous=>({...previous,...patch})),()=>setValue(defaults)];}};
   if(name.endsWith('/utils/routeLayout'))return utilities('routeLayout');
   if(name.endsWith('/utils/teamLocationMap'))return utilities('teamLocationMap');
   if(name==='./MyWorkPage'||name==='./ServiceTemplateEditor')return{__esModule:true,default:()=>null};

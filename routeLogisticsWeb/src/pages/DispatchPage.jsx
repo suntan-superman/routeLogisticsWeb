@@ -27,6 +27,9 @@ import { useInvalidateWorkspace } from '../hooks/useWorkspaceQuery';
 import toast from 'react-hot-toast';
 import DispatchAppointmentChange from '../components/DispatchAppointmentChange';
 import { technicianDisplayName } from '../utils/technicianDisplayName';
+import { formatClockTime } from '../utils/quarterHours';
+import JobStatusBadge from '../components/JobStatusBadge';
+import { useScopedScreenPreferences } from '../hooks/useScopedScreenPreferences';
 
 const today = () => new Date().toLocaleDateString('en-CA');
 const locationLabels = LOCATION_LABELS;
@@ -36,15 +39,25 @@ export default function DispatchPage() {
   const mapLayout = useMapWorkspace('dispatch', currentUser?.uid, company?.id);
   const confirmDiscard = useConfirmUnsavedChanges();
   const invalidate = useInvalidateWorkspace();
-  const [date, setDate] = useState(today), [nearbyJob, setNearbyJob] = useState(null);
+  const [preferences, setPreferences, resetPreferences] = useScopedScreenPreferences(`${currentUser?.uid || ''}:${company?.id || ''}`, 'dispatch', { date: today(), member: 'all', status: 'all', area: '', exceptionFilter: 'all' }, {
+    date: value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value),
+    status: value => value === 'all' || Object.hasOwn(STATUS_COLORS, value),
+    exceptionFilter: value => ['all', 'potentiallyLate', 'overdue', 'reassignmentRequested'].includes(value),
+  });
+  const { date, member: storedMember, status, area, exceptionFilter } = preferences;
+  const setDate = value => setPreferences({ date: value });
+  const setMember = value => setPreferences({ member: value });
+  const setStatus = value => setPreferences({ status: value });
+  const setArea = value => setPreferences({ area: value });
+  const setExceptionFilter = value => setPreferences({ exceptionFilter: value });
+  const [nearbyJob, setNearbyJob] = useState(null);
   const jobsQuery = useWorkspaceQuery(['jobs', date, 500], () => readWorkspace('jobs', { date, limit: 500 }));
   const teamQuery = useWorkspaceQuery(['team'], () => callWorkspace('rlGetRoutingTeam'));
   const locationsQuery = useWorkspaceQuery(['team-locations'], () => callWorkspace('rlGetTeamLocations'));
   const jobs = jobsQuery.data?.jobs || EMPTY_ROWS, team = teamQuery.data?.team || EMPTY_ROWS, locations = locationsQuery.data?.locations || EMPTY_ROWS;
   const roster = locationsQuery.data?.roster || [], policy = locationsQuery.data?.policy || { intervalMinutes: 3, freshAfterSeconds: 300 };
   const more = jobsQuery.data?.hasMore === true;
-  const [member, setMember] = useState('all'), [status, setStatus] = useState('all'), [area, setArea] = useState('');
-  const [exceptionFilter, setExceptionFilter] = useState('all');
+  const member = storedMember === 'all' || storedMember === 'unassigned' || team.some(row => row.id === storedMember) ? storedMember : 'all';
   const [error, setError] = useState(''), [selected, setSelected] = useState(null), [routeMember, setRouteMember] = useState('');
   const [appointmentChange, setAppointmentChange] = useState(null);
   const busy = !!appointmentChange;
@@ -161,6 +174,7 @@ export default function DispatchPage() {
       <label>Status<SelectControl className="block rounded border-gray-300" value={status} onChange={e => setStatus(e.target.value)}><option value="all">All statuses</option>{Object.keys(STATUS_COLORS).map(value => <option key={value}>{value}</option>)}</SelectControl></label>
       <label>Service area<input className="block rounded border-gray-300" value={area} onChange={e => setArea(e.target.value)} placeholder="Area, city or ZIP" /></label>
       <button className="rounded border px-4 py-2" onClick={load} disabled={busy}>Refresh</button>
+      <button type="button" className="rounded border px-4 py-2" onClick={resetPreferences} disabled={busy}>Reset filters</button>
     </div>
     {(error || jobsQuery.error || teamQuery.error || locationsQuery.error) && <p role="alert" className="text-red-700">{error || (jobsQuery.error || teamQuery.error || locationsQuery.error).message}</p>}
     <section aria-label="Operational exceptions" className="space-y-2 rounded border bg-white p-3"><div className="flex flex-wrap gap-2">{[['all', `All jobs (${baseFiltered.length})`], ['potentiallyLate', `Potentially late (${exceptionCounts.late})`], ['overdue', `Overdue (${exceptionCounts.overdue})`], ['reassignmentRequested', `Reassignment requested (${exceptionCounts.requests})`]].map(([value, label]) => <button key={value} type="button" aria-pressed={exceptionFilter === value} onClick={() => setExceptionFilter(value)} className={`rounded-full border px-3 py-1 text-sm ${exceptionFilter === value ? 'border-primary-700 bg-primary-50 font-semibold text-primary-900' : 'border-gray-300'}`}>{label}</button>)}</div><p className="text-xs text-gray-600">Potential lateness uses a 30-minute grace period in the company time zone. No arrival confirmed does not prove absence; the technician may be working offline. These indicators do not change assignments or appointments.</p></section>
@@ -179,7 +193,7 @@ export default function DispatchPage() {
       {more && <p role="status">Showing the first 500 jobs for this date.</p>}
       {!filtered.length && <p>No jobs match these filters.</p>}
       {filtered.map(job => <article key={job.id} className="rounded border bg-white p-4 space-y-2" style={{ borderLeft: `5px solid ${STATUS_COLORS[job.status] || '#6b7280'}` }}>
-        <button className="font-semibold underline" onClick={event => openDetails(job, event.currentTarget)}>{job.customerName || 'Customer'} · {job.serviceType}</button><div><AppointmentKindBadge job={job} outcome /></div><p>{job.time || 'Time not set'} · {job.status} · {jobAddress(job) || 'Service address not set'}</p>
+        <button className="font-semibold underline" onClick={event => openDetails(job, event.currentTarget)}>{job.customerName || 'Customer'} · {job.serviceType}</button><div className="flex flex-wrap items-center gap-2"><AppointmentKindBadge job={job} outcome /><JobStatusBadge status={job.status} overdue={exceptions.get(job.id)?.overdue} /></div><p>{formatClockTime(job.time) || 'Time not set'} · {jobAddress(job) || 'Service address not set'}</p>
         {scheduleWarning(job, now, company?.timeZone) && <p className="text-amber-800">{scheduleWarning(job, now, company?.timeZone)} · schedule-based, not a traffic prediction</p>}
         <ExceptionIndicators value={exceptions.get(job.id)} />
         {!!job.operationalAlerts?.filter(alert => alert.active && ['critical', 'important'].includes(alert.severity)).length && <p role="status" className="text-sm font-semibold text-amber-800">⚠ {job.operationalAlerts.filter(alert => alert.active && ['critical', 'important'].includes(alert.severity)).length} important or critical alert(s) · Open job details to review</p>}
@@ -264,9 +278,9 @@ function DispatchJobDetails({ job, onClose, returnFocus, fallbackFocus, destinat
     return () => { window.removeEventListener('keydown', onKey, true); document.body.style.overflow = previousOverflow; const target = returnFocus?.isConnected === false ? fallbackFocus : returnFocus || fallbackFocus; target?.focus?.({ preventScroll: true }); };
   }, [onClose, returnFocus, fallbackFocus]);
   return <div className="fixed inset-0 z-50 flex justify-end bg-gray-900/50" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }} data-testid="job-details-backdrop">
-    <section ref={panel} role="dialog" aria-modal="true" aria-labelledby="dispatch-job-title" tabIndex={-1} onKeyDown={event => { if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); onClose(); } }} className="h-[100dvh] w-full max-w-lg overflow-y-auto bg-white p-5 shadow-2xl sm:p-6">
-      <div className="mb-5 flex items-start justify-between gap-4"><div><p className="text-sm text-gray-500">Job details</p><h2 id="dispatch-job-title" className="text-xl font-bold">{job.customerName || 'Customer'} · {job.serviceType || 'Service visit'}</h2></div><button ref={close} className="min-h-11 rounded border px-3 py-2" onClick={onClose}>Close details</button></div>
-      <div className="space-y-5"><div className="space-y-2 rounded border p-4"><p className="font-semibold" style={{ color: STATUS_COLORS[job.status] || '#374151' }}>Status: {job.status || 'Not set'}</p><p>{job.date} · {job.time || 'Time not set'}</p><p>{jobAddress(job) || 'Service address not set'}</p>{(destination || jobAddress(job)) && <a className="inline-block underline" href={googleNavigation([{ ...job, address: jobAddress(job), location: destination }])} target="_blank" rel="noreferrer">Navigate to service location</a>}</div>
+    <section ref={panel} role="dialog" aria-modal="true" aria-labelledby="dispatch-job-title" tabIndex={-1} onKeyDown={event => { if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); onClose(); } }} className="flex h-[100dvh] w-full max-w-[680px] flex-col bg-white shadow-2xl">
+      <div className="shrink-0 border-b p-4 sm:p-5"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="text-xs text-gray-500">Job details</p><h2 id="dispatch-job-title" className="text-xl font-bold">{job.customerName || 'Customer'} · {job.serviceType || 'Service visit'}</h2></div><button ref={close} aria-label="Close details" className="btn-primary min-h-11 shrink-0 px-3" onClick={onClose}>× Close</button></div><div className="mt-2 grid gap-x-4 gap-y-1 text-sm sm:grid-cols-2"><JobStatusBadge status={job.status} overdue={exceptionState?.overdue} /><p><strong>Appointment:</strong> {job.date} · {formatClockTime(job.time) || 'Time not set'}</p><p className="sm:col-span-2"><strong>Property:</strong> {jobAddress(job) || 'Service address not set'}</p></div></div>
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4 sm:p-5"><div className="rounded border p-3">{(destination || jobAddress(job)) && <a className="inline-block underline" href={googleNavigation([{ ...job, address: jobAddress(job), location: destination }])} target="_blank" rel="noreferrer">Navigate to service location</a>}</div>
         <JobExceptionReview key={'exception-' + job.id} job={job} value={exceptionState} allowed={canManageRequests} onChanged={onExceptionChanged} onAssign={onAssign} assignmentTeam={assignmentTeam} assigning={assigning} />
         <OperationalAlerts key={'alerts-' + job.id} target="job" jobId={job.id} assigneeName={job.assignedToName} initialAlerts={job.operationalAlerts || []} canManage={canManageRequests} />
         {job.customerId && (job.servicePropertyId || job.serviceProperty?.propertyId) && <PropertyProfile customerId={job.customerId} propertyId={job.servicePropertyId || job.serviceProperty.propertyId} jobId={job.id} canManage={canManageRequests} />}

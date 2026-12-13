@@ -66,7 +66,7 @@ async function seed(info) {
   const estimate = { rlManaged: true, companyId: ids.companyId, userId: accounts.owner.uid, customerId: ids.customerId, title: estimateTitle, estimateNumber: `E-${prefix}`, version: 1, status: 'sent', recipient: { name: customerName, email: customerEmail, address: insideAddress, phone: '+12025550102' }, serviceType: 'Pest inspection', serviceCategory: 'Pest Control', serviceProperty: { address: insideAddress }, scopeOfWork: 'Synthetic inspection for browser acceptance only.', notes: '', lineItems: [{ id: 'inspection', kind: 'labor', description: 'Synthetic inspection', quantity: 1, unitPrice: 100, unitPriceCents: 10000, amount: 100, amountCents: 10000 }], photoIds: [], subtotal: 100, subtotalCents: 10000, taxRate: 0, tax: 0, taxCents: 0, total: 100, totalCents: 10000, validDays: 30, validUntil: new Date(Date.now()+30*86400000).toISOString(), createdAt: now.toISOString(), updatedAt: now.toISOString() };
   await db.doc(`estimates/${ids.estimateId}`).set(estimate);
   await db.doc(`rlEstimateVersions/${hash(`${ids.estimateId}:1`)}`).set({ ...estimate, estimateId: ids.estimateId });
-  await db.doc(`rlEstimateApprovalSecrets/${ids.estimateId}`).set({ companyId: ids.companyId, userId: accounts.owner.uid, status: 'open', version: 1, tokenHash: hash(token), expiresAt: new Date(Date.now()+86400000) });
+  await db.doc(`rlEstimateApprovalSecrets/${ids.estimateId}`).set({ companyId: ids.companyId, userId: accounts.owner.uid, status: 'open', version: 1, recipientEmail: customerEmail, tokenHash: hash(token), expiresAt: new Date(Date.now()+86400000) });
   const invoiceNumber = `INV-${prefix}`;
   await db.doc(`invoices/${ids.invoiceId}`).set({ ...scope, invoiceNumber, status: 'sent', total: 100, subtotal: 100, tax: 0, issueDate: jobDate, dueDate: jobDate, customer: { name: customerName, email: customerEmail, address: insideAddress }, createdAt: now.toISOString(), lineItems: [{ description: 'Synthetic inspection', quantity: 1, unitPrice: 100, amount: 100 }] });
   const photoCaption = 'Synthetic shared service photo', documentName = 'Synthetic service report.pdf';
@@ -80,10 +80,18 @@ async function seed(info) {
   const limits = await db.collection('rlRateLimits').get();
   for (const row of limits.docs) await row.ref.delete();
   const readDoc = async documentPath => (await db.doc(documentPath).get()).data() || null;
+  const seedIssuedInvoice = async () => {
+    const id = `${ids.invoiceId}-issued`, number = `TEST-${prefix}-I001`;
+    await db.doc(`invoices/${id}`).set({ ...scope, status: 'issued', financialVersion: 2, invoiceNumber: number,
+      issuedSnapshot: { invoiceNumber: number, issueDate: jobDate, dueDate: jobDate, totalCents: 10000,
+        lineItems: [{ description: 'Synthetic inspection', quantity: 1, unitPriceCents: 10000, amountCents: 10000 }] },
+      totalCents: 10000, paidCents: 0, creditCents: 0, balanceCents: 10000 });
+    return { id, number };
+  };
   return { ids, accounts, prefix, companyName, otherCompanyName, customerName, customerEmail, email: customerEmail, jobDate, serviceType, jobTitle: serviceType, jobInstructions, workNotes, jobPrivateNotes, completedServiceType, otherServiceType, estimateTitle, invoiceNumber, insideAddress, outsideAddress, photoCaption, documentName,
     approvalUrl: `/estimate-approval#id=${ids.estimateId}&token=${token}`,
     functionUrl: name => `http://127.0.0.1:5001/${PROJECT}/us-central1/${name}`,
-    readDoc, read: (collection, key) => readDoc(`${collection}/${key}`),
+    readDoc, seedIssuedInvoice, read: (collection, key) => readDoc(`${collection}/${key}`),
     list: async collection => (await db.collection(collection).get()).docs.map(row => ({ id: row.id, ...row.data() })),
     configureService: async service => {
       const companyRef = db.doc(`companies/${ids.companyId}`);

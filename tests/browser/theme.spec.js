@@ -64,31 +64,36 @@ test('PW-THEME-02 authenticated Jobs and inquiry dialogs remain readable without
   const before = { job: await scenario.read('jobs', scenario.ids.jobId), customer: await scenario.read('customers', scenario.ids.customerId), member: await scenario.read('teamMembers', scenario.accounts.technician.membershipId) };
   await signIn(page, scenario.accounts.owner);
   for (const mode of ['light', 'dark']) {
-    await page.getByRole('link', { name: 'Jobs', exact: true }).filter({ visible: true }).click(); await chooseTheme(page, mode);
+    await page.locator('a[href="/jobs"]').filter({ visible: true }).first().click(); await chooseTheme(page, mode);
     await expectReadable(page.getByRole('heading', { name: 'Job Management', exact: true }), `${mode} Jobs heading`, 3);
     const row = page.getByRole('row').filter({ has: page.getByRole('button', { name: `View job details for ${scenario.customerName} · ${scenario.serviceType}`, exact: true }) });
-    await expect(row).toBeVisible(); await expectReadable(row.getByText(/^scheduled$/i), `${mode} scheduled status`);
+    await expect(row).toBeVisible(); await expectReadable(row.getByLabel(/^Status: (?:scheduled|Overdue)$/i), `${mode} job status`);
     await page.screenshot({ path: test.info().outputPath(`jobs-${mode}.png`), fullPage: true });
     await expectReadable(page.getByRole('button', { name: 'New Job', exact: true }), `${mode} New Job action`);
     await page.getByRole('button', { name: 'New Job', exact: true }).click();
     const form = page.locator('form').filter({ has: page.getByRole('heading', { name: 'Schedule New Job', exact: true }) });
     await expectReadable(form.getByRole('heading', { name: 'Schedule New Job', exact: true }), `${mode} job modal heading`, 3);
     await expectReadable(form.getByRole('combobox', { name: 'Customer', exact: true }), `${mode} customer input`);
+    await form.getByRole('tab', { name: 'Schedule', exact: true }).click();
     const date = form.locator('input[type="date"]'); await expectReadable(date, `${mode} native date field`);
     expect((await colors(date)).colorScheme, `${mode} native controls inherit the selected color scheme`).toMatch(new RegExp(`\\b${mode}\\b`));
+    await form.getByRole('tab', { name: 'Details & Review', exact: true }).click();
     const priority = form.getByRole('combobox', { name: 'Priority', exact: true }), options = await selectOptions(priority);
     await expectGreenOption(options.and(page.locator('[data-option-value="medium"]')), `${mode} active priority option`);
     await expectReadable(options.and(page.locator('[data-option-value="low"]')), `${mode} remaining priority option`);
     await page.screenshot({ path: test.info().outputPath(`job-dialog-${mode}.png`), fullPage: true });
     await priority.press('Escape'); await form.getByRole('button', { name: 'Close', exact: true }).click(); await expect(form).toHaveCount(0);
-    await page.getByRole('link', { name: 'Customers', exact: true }).filter({ visible: true }).click(); await page.getByRole('button', { name: 'New Inquiry', exact: true }).click();
+    await page.getByRole('link', { name: 'Customers', exact: true }).filter({ visible: true }).click();
+    const newInquiry = page.getByRole('button', { name: 'New Inquiry', exact: true });
+    if (!await newInquiry.isVisible()) await page.getByText(/Inquiries and estimate follow-ups/).click();
+    await newInquiry.click();
     const inquiry = page.getByRole('dialog', { name: 'New Inquiry', exact: true });
     await expectReadable(inquiry.getByRole('heading', { name: 'New Inquiry', exact: true }), `${mode} inquiry modal heading`, 3);
     await expectReadable(inquiry.getByLabel('Find existing customer', { exact: true }), `${mode} inquiry search input`);
     await expectReadable(inquiry.locator('label').filter({ hasText: /^Find existing customer/ }), `${mode} inquiry field label`);
     await inquiry.getByRole('button', { name: 'Close inquiry', exact: true }).click(); await expect(inquiry).toHaveCount(0);
   }
-  await page.getByRole('link', { name: 'Jobs', exact: true }).filter({ visible: true }).click(); await expectTheme(page, 'dark', 'dark');
+  await page.locator('a[href="/jobs"]').filter({ visible: true }).click(); await expectTheme(page, 'dark', 'dark');
   const desktop = page.viewportSize(); await page.setViewportSize({ width: 390, height: 844 });
   await expect(appearance(page)).toBeVisible(); const compactAppearance = await appearance(page).boundingBox();
   expect(compactAppearance.x).toBeGreaterThanOrEqual(0); expect(compactAppearance.x + compactAppearance.width).toBeLessThanOrEqual(390);
@@ -138,7 +143,7 @@ test('PW-THEME-04 calendar toolbar, work cells and date popup use the selected p
   const before = await scenario.read('jobs', scenario.ids.jobId);
   await signIn(page, scenario.accounts.owner);
   const customerLoad = page.waitForResponse(response => response.url().endsWith('/rlReadWorkspace') && response.request().method() === 'POST' && response.request().postDataJSON()?.data?.resource === 'customers');
-  await page.getByRole('link', { name: 'Calendar', exact: true }).filter({ visible: true }).click();
+  await page.locator('a[href="/calendar"]').filter({ visible: true }).first().click();
   // Initial customer hydration refreshes the vendor's event data and closes its
   // popup. Wait for that read before testing presentation, rather than sleeping.
   await customerLoad;

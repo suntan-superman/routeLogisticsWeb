@@ -18,6 +18,7 @@ function load() {
     if (name === 'react') return React;
     if (name.endsWith('/TechnicianAvailability')) return { __esModule: true, default: props => { availability = props; return React.createElement('select', { 'aria-label': 'Assigned technician', value: props.memberId, onChange: event => props.onMemberChange(event.target.value) }, React.createElement('option', { value: 'tech-one' }, 'Technician One'), React.createElement('option', { value: 'tech-two' }, 'Technician Two')); } };
     if (name.endsWith('/SelectControl')) return { __esModule: true, default: props => React.createElement('select', { 'aria-label': props['aria-label'], value: props.value, onChange: props.onChange }, props.children) };
+    if (name.endsWith('/TimeSelect')) return { __esModule: true, default: props => React.createElement('input', { 'aria-label': props.label, value: props.value, onChange: event => props.onChange(event.target.value) }) };
     if (name.endsWith('/workspaceApi')) return { callWorkspace: async (operation, data) => { calls.push({ operation, data }); if (pending) await pending; if (failure) throw failure; return { id: data.id }; } };
     if (name.endsWith('/technicianDisplayName')) return { technicianDisplayName: (row, fallback) => row?.name || row?.assignedToName || row?.email || fallback };
     throw Error(`Unexpected dependency ${name}`);

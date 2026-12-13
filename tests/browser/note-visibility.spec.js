@@ -13,7 +13,7 @@ test('Phase 2B note audiences are visible in job details and estimate review', a
   await details.screenshot({ path: path.resolve(__dirname, '../../test-results/phase2b-job-notes.png') });
 
   await page.goto('/estimates');
-  await page.locator('article').filter({ has: page.getByRole('heading', { name: scenario.estimateTitle, exact: true }) }).getByRole('button', { name: 'Open estimate' }).click();
+  await page.getByRole('row').filter({ hasText: scenario.estimateTitle }).getByRole('button', { name: 'Open estimate' }).click();
   await page.getByRole('tab', { name: /Scope & Pricing/ }).click();
   await expect(page.locator('span[aria-label="Customer-facing"]')).toBeVisible();
   await expect(page.locator('span[aria-label="Management only"]')).toBeVisible();

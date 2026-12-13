@@ -40,7 +40,7 @@ class BrowserEvents extends EventTarget {
 }
 function Form({ name }) {
   const [dirty, setDirty] = React.useState(env.initialDirty);
-  const helpers = useUnsavedChanges(dirty, { scope: env.scopes[name], message: `Discard unsaved ${name} changes?` });
+  const helpers = useUnsavedChanges(dirty, { scope: env.scopes[name], message: `Discard unsaved ${name} changes?`, changes: [{ label: `${name} field`, from: 'Original', to: 'Edited' }], ...(env.enableSave ? { save: async () => { if (env.saveResult === false) return false; setDirty(false); return true; } } : {}) });
   env.forms[name] = { setDirty, helpers };
   return React.createElement('p', null, `${name}: ${dirty ? 'unsaved' : 'saved'}`);
 }
@@ -53,8 +53,8 @@ function GuardedRoutes() {
   env.confirmRaw = useConfirm();
   return React.createElement(Outlet);
 }
-async function render({ dirty = false, forms = ['accounting'], scopes = {}, entries = ['/edit'], index } = {}) {
-  global.window = new BrowserEvents(); env = { initialDirty: dirty, initialForms: forms, forms: {}, scopes };
+async function render({ dirty = false, forms = ['accounting'], scopes = {}, entries = ['/edit'], index, enableSave = false, saveResult = true } = {}) {
+  global.window = new BrowserEvents(); env = { initialDirty: dirty, initialForms: forms, forms: {}, scopes, enableSave, saveResult };
   router = createMemoryRouter([{ element: React.createElement(UnsavedChangesProvider, null, React.createElement(GuardedRoutes)), children: [
     { path: '/edit', element: React.createElement(EditPage) }, { path: '/done', element: React.createElement('p', null, 'Done') }, { path: '/other', element: React.createElement('p', null, 'Other') }, { path: '/before', element: React.createElement('p', null, 'Before') },
   ] }], { initialEntries: entries, ...(index === undefined ? {} : { initialIndex: index }) });
@@ -64,7 +64,7 @@ async function render({ dirty = false, forms = ['accounting'], scopes = {}, entr
 const dialog = () => tree.root.findAll(node => node.props.role === 'dialog');
 const button = label => tree.root.findAll(node => node.type === 'button' && node.children.join('') === label)[0];
 const navigate = async target => { await act(async () => { await router.navigate(target); }); await act(settle); };
-const choose = async leave => { await act(async () => button(leave ? 'Leave without saving' : 'Keep editing').props.onClick()); await act(settle); };
+const choose = async leave => { await act(async () => button(leave ? 'Discard changes' : 'Keep editing').props.onClick()); await act(settle); };
 afterEach(async () => { if (tree) await act(async () => tree.unmount()); router?.dispose(); tree = null; router = null; delete global.window; });
 
 test('unchanged forms navigate without confirmation or unload protection', async () => {
@@ -174,13 +174,13 @@ test('local scopes exclude sibling forms while page navigation still protects ev
   await act(async () => env.forms.job.setDirty(false));
   assert.equal(await env.forms.job.helpers.confirmDiscard(), true); assert.equal(dialog().length,0); assert.equal(window.count('beforeunload'),1);
   await navigate('/done'); assert.equal(dialog().length,1); assert.match(JSON.stringify(tree.toJSON()),/unsaved route changes/);
-  assert.equal(button('Keep editing').props.autoFocus,true); assert.equal(button('Leave without saving').props.autoFocus,false); await choose(false);
+  assert.equal(button('Keep editing').props.autoFocus,true); assert.equal(button('Discard changes').props.autoFocus,undefined); await choose(false);
 });
 
 test('global navigation supersedes a scoped confirmation without approving its local action', async () => {
   await render({ dirty:true, forms:['job','route'], scopes:{job:'job:1',route:'route-planner'} });let local;
   await act(async()=>{local=env.forms.job.helpers.confirmDiscard();});assert.match(JSON.stringify(tree.toJSON()),/unsaved job changes/);
-  await navigate('/done');assert.equal(await local,false);assert.equal(dialog().length,1);assert.match(JSON.stringify(tree.toJSON()),/You have unsaved changes/);
+  await navigate('/done');assert.equal(await local,false);assert.equal(dialog().length,1);assert.match(JSON.stringify(tree.toJSON()),/Changes on this page have not been saved/);
   await choose(false);assert.equal(router.state.location.pathname,'/edit');assert.equal(window.count('beforeunload'),1);
 });
 
@@ -189,4 +189,19 @@ test('saving one scoped form dismisses only its prompt and retains its sibling g
   await act(async()=>{local=env.forms.job.helpers.confirmDiscard();});assert.equal(dialog().length,1);
   await act(async()=>env.forms.job.setDirty(false));assert.equal(await local,false);assert.equal(dialog().length,0);assert.equal(window.count('beforeunload'),1);
   await navigate('/done');assert.equal(dialog().length,1);assert.match(JSON.stringify(tree.toJSON()),/unsaved route changes/);await choose(true);assert.equal(router.state.location.pathname,'/done');
+});
+
+test('save and close persists a dirty form, shows a safe field summary, then navigates', async () => {
+  await render({ dirty: true, enableSave: true }); await navigate('/done');
+  assert.match(JSON.stringify(tree.toJSON()), /accounting field/);
+  assert.match(JSON.stringify(tree.toJSON()), /Original/);
+  await act(async () => button('Save changes & close').props.onClick()); await act(settle);
+  assert.equal(router.state.location.pathname, '/done'); assert.equal(dialog().length, 0);
+});
+test('failed save keeps the form and its draft open with an error', async () => {
+  await render({ dirty: true, enableSave: true, saveResult: false }); await navigate('/done');
+  await act(async () => button('Save changes & close').props.onClick()); await act(settle);
+  assert.equal(router.state.location.pathname, '/edit'); assert.equal(dialog().length, 1);
+  assert.match(JSON.stringify(tree.toJSON()), /not saved/);
+  await choose(false); assert.equal(window.count('beforeunload'), 1);
 });

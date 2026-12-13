@@ -1,4 +1,5 @@
 import SelectControl from '../components/SelectControl';
+import { useScopedScreenPreferences } from '../hooks/useScopedScreenPreferences';
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { formatCustomerDate, legacyDate, customerView } from '../utils/legacyCustomer';
 import { motion as Motion } from 'framer-motion';
@@ -75,7 +76,14 @@ const CustomerManagementPage = () => {
   const lastCustomer = customerQuery.data?.lastDoc || null;
   const isLoading = mutating || customerQuery.isPending;
   const setCustomers = updater => customerQuery.setData(previous => ({ ...previous, customers: typeof updater === 'function' ? updater(previous?.customers || []) : updater }));
-  const [searchTerm, setSearchTerm] = useState('');
+  const [viewPreferences, setViewPreferences, resetViewPreferences] = useScopedScreenPreferences(customerQuery.scopeId, 'customers', { searchTerm: '', activeFilter: 'all', sortBy: 'name' }, {
+    activeFilter: value => ['all', 'active', 'inactive'].includes(value),
+    sortBy: value => ['name', 'createdAt'].includes(value),
+  });
+  const { searchTerm, activeFilter, sortBy } = viewPreferences;
+  const setSearchTerm = value => setViewPreferences({ searchTerm: value });
+  const setActiveFilter = value => setViewPreferences({ activeFilter: value });
+  const setSortBy = value => setViewPreferences({ sortBy: value });
   const [searchQuery, setSearchQuery] = useState('');
   useEffect(() => {
     const term = searchTerm.trim();
@@ -108,7 +116,8 @@ const CustomerManagementPage = () => {
   const editingCustomerVersion = useRef(null);
   const closing = useRef(false), saving = useRef(false);
   const formDirty = (showAddModal || showEditModal) && canManage() && customerSnapshot(customerData) !== savedCustomer;
-  const { confirmDiscard } = useUnsavedChanges(formDirty, { message:'You have unsaved customer details. Leave without saving them?' });
+  const customerChanges = Object.keys(customerData).filter(key => JSON.stringify(customerData[key] ?? '') !== JSON.stringify(JSON.parse(savedCustomer || '{}')[key] ?? '')).map(key => ({ label: key.replace(/([A-Z])/g, ' $1'), from: 'Saved value', to: 'Changed value' }));
+  const { confirmDiscard } = useUnsavedChanges(formDirty, { message:'You have unsaved customer details. Leave without saving them?', changes: customerChanges, save: () => showAddModal ? handleAddCustomer() : handleEditCustomer() });
   const closeEditor = useCallback(async () => {
     if(saving.current || closing.current)return;closing.current=true;
     try{if(formDirty && !(await confirmDiscard()))return;setShowAddModal(false);setShowEditModal(false);setSelectedCustomer(null);setAddressValidation(null);editingCustomerVersion.current=null;const empty=customerForm();setCustomerData(empty);setSavedCustomer(customerSnapshot(empty));}
@@ -117,8 +126,6 @@ const CustomerManagementPage = () => {
   useEffect(()=>{if(!showAddModal&&!showEditModal)return;const onKey=event=>{if(event.key==='Escape'&&!event.defaultPrevented){event.preventDefault();closeEditor();}};window.addEventListener('keydown',onKey);return()=>window.removeEventListener('keydown',onKey);},[showAddModal,showEditModal,closeEditor]);
 
   // Filter states
-  const [activeFilter, setActiveFilter] = useState('all'); // all, active, inactive
-  const [sortBy, setSortBy] = useState('name');
 
   const loadCustomers = async (append = false) => {
     if (append) loadedPages.current++;
@@ -194,11 +201,11 @@ const CustomerManagementPage = () => {
   };
 
   const handleAddCustomer = async () => {
-    if (!canManage()) return toast.error('Your role does not allow customer changes.');
-    if (!formDirty || saving.current || isLoading) return;
+    if (!canManage()) { toast.error('Your role does not allow customer changes.'); return false; }
+    if (!formDirty || saving.current || isLoading) return false;
     if (!customerData.name.trim()) {
       toast.error('Customer name is required');
-      return;
+      return false;
     }
 
     saving.current=true;setIsLoading(true);setAddressValidation(null);
@@ -211,6 +218,7 @@ const CustomerManagementPage = () => {
         resetForm();
         invalidate(['customers', 'customer', 'customer-stats', 'customer-search']);
         toast.success('Customer added successfully!');
+        return true;
       } else {
         setAddressValidation(result.addressValidation || null);
         setDuplicateMatches(result.matches || []);
@@ -219,16 +227,16 @@ const CustomerManagementPage = () => {
     } catch (error) {
       console.error('Error adding customer:', error);
       toast.error('Error adding customer');
-    }
-    saving.current=false;setIsLoading(false);
+    } finally { saving.current=false;setIsLoading(false); }
+    return false;
   };
 
   const handleEditCustomer = async () => {
-    if (!canManage()) return toast.error('Your role does not allow customer changes.');
-    if (!formDirty || saving.current || isLoading) return;
+    if (!canManage()) { toast.error('Your role does not allow customer changes.'); return false; }
+    if (!formDirty || saving.current || isLoading) return false;
     if (!customerData.name.trim()) {
       toast.error('Customer name is required');
-      return;
+      return false;
     }
 
     saving.current=true;setIsLoading(true);setAddressValidation(null);
@@ -243,6 +251,7 @@ const CustomerManagementPage = () => {
         resetForm();
         invalidate(['customers', 'customer', 'customer-stats', 'customer-search']);
         toast.success('Customer updated successfully!');
+        return true;
       } else {
         setAddressValidation(result.addressValidation || null);
         toast.error(result.error);
@@ -250,8 +259,8 @@ const CustomerManagementPage = () => {
     } catch (error) {
       console.error('Error updating customer:', error);
       toast.error('Error updating customer');
-    }
-    saving.current=false;setIsLoading(false);
+    } finally { saving.current=false;setIsLoading(false); }
+    return false;
   };
 
   const handleDeleteCustomer = async (customerId) => {
@@ -452,6 +461,7 @@ const CustomerManagementPage = () => {
           </div>
           
           <div className="flex gap-2">
+            <button type="button" className="btn-secondary" onClick={resetViewPreferences}>Reset filters</button>
             <SelectControl
               aria-label="Customer status filter"
               value={activeFilter}

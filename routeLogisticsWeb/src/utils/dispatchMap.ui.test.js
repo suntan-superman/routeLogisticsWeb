@@ -135,9 +135,10 @@ test('an unmounted dispatch map ignores a late paid lookup response', async () =
 test('job details open immediately in a scrolling drawer, preserve photos and restore focus/body scroll', async () => {
   await render(); const trigger = { isConnected: true, focus: options => { focusCalls.push(['trigger', options]); } };
   await press('First · Inspection', { currentTarget: trigger }); assert.equal(dialogs().length, 1);
-  assert.equal(document.body.style.overflow, 'hidden'); assert.match(dialogs()[0].props.className, /overflow-y-auto/); assert.match(dialogs()[0].props.className, /w-full/);
-  assert.equal(dialogs()[0].props['aria-modal'], 'true'); assert.match(content(), /Job photos remain available/); assert.match(content(), /Status: /);
-  assert.ok(focusCalls.includes('Close details'));
+  assert.equal(document.body.style.overflow, 'hidden'); assert.match(dialogs()[0].props.className, /w-full/);
+  assert.ok(dialogs()[0].findAll(node => typeof node.props.className === 'string' && node.props.className.includes('overflow-y-auto')).length, 'drawer body scrolls beneath the fixed header');
+  assert.equal(dialogs()[0].props['aria-modal'], 'true'); assert.match(content(), /Job photos remain available/); assert.match(content(), /scheduledAppointment:/);
+  assert.ok(focusCalls.some(value => typeof value === 'string' && value.includes('Close')));
   for (const listener of keyListeners) await act(async () => listener({ key: 'Escape', preventDefault() {} })); await settle();
   assert.equal(dialogs().length, 0); assert.equal(document.body.style.overflow, 'auto'); assert.deepEqual(focusCalls.at(-1), ['trigger', { preventScroll: true }]);
 });

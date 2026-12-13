@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import TechnicianAvailability from './TechnicianAvailability';
 import SelectControl from './SelectControl';
+import TimeSelect from './TimeSelect';
 import { callWorkspace } from '../services/workspaceApi';
 import { technicianDisplayName } from '../utils/technicianDisplayName';
 
@@ -63,7 +64,7 @@ export default function DispatchAppointmentChange({ job, team, companyId, initia
       {!['service', 'estimate_visit'].includes(job.appointmentKind) && <label className="mt-4 block text-sm font-medium">Appointment kind<SelectControl aria-label="Appointment kind" className="input-field mt-1 w-full" value={kind} disabled={busy} onChange={event => setKind(event.target.value)}><option value="">Choose classification…</option><option value="service">Service job</option><option value="estimate_visit">Estimate visit</option></SelectControl><span className="mt-1 block text-xs text-amber-800">This legacy job has no valid classification. Select its original purpose before saving.</span></label>}
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         <label className="block text-sm font-medium">Date<input aria-label="Appointment date" type="date" value={date} disabled={busy} onChange={event => setDate(event.target.value)} className="input-field mt-1 w-full" /></label>
-        <label className="block text-sm font-medium">Start time<input aria-label="Appointment time" type="time" value={time} disabled={busy} onChange={event => setTime(event.target.value)} className="input-field mt-1 w-full" /></label>
+        <TimeSelect label="Appointment time" value={time} disabled={busy} onChange={setTime} className="input-field mt-1 w-full" />
       </div>
       <div className="mt-4"><TechnicianAvailability companyId={companyId} memberId={memberId} memberName={oldName} date={date} time={time} estimatedDuration={duration} jobId={job.id} serviceCategory={job.serviceCategory || ''} serviceType={job.serviceType || ''} disabled={busy} onMemberChange={value => setMemberId(value)} /></div>
       {job.status === 'in-progress' && memberId !== (job.assignedTo || '') && <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Review work, photos and offline changes with both technicians before reassigning this in-progress visit.</p>}

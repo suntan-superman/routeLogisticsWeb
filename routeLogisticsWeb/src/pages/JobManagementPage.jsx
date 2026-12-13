@@ -43,6 +43,7 @@ import { summarizeJobs, inJobPeriod, calendarDay, jobDateRange } from '../utils/
 import { workspaceAccessError } from '../services/workspaceQueryPolicy';
 import { readWorkspace, callWorkspace } from '../services/workspaceApi';
 import { technicianDisplayName } from '../utils/technicianDisplayName';
+import { compareJobs, defaultJobSortDirection } from '../utils/jobSort';
 import { deriveJobExceptions } from '../utils/jobExceptions';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -67,7 +68,7 @@ const JobManagementPage = () => {
   const invalidate=useInvalidateWorkspace();
   const jobs=jobsQuery.data?.jobs||EMPTY,customers=customersQuery.data?.customers||EMPTY;
   const rosterById=useMemo(()=>new Map((rosterQuery.data?.technicians||[]).map(member=>[member.id,member])),[rosterQuery.data]);
-  const assignedName=job=>job?.assignedTo?technicianDisplayName(rosterById.get(job.assignedTo)||{assignedToName:job.assignedToName},'Assigned technician'):'Unassigned';
+  const assignedName=useCallback(job=>job?.assignedTo?technicianDisplayName(rosterById.get(job.assignedTo)||{assignedToName:job.assignedToName},'Assigned technician'):'Unassigned',[rosterById]);
   const setJobs=updater=>jobsQuery.setData(previous=>({...previous,jobs:typeof updater==='function'?updater(previous?.jobs||[]):updater}));
   const setCustomers=updater=>customersQuery.setData(previous=>({...previous,customers:typeof updater==='function'?updater(previous?.customers||[]):updater}));
   const [newJobScope,setNewJobScope]=useState(null);
@@ -75,16 +76,23 @@ const JobManagementPage = () => {
   const setShowNewJob=value=>setNewJobScope(value?jobsQuery.scopeId:null);
   const [saving, setIsLoading] = useState(false);
   const isLoading=saving||(jobsQuery.isLoading&&!jobsQuery.data);
-  const [viewPreferences, setViewPreferences, resetViewPreferences] = useScopedScreenPreferences(jobsQuery.scopeId, 'jobs', { searchTerm: '', activeFilter: 'all', dateFilter: 'all', sortBy: 'date' }, {
+  const [viewPreferences, setViewPreferences, resetViewPreferences] = useScopedScreenPreferences(jobsQuery.scopeId, 'jobs', { searchTerm: '', activeFilter: 'all', dateFilter: 'all', sortBy: 'date', sortDirection: 'desc' }, {
     activeFilter: value => ['all', 'scheduled', 'en-route', 'in-progress', 'completed', 'cancelled'].includes(value),
     dateFilter: value => ['all', 'today', 'week', 'month'].includes(value),
-    sortBy: value => ['date', 'status', 'customer', 'cost'].includes(value),
+    sortBy: value => ['date', 'service', 'status', 'customer', 'assigned', 'cost'].includes(value),
+    sortDirection: value => ['asc', 'desc'].includes(value),
   });
-  const { searchTerm, activeFilter, dateFilter, sortBy } = viewPreferences;
+  const { searchTerm, activeFilter, dateFilter, sortBy, sortDirection } = viewPreferences;
   const setSearchTerm = value => setViewPreferences({ searchTerm: value });
   const setActiveFilter = value => setViewPreferences({ activeFilter: value });
   const setDateFilter = value => setViewPreferences({ dateFilter: value });
-  const setSortBy = value => setViewPreferences({ sortBy: value });
+  const setSortBy = value => setViewPreferences({ sortBy: value, sortDirection: defaultJobSortDirection(value) });
+  const toggleSort = value => setViewPreferences(previous => ({ sortBy: value, sortDirection: previous.sortBy === value ? previous.sortDirection === 'asc' ? 'desc' : 'asc' : defaultJobSortDirection(value) }));
+  const sortHeading = (label, key) => <th scope="col" aria-sort={sortBy === key ? sortDirection === 'asc' ? 'ascending' : 'descending' : 'none'} className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+    <button type="button" onClick={() => toggleSort(key)} className="inline-flex min-h-11 items-center gap-1 whitespace-nowrap rounded text-left hover:text-primary-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600" aria-label={`Sort by ${label}, ${sortBy === key && sortDirection === 'asc' ? 'descending' : 'ascending'}`}>
+      {label}<span aria-hidden="true" className="text-sm normal-case">{sortBy === key ? sortDirection === 'asc' ? '↑' : '↓' : '↕'}</span>
+    </button>
+  </th>;
   const [showViewModal, setShowViewModal] = useState(false);
   const [detailTab, setDetailTab] = useState('Overview');
   const [detailActionsOpen, setDetailActionsOpen] = useState(false);
@@ -185,28 +193,10 @@ const JobManagementPage = () => {
     if (dateFilter !== 'all') filtered = filtered.filter(job=>inJobPeriod(job,dateFilter,calendarDay(todayKey)||new Date()));
 
     // Apply sorting
-    filtered.sort((a, b) => {
-      switch (sortBy) {
-        case 'date': {
-          const dateA = calendarDay(a.date),dateB=calendarDay(b.date);
-          if ((dateA?.getTime()||0) === (dateB?.getTime()||0)) {
-            return (a.time || '').localeCompare(b.time || '');
-          }
-          return (dateB?.getTime()||0)-(dateA?.getTime()||0);
-        }
-        case 'status':
-          return (a.status || '').localeCompare(b.status || '');
-        case 'customer':
-          return (a.customerName || '').localeCompare(b.customerName || '');
-        case 'cost':
-          return (parseFloat(b.totalCost) || 0) - (parseFloat(a.totalCost) || 0);
-        default:
-          return 0;
-      }
-    });
+    filtered.sort((a, b) => compareJobs(a, b, sortBy, sortDirection, assignedName));
 
     return filtered;
-  }, [jobs, searchTerm, activeFilter, dateFilter, sortBy,todayKey,validAttention,attentionQuery.data]);
+  }, [jobs, searchTerm, activeFilter, dateFilter, sortBy, sortDirection, assignedName,todayKey,validAttention,attentionQuery.data]);
 
   const handleStatusUpdate = async () => {
     if (statusSaving.current || !statusChanged || !selectedJob) return;
@@ -564,17 +554,24 @@ const JobManagementPage = () => {
               <option value="month">This Month</option>
             </SelectControl>
             
-            <SelectControl
-              aria-label="Job sort order"
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value)}
-              className="px-3 py-2 border border-gray-300 rounded-md focus:ring-primary-500 focus:border-primary-500"
-            >
-              <option value="date">Sort by Date</option>
-              <option value="status">Sort by Status</option>
-              <option value="customer">Sort by Customer</option>
-              <option value="cost">Sort by Customer Price</option>
-            </SelectControl>
+            <div className="flex items-center gap-2">
+              <SelectControl
+                aria-label="Job sort field"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value)}
+                className="px-3 py-2 border border-gray-300 rounded-md focus:ring-primary-500 focus:border-primary-500"
+              >
+                <option value="date">Sort by Schedule</option>
+                <option value="service">Sort by Job Details</option>
+                <option value="customer">Sort by Customer</option>
+                <option value="status">Sort by Status</option>
+                <option value="assigned">Sort by Assigned To</option>
+                <option value="cost">Sort by Customer Price</option>
+              </SelectControl>
+              <button type="button" onClick={() => toggleSort(sortBy)} className="btn-secondary min-h-11 min-w-11" aria-label={`Sort ${sortDirection === 'asc' ? 'descending' : 'ascending'}`} title={`Sort ${sortDirection === 'asc' ? 'descending' : 'ascending'}`}>
+                <span aria-hidden="true">{sortDirection === 'asc' ? '↑' : '↓'}</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -603,13 +600,13 @@ const JobManagementPage = () => {
             <table className="min-w-full divide-y divide-gray-200">
               <thead className="bg-gray-50">
                 <tr>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Job Details</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Customer</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Schedule</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Assigned To</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Customer Price</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
+                  {sortHeading('Job Details', 'service')}
+                  {sortHeading('Customer', 'customer')}
+                  {sortHeading('Schedule', 'date')}
+                  {sortHeading('Status', 'status')}
+                  {sortHeading('Assigned To', 'assigned')}
+                  {sortHeading('Customer Price', 'cost')}
+                  <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
                 </tr>
               </thead>
               <tbody className="bg-white divide-y divide-gray-200">

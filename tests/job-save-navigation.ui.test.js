@@ -77,6 +77,7 @@ const mock = name => {
   if(name.endsWith('/utils/jobExceptions'))return require('../functions/shared/jobExceptions');
   if(name.endsWith('/utils/calendarDate'))return calendarDate;
   if(name.endsWith('/utils/jobSummary')){const module={exports:{}};new Function('require','module','exports',transformSync(fs.readFileSync(path.resolve(__dirname,'../routeLogisticsWeb/src/utils/jobSummary.js'),'utf8'),{format:'cjs'}).code)(mock,module,module.exports);return module.exports;}
+  if(name.endsWith('/utils/jobSort')){const module={exports:{}};new Function('module','exports',transformSync(fs.readFileSync(path.resolve(__dirname,'../routeLogisticsWeb/src/utils/jobSort.js'),'utf8'),{format:'cjs'}).code)(module,module.exports);return module.exports;}
   if(name.endsWith('/services/workspaceQueryPolicy'))return{workspaceAccessError:error=>['permission-denied','unauthenticated','not-found'].includes(String(error?.code||'').replace(/^functions\//,''))};
   if(name.endsWith('/utils/legacyCustomer'))return legacyCustomer;
   if(name.endsWith('/utils/routePlanning'))return{googleNavigation:()=> 'https://example.invalid'};
@@ -93,8 +94,9 @@ const input=label=>tree.root.findByProps({'aria-label':label});
 const change=async(label,value)=>{await act(async()=>input(label).props.onChange({target:{value}}));};
 const dialog=label=>tree.root.findAll(node=>node.props.role==='dialog'&&(!label||node.props['aria-label']===label))[0];
 const escape=async()=>{const event=new Event('keydown',{cancelable:true});event.key='Escape';await act(async()=>window.dispatchEvent(event));await act(settle);};
-const view=async()=>{await act(async()=>tree.root.findAll(node=>node.type==='button'&&node.props.title==='View Job')[0].props.onClick());await act(settle);};
-const openStatus=async()=>{await act(async()=>tree.root.findAll(node=>node.type==='button'&&node.props.title==='Update Status')[0].props.onClick());await act(settle);};
+const firstJobAction=title=>{const row=tree.root.findAll(node=>node.type==='tr'&&node.findAll(child=>child.type==='button'&&child.props['aria-label']==='View job details for First customer · Pest service').length)[0];return row?.findAll(node=>node.type==='button'&&node.props.title===title)[0];};
+const view=async()=>{await act(async()=>firstJobAction('View Job').props.onClick());await act(settle);};
+const openStatus=async()=>{await act(async()=>firstJobAction('Update Status').props.onClick());await act(settle);};
 afterEach(async()=>{if(tree)await act(async()=>tree.unmount());tree=null;delete global.window;delete global.document;});
 
 test('application record tracks actual changes, guards Cancel and disables unchanged Save',async()=>{
@@ -183,7 +185,7 @@ test('Jobs refreshes its list after a warning save without closing or remounting
 
 test('Jobs preserves an existing editor and updates its list while an address warning remains',async()=>{
   reset('warning-parent');await render('pages/JobManagementPage.jsx');
-  await act(async()=>tree.root.findAll(node=>node.type==='button'&&node.props.title==='Edit Job')[0].props.onClick());await act(settle);await change('Still-open scheduling draft','Keep edited address context');
+  await act(async()=>firstJobAction('Edit Job').props.onClick());await act(settle);await change('Still-open scheduling draft','Keep edited address context');
   const saved={...env.jobs[0],address:'Saved warning address',updatedAt:'server-latest'};await act(async()=>env.editor.onCreated(saved,{keepOpen:true}));await act(settle);
   assert.equal(input('Still-open scheduling draft').props.value,'Keep edited address context');assert.equal(env.editor.job.id,saved.id);assert.match(JSON.stringify(tree.toJSON()),/Saved warning address/);
   await act(async()=>env.editor.onClose());assert.equal(tree.root.findAllByProps({'aria-label':'Scheduling editor probe'}).length,0);

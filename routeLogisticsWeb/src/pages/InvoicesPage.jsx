@@ -16,6 +16,8 @@ import { workspaceAccessError } from '../services/workspaceQueryPolicy';
 import PdfPreviewDialog from '../components/PdfPreviewDialog';
 import SelectControl from '../components/SelectControl';
 import { useScopedScreenPreferences } from '../hooks/useScopedScreenPreferences';
+import SortableColumnHeader from '../components/SortableColumnHeader';
+import { compareGridRows, defaultGridDirection } from '../utils/gridSort';
 
 const money = (n) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(n || 0);
 
@@ -32,6 +34,17 @@ const BADGE = {
 };
 const STATUS_LABELS = { all: 'All', draft: 'Draft', awaiting_approval: 'Awaiting approval', approved: 'Approved', issued: 'Issued', partially_paid: 'Partially paid', overdue: 'Overdue', paid: 'Paid', void: 'Void', sent: 'Sent' };
 const EMPTY_INVOICES = [];
+const invoiceSortValue = (invoice, key) => {
+  switch (key) {
+    case 'invoice': return invoice.invoiceNumber;
+    case 'customer': return invoice.customerName;
+    case 'issueDate': return invoice.issueDate || invoice.createdAt;
+    case 'due': return invoice.dueDate;
+    case 'status': return isOverdue(invoice) ? 'overdue' : invoice.status;
+    case 'total': return Number.isFinite(Number(invoice.total)) ? Number(invoice.total) : null;
+    default: return '';
+  }
+};
 
 const pdfUrl = base64 => URL.createObjectURL(new Blob([Uint8Array.from(atob(base64), char => char.charCodeAt(0))], { type: 'application/pdf' }));
 
@@ -39,16 +52,20 @@ const InvoicesPage = () => {
   const invoiceQuery = useWorkspaceQuery(['invoices', 200], () => listInvoices());
   const invoices = invoiceQuery.data?.invoices || EMPTY_INVOICES, loading = invoiceQuery.isPending;
   const invalidate = useInvalidateWorkspace();
-  const [viewPreferences, setViewPreferences, resetViewPreferences] = useScopedScreenPreferences(invoiceQuery.scopeId, 'invoices', { filter: 'all', search: '', dateFrom: '', dateTo: '', sort: 'newest' }, {
-    filter: value => Object.hasOwn(STATUS_LABELS, value), sort: value => ['newest', 'oldest', 'due', 'customer'].includes(value),
+  const [viewPreferences, setViewPreferences, resetViewPreferences] = useScopedScreenPreferences(invoiceQuery.scopeId, 'invoices', { filter: 'all', search: '', dateFrom: '', dateTo: '', sort: 'newest', sortDirection: 'asc' }, {
+    filter: value => Object.hasOwn(STATUS_LABELS, value), sort: value => ['newest', 'oldest', 'invoice', 'customer', 'issueDate', 'due', 'status', 'total'].includes(value),
+    sortDirection: value => ['asc', 'desc'].includes(value),
     dateFrom: value => !value || /^\d{4}-\d{2}-\d{2}$/.test(value), dateTo: value => !value || /^\d{4}-\d{2}-\d{2}$/.test(value),
   });
-  const { filter, search, dateFrom, dateTo, sort } = viewPreferences;
+  const { filter, search, dateFrom, dateTo, sort, sortDirection } = viewPreferences;
+  const activeSort = ['newest', 'oldest'].includes(sort) ? 'issueDate' : sort;
+  const activeDirection = sort === 'newest' ? 'desc' : sort === 'oldest' ? 'asc' : sortDirection;
   const setFilter = value => setViewPreferences({ filter: value });
   const setSearch = value => setViewPreferences({ search: value });
   const setDateFrom = value => setViewPreferences({ dateFrom: value });
   const setDateTo = value => setViewPreferences({ dateTo: value });
-  const setSort = value => setViewPreferences({ sort: value });
+  const setSort = value => setViewPreferences({ sort: value, sortDirection: defaultGridDirection(value) });
+  const toggleSort = value => setViewPreferences({ sort: value, sortDirection: activeSort === value ? activeDirection === 'asc' ? 'desc' : 'asc' : defaultGridDirection(value) });
   const [paymentInvoice, setPaymentInvoice] = useState(null);
   const [historyInvoice, setHistoryInvoice] = useState(null);
   const [ledgerInvoice, setLedgerInvoice] = useState(null);
@@ -142,11 +159,7 @@ const InvoicesPage = () => {
     return (filter === 'all' || (filter === 'overdue' ? isOverdue(i) : i.status === filter))
       && (!query || [i.invoiceNumber, i.customerName].some(value => String(value || '').toLowerCase().includes(query)))
       && (!dateFrom || date >= dateFrom) && (!dateTo || date <= dateTo);
-  }).sort((a, b) => {
-    if (sort === 'customer') return String(a.customerName || '').localeCompare(String(b.customerName || ''));
-    if (sort === 'due') return String(a.dueDate || '').localeCompare(String(b.dueDate || ''));
-    return (sort === 'oldest' ? 1 : -1) * String(a.issueDate || a.createdAt || '').localeCompare(String(b.issueDate || b.createdAt || ''));
-  });
+  }).sort((a, b) => compareGridRows(a, b, activeSort, activeDirection, invoiceSortValue));
   const exportCsv = () => {
     const cell = value => {
       const safe = String(value ?? '').replace(/^[=+\-@\t\r]/, match => `'${match}`);
@@ -185,7 +198,8 @@ const InvoicesPage = () => {
         <label className="min-w-[12rem] flex-1">Search invoice or customer<input className="mt-1 w-full rounded border-gray-300" value={search} onChange={event => setSearch(event.target.value)} /></label>
         <label>From<input aria-label="Invoice date from" type="date" className="mt-1 block rounded border-gray-300" value={dateFrom} onChange={event => setDateFrom(event.target.value)} /></label>
         <label>To<input aria-label="Invoice date to" type="date" className="mt-1 block rounded border-gray-300" value={dateTo} onChange={event => setDateTo(event.target.value)} /></label>
-        <label>Sort<SelectControl aria-label="Sort invoices" className="mt-1 block rounded border-gray-300" value={sort} onChange={event => setSort(event.target.value)}><option value="newest">Newest</option><option value="oldest">Oldest</option><option value="due">Due date</option><option value="customer">Customer</option></SelectControl></label>
+        <label>Sort<SelectControl aria-label="Sort invoices" className="mt-1 block rounded border-gray-300" value={activeSort} onChange={event => setSort(event.target.value)}><option value="issueDate">Issue date</option><option value="invoice">Invoice</option><option value="customer">Customer</option><option value="due">Due date</option><option value="status">Status</option><option value="total">Total</option></SelectControl></label>
+        <button type="button" className="btn-secondary min-h-11 min-w-11" onClick={() => toggleSort(activeSort)} aria-label={`Sort ${activeDirection === 'asc' ? 'descending' : 'ascending'}`} title={`Sort ${activeDirection === 'asc' ? 'descending' : 'ascending'}`}><span aria-hidden="true">{activeDirection === 'asc' ? '↑' : '↓'}</span></button>
         <button type="button" className="btn-secondary" onClick={exportCsv} disabled={!shown.length}>Download CSV</button>
         <button type="button" className="btn-secondary" onClick={resetViewPreferences}>Reset filters</button>
       </div>
@@ -201,7 +215,7 @@ const InvoicesPage = () => {
         ) : (
           <table className="min-w-full divide-y divide-gray-200 text-sm">
             <thead className="bg-gray-50 text-left text-xs uppercase text-gray-500">
-              <tr><th className="px-4 py-3">Invoice</th><th className="px-4 py-3">Customer</th><th className="px-4 py-3">Due</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Total</th><th className="px-4 py-3">Actions</th></tr>
+              <tr>{[['Invoice', 'invoice'], ['Customer', 'customer'], ['Due', 'due'], ['Status', 'status'], ['Total', 'total']].map(([label, key]) => <SortableColumnHeader key={key} label={label} column={key} sortBy={activeSort} direction={activeDirection} onSort={toggleSort} align={key === 'total' ? 'right' : 'left'} className="px-4 py-1" />)}<th scope="col" className="px-4 py-3">Actions</th></tr>
             </thead>
             <tbody className="divide-y">
               {shown.map((inv) => {

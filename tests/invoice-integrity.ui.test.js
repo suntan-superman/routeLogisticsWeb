@@ -31,6 +31,8 @@ async function mutate(id, status, options, method) {
 function compile(relative) {
   const module = { exports: {} };
   const importer = name => {
+    if (name.endsWith('/SortableColumnHeader')) return compile('components/SortableColumnHeader.jsx');
+    if (name.endsWith('/utils/gridSort')) return compile('utils/gridSort.js');
     if (name.endsWith('/PdfPreviewDialog')) return { __esModule: true, default: () => null };
     if (name.endsWith('/SelectControl')) return { __esModule: true, default: props => React.createElement('select', props) };
     if (name === 'react') return React;

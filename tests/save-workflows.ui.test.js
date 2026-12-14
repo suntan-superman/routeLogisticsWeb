@@ -79,6 +79,8 @@ const mock = name => {
     throw Error('Unexpected service-area test operation');
   }};
   if(name.endsWith('/utils/serviceForms'))return utilities('serviceForms');
+  if(name.endsWith('/utils/gridSort'))return utilities('gridSort');
+  if(name.endsWith('/SortableColumnHeader'))return compile('components/SortableColumnHeader.jsx',mock);
   if(name.endsWith('/utils/estimateDraft'))return utilities('estimateDraft');
   if(name.endsWith('/utils/format'))return utilities('format');
   if(name.endsWith('/AddressValidationNotice'))return compile('components/AddressValidationNotice.jsx',mock);

@@ -1,5 +1,7 @@
 import SelectControl from '../components/SelectControl';
 import { useScopedScreenPreferences } from '../hooks/useScopedScreenPreferences';
+import SortableColumnHeader from '../components/SortableColumnHeader';
+import { compareGridRows, defaultGridDirection } from '../utils/gridSort';
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { formatCustomerDate, legacyDate, customerView } from '../utils/legacyCustomer';
 import { motion as Motion } from 'framer-motion';
@@ -35,6 +37,16 @@ import { functions } from '../services/firebase';
 
 const customerForm = (customer = {}) => ({name:customer.name || '',email:customer.email || '',phone:displayPhone(customer.phone),address:customer.address || '',city:customer.city || '',state:customer.state || '',zipCode:customer.zipCode || '',notes:customer.notes || '',isActive:customer.isActive !== false,emailConsent:customer.emailConsent === true});
 const notArchived = customer => customer.isActive !== false && !customer.deletedAt && !['inactive', 'deleted', 'archived'].includes(customer.status);
+const customerSortValue = (customer, key) => {
+  switch (key) {
+    case 'name': return customer.name;
+    case 'contact': return customer.email || customer.phone;
+    case 'location': return customer.propertySummary?.primaryAddress || customer.address;
+    case 'status': return notArchived(customer) ? 'Not archived' : 'Archived';
+    case 'createdAt': return legacyDate(customer.createdAt)?.getTime();
+    default: return '';
+  }
+};
 const customerSnapshot = data => JSON.stringify(customerForm(data));
 const EMPTY_CUSTOMERS = [];
 
@@ -76,14 +88,17 @@ const CustomerManagementPage = () => {
   const lastCustomer = customerQuery.data?.lastDoc || null;
   const isLoading = mutating || customerQuery.isPending;
   const setCustomers = updater => customerQuery.setData(previous => ({ ...previous, customers: typeof updater === 'function' ? updater(previous?.customers || []) : updater }));
-  const [viewPreferences, setViewPreferences, resetViewPreferences] = useScopedScreenPreferences(customerQuery.scopeId, 'customers', { searchTerm: '', activeFilter: 'all', sortBy: 'name' }, {
+  const [viewPreferences, setViewPreferences, resetViewPreferences] = useScopedScreenPreferences(customerQuery.scopeId, 'customers', { searchTerm: '', activeFilter: 'all', sortBy: 'name', sortDirection: null }, {
     activeFilter: value => ['all', 'active', 'inactive'].includes(value),
-    sortBy: value => ['name', 'createdAt'].includes(value),
+    sortBy: value => ['name', 'contact', 'location', 'status', 'createdAt'].includes(value),
+    sortDirection: value => ['asc', 'desc'].includes(value),
   });
-  const { searchTerm, activeFilter, sortBy } = viewPreferences;
+  const { searchTerm, activeFilter, sortBy, sortDirection } = viewPreferences;
+  const activeDirection = sortDirection || defaultGridDirection(sortBy);
   const setSearchTerm = value => setViewPreferences({ searchTerm: value });
   const setActiveFilter = value => setViewPreferences({ activeFilter: value });
-  const setSortBy = value => setViewPreferences({ sortBy: value });
+  const setSortBy = value => setViewPreferences({ sortBy: value, sortDirection: defaultGridDirection(value) });
+  const toggleSort = value => setViewPreferences(previous => ({ sortBy: value, sortDirection: previous.sortBy === value ? (previous.sortDirection || defaultGridDirection(value)) === 'asc' ? 'desc' : 'asc' : defaultGridDirection(value) }));
   const [searchQuery, setSearchQuery] = useState('');
   useEffect(() => {
     const term = searchTerm.trim();
@@ -164,19 +179,10 @@ const CustomerManagementPage = () => {
     }
 
     // Apply sorting
-    filtered.sort((a, b) => {
-      switch (sortBy) {
-        case 'name':
-          return (a.name || '').localeCompare(b.name || '');
-        case 'createdAt':
-          return (legacyDate(b.createdAt)?.getTime() || 0) - (legacyDate(a.createdAt)?.getTime() || 0);
-        default:
-          return 0;
-      }
-    });
+    filtered.sort((a, b) => compareGridRows(a, b, sortBy, activeDirection, customerSortValue));
 
     return filtered;
-  },[customers,searchTerm,searchingDirectory,searchCurrent,directorySearch.data,activeFilter,sortBy]);
+  },[customers,searchTerm,searchingDirectory,searchCurrent,directorySearch.data,activeFilter,sortBy,activeDirection]);
 
   const handleInputChange = (field, value) => {
     if (saving.current) return;
@@ -481,7 +487,11 @@ const CustomerManagementPage = () => {
             >
               <option value="name">Sort by Name</option>
               <option value="createdAt">Sort by Date Added</option>
+              <option value="contact">Sort by Contact</option>
+              <option value="location">Sort by Location</option>
+              <option value="status">Sort by Status</option>
             </SelectControl>
+            <button type="button" className="btn-secondary min-h-11 min-w-11" onClick={() => toggleSort(sortBy)} aria-label={`Sort ${activeDirection === 'asc' ? 'descending' : 'ascending'}`} title={`Sort ${activeDirection === 'asc' ? 'descending' : 'ascending'}`}><span aria-hidden="true">{activeDirection === 'asc' ? '↑' : '↓'}</span></button>
           </div>
         </div>
       </div>
@@ -525,11 +535,8 @@ const CustomerManagementPage = () => {
             <table className="min-w-full divide-y divide-gray-200">
               <thead className="bg-gray-50">
                 <tr>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Customer</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Contact</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Location</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
+                  {['name', 'contact', 'location', 'status'].map((key, index) => <SortableColumnHeader key={key} label={['Customer', 'Contact', 'Location', 'Status'][index]} column={key} sortBy={sortBy} direction={activeDirection} onSort={toggleSort} className="px-6 py-1 text-left text-xs font-medium text-gray-500 uppercase tracking-wider" />)}
+                  <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
                 </tr>
               </thead>
               <tbody className="bg-white divide-y divide-gray-200">

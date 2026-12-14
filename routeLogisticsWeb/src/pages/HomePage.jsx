@@ -84,8 +84,9 @@ const HomePage = () => {
       {can('estimates.manage') && !!((estimateAttentionQuery.data?.quoteNeededVisits?.length || 0) + (estimateAttentionQuery.data?.estimates || []).filter(row => row.status === 'submitted-for-review').length) && <Link to="/estimates" className="block rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-950 hover:bg-amber-100">
         <strong>Estimates need management attention</strong><span className="ml-2">{estimateAttentionQuery.data?.quoteNeededVisits?.length || 0} completed visits need quotes · {(estimateAttentionQuery.data?.estimates || []).filter(row => row.status === 'submitted-for-review').length} drafts await review</span>
       </Link>}
-      {can('dispatch.manage') && operationsAttentionQuery.data?.attention && <section aria-label="Management attention" className="grid gap-3 sm:grid-cols-3">
+      {can('dispatch.manage') && operationsAttentionQuery.data?.attention && <section aria-label="Management attention" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {[
+          ['Ready to invoice',operationsAttentionQuery.data.attention.counts.awaitingInvoice??0,'/jobs?attention=invoice','Completed billable jobs with no active invoice.'],
           ['Missed visits',operationsAttentionQuery.data.attention.counts.missed,'/jobs?attention=missed','Scheduled visits whose end passed without confirmed arrival or work start.'],
           ['Assignment attention',operationsAttentionQuery.data.attention.counts.unassignedOrReassignment,'/jobs?attention=assignment','Unassigned work and pending technician reassignment requests.'],
           ['Rescheduling required',operationsAttentionQuery.data.attention.counts.rescheduleRequired,'/jobs?attention=reschedule','Jobs explicitly marked for rescheduling.'],

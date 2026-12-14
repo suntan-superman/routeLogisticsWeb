@@ -23,8 +23,8 @@ export const retryWorkspaceRead = (failures, error) => failures < 1 && !workspac
 // OAuth/payment operations, address checks or other provider work into polling.
 export function mutationResources(name, data = {}, result = {}) {
   if (result?.success === false || ['conflict', 'failed', 'discarded'].includes(result?.status)) return [];
-  if (name === 'rlApplyJobOperation') return result.status === 'synced' ? ['jobs', 'job', 'customer-stats', 'reports', 'analytics', 'operations-report', 'route', 'inquiries'] : [];
-  if (['rlManageJob', 'generateServicePlanJob', 'rlGenerateServicePlanJob'].includes(name)) return ['jobs', 'job', 'customers', 'customer', 'customer-stats', 'reports', 'analytics', 'operations-report', 'route', 'service-plans', 'inquiries'];
+  if (name === 'rlApplyJobOperation') return result.status === 'synced' ? ['jobs', 'job', 'management-attention', 'customer-stats', 'reports', 'analytics', 'operations-report', 'route', 'inquiries'] : [];
+  if (['rlManageJob', 'generateServicePlanJob', 'rlGenerateServicePlanJob'].includes(name)) return ['jobs', 'job', 'management-attention', 'customers', 'customer', 'customer-stats', 'reports', 'analytics', 'operations-report', 'route', 'service-plans', 'inquiries'];
   if (name === 'rlManageInquiry' && ['create', 'update', 'saveProperty', 'lifecycle'].includes(data.action)) return ['inquiries', 'customers', 'customer', 'customer-properties', 'customer-stats', 'jobs', 'job'];
   if (name === 'rlManageCustomer') return ['customers', 'customer', 'customer-stats', 'jobs', 'job'];
   if (name === 'rlManageServicePlan') return ['service-plans', 'jobs', 'job', 'route'];
@@ -32,14 +32,14 @@ export function mutationResources(name, data = {}, result = {}) {
   if (['rlCreateCompany', 'rlSetLocationPolicy', 'rlSetLocationRetention'].includes(name)) return ['company', 'team-locations'];
   if (name === 'rlWorkShift' && ['start', 'end'].includes(data.action)) return ['work-shift', 'team-locations'];
   if (name === 'rlSaveDailyRoute') return ['route'];
-  if (name === 'rlJobVisit' && data.action === 'record') return ['job-visits', 'job', 'jobs'];
-  if (name === 'rlJobException' && ['request', 'resolve', 'dismiss'].includes(data.action)) return ['jobs', 'job', 'job-exceptions'];
+  if (name === 'rlJobVisit' && data.action === 'record') return ['job-visits', 'job', 'jobs', 'management-attention'];
+  if (name === 'rlJobException' && ['request', 'resolve', 'dismiss'].includes(data.action)) return ['jobs', 'job', 'job-exceptions', 'management-attention'];
   if (name === 'rlJobPhoto' && ['upload', 'delete', 'update'].includes(data.action)) return ['job-photos', 'job'];
   if (name === 'rlRecordApplication') return ['service-logs', 'job'];
   if (name === 'rlServiceForms' && ['save', 'assign'].includes(data.action)) return ['service-forms', 'job'];
   if (name === 'rlServiceAreas' && ['save', 'exception', 'approve-exception'].includes(data.action)) return ['service-areas', 'company'];
   if (name === 'rlEstimate' && ['save', 'create', 'update', 'revise', 'send', 'deliver', 'convert', 'archive', 'delete'].includes(data.action)) return ['estimates', 'estimate', 'jobs', 'job', 'reports'];
-  if (name === 'rlManageInvoice' && ['create', 'replace', 'update', 'status'].includes(data.action)) return ['invoices', 'invoice', 'jobs', 'job', 'payments', 'analytics', 'reports', 'invoice-preview'];
+  if (name === 'rlManageInvoice' && ['create', 'replace', 'update', 'status'].includes(data.action)) return ['invoices', 'invoice', 'jobs', 'job', 'management-attention', 'payments', 'analytics', 'reports', 'invoice-preview'];
   if (['emailInvoice', 'rlCancelInvoicePayment', 'rlRecordPayment'].includes(name)) return ['invoices', 'invoice', 'payments', 'reports'];
   if (name === 'rlSmsCustomerConsent' && ['grant', 'revoke'].includes(data.action)) return ['customers', 'customer', 'sms-consent'];
   if (name === 'rlSmsConfig' && data.action === 'save') return ['sms-config'];

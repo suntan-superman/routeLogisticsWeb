@@ -82,7 +82,7 @@ const InvoicesPage = () => {
   const confirm = useConfirm();
   const focusedInvoice = new URLSearchParams(globalThis.window?.location?.search || '').get('invoice');
 
-  const load = () => invalidate(['invoices', 'invoice', 'jobs', 'job', 'payments', 'reports', 'analytics', 'invoice-preview']);
+  const load = () => invalidate(['invoices', 'invoice', 'jobs', 'job', 'management-attention', 'payments', 'reports', 'analytics', 'invoice-preview']);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   useEffect(() => { setPaymentInvoice(null); setHistoryInvoice(null); setLedgerInvoice(null); setReplacementInvoice(null); setEmailReview(null); setUnlockingInvoice(null); setUnlockReason(''); setBusyIds([]); setActionErrors({}); locked.current.clear(); attempts.current.clear(); }, [invoiceQuery.scopeId]);
   useEffect(() => () => { if (pdf?.url) URL.revokeObjectURL(pdf.url); }, [pdf]);

@@ -90,6 +90,13 @@ test('financial reports exclude legacy test invoices and separate invoice value 
   assert.ok((await PDFDocument.load(await pdfFor(longReport, 'Synthetic Services LLC'))).getPageCount() > 1);
 });
 
+test('unbilled work uses the same active invoice links as management attention', () => {
+  const jobs = ['first', 'second', 'third'].map(id => ({ id, date: '2026-11-20', status: 'completed', serviceType: 'Synthetic service' }));
+  const args = { jobs, invoices: [{ status: 'draft', jobIds: ['first', 'second'] }, { status: 'void', jobId: 'third' }], ledger: [],
+    start: '2026-11-20', end: '2026-11-20', zone: 'America/Los_Angeles' };
+  assert.deepEqual(reportData('unbilled_work', args).rows.map(row => row.jobId), ['third']);
+});
+
 test('company-local schedule catches missed runs and shifts weekends/holidays without historical backfill', () => {
   assert.equal(dueOn('2026-11-23', 'weekly', '2026-11-21'), true); // Saturday anchor rolls to Monday.
   assert.equal(dueOn('2026-11-24', 'weekly', '2026-11-21', ['2026-11-23']), true);

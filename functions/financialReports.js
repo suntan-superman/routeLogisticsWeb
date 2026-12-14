@@ -2,6 +2,7 @@ const { HttpsError } = require('firebase-functions/v2/https');
 const { PDFDocument, StandardFonts, rgb } = require('pdf-lib');
 const { requireCapability } = require('./access');
 const { rateLimit } = require('./security');
+const { billableCompletedJob, activeInvoiceJobIds } = require('./shared/managementAttention');
 
 const TYPES = ['daily_operations', 'technician_productivity', 'revenue_invoicing', 'payments_received', 'ar_aging', 'customer_activity', 'service_performance', 'unbilled_work'];
 const LABELS = { daily_operations: 'Daily Operations', technician_productivity: 'Technician Productivity', revenue_invoicing: 'Revenue and Invoicing', payments_received: 'Payments Received', ar_aging: 'Accounts Receivable Aging', customer_activity: 'Customer Activity', service_performance: 'Service Performance', unbilled_work: 'Unbilled Completed Work' };
@@ -30,7 +31,6 @@ function localDay(value, zone) {
 const clean = value => String(value || '').replace(/[\r\n\t]+/g, ' ').slice(0, 300);
 const inRange = (dayValue, start, end) => dayValue >= start && dayValue <= end;
 const jobDay = job => typeof job.date === 'string' ? job.date.slice(0, 10) : '';
-const billable = job => job.status === 'completed' && job.billable !== false && job.isBillable !== false && job.nonBillable !== true && !['estimate','estimate-visit','estimate_visit'].includes(String(job.appointmentKind || job.visitType || '').toLowerCase());
 const sum = (rows, key) => rows.reduce((value, row) => value + (Number.isSafeInteger(row[key]) ? row[key] : 0), 0);
 function reportData(type, { jobs, invoices, ledger, start, end, zone, filters = {} }) {
   if (!TYPES.includes(type)) throw new HttpsError('invalid-argument', 'Choose a supported report.');
@@ -81,8 +81,8 @@ function reportData(type, { jobs, invoices, ledger, start, end, zone, filters = 
     const services = new Map(); for (const job of work) { const key = clean(job.serviceType || 'Unspecified'), row = services.get(key) || { service: key, visits: 0, completed: 0 }; row.visits++; if (job.status === 'completed') row.completed++; services.set(key, row); }
     rows = [...services.values()].sort((a,b) => b.visits - a.visits); totals = { services: rows.length, visits: work.length };
   } else {
-    const invoicedJobs = new Set(invoices.filter(row => row.status !== 'void' && row.jobId).map(row => row.jobId));
-    rows = work.filter(job => billable(job) && !invoicedJobs.has(job.id)).map(job => ({ jobId: job.id, date: jobDay(job), customerName: clean(job.customerName), service: clean(job.serviceType), priceCents: Number.isFinite(job.totalCost) ? Math.round(job.totalCost * 100) : null }));
+    const invoicedJobs = activeInvoiceJobIds(invoices);
+    rows = work.filter(job => billableCompletedJob(job) && !invoicedJobs.has(job.id)).map(job => ({ jobId: job.id, date: jobDay(job), customerName: clean(job.customerName), service: clean(job.serviceType), priceCents: Number.isFinite(job.totalCost) ? Math.round(job.totalCost * 100) : null }));
     totals = { jobs: rows.length, knownPriceCents: sum(rows, 'priceCents') };
   }
   return { type, title: LABELS[type], startDate: start, endDate: end, timeZone: zone, columns: reportColumns(type), rows, totals, generatedAt: new Date().toISOString(), legacyFinancialRecordsExcluded: true };

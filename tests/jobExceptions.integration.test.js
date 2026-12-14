@@ -4,7 +4,7 @@ const {initializeApp,deleteApp}=req('firebase-admin/app'),{getFirestore}=req('fi
 const {jobExceptionHandlers}=require('../functions/jobExceptions'),{workDataHandlers}=require('../functions/workData'),{hash}=require('../functions/security'),{availabilityRef}=require('../functions/staffAvailability');
 let app,db,serial=0;const scopes=[];
 before(()=>{if(!/^(127\.0\.0\.1|localhost):\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST||''))throw Error('Local Firestore emulator required.');app=initializeApp({projectId:'demo-routelogistics'},'job-exception-tests');db=getFirestore(app);});
-after(async()=>{if(!db)return;for(const f of scopes){for(const name of ['jobs','rlJobExceptions','rlJobExceptionOperations','rlJobExceptionAudit','rlAudit','rlScheduleLocks','teamMembers','rlStaffAvailability']){for(const row of (await db.collection(name).where('companyId','==',f.id).get()).docs)await row.ref.delete();}await db.doc(`companies/${f.id}`).delete();for(const role of ['owner','tech','tech2','manager','admin'])for(const group of ['job-exception','job-manage'])await db.doc(`rlRateLimits/${hash(`${group}:${f.uid(role)}`)}`).delete();}await deleteApp(app);});
+after(async()=>{if(!db)return;for(const f of scopes){for(const name of ['jobs','invoices','rlJobExceptions','rlJobExceptionOperations','rlJobExceptionAudit','rlAudit','rlScheduleLocks','teamMembers','rlStaffAvailability']){for(const row of (await db.collection(name).where('companyId','==',f.id).get()).docs)await row.ref.delete();}await db.doc(`companies/${f.id}`).delete();for(const role of ['owner','tech','tech2','manager','admin'])for(const group of ['job-exception','job-manage'])await db.doc(`rlRateLimits/${hash(`${group}:${f.uid(role)}`)}`).delete();}await deleteApp(app);});
 async function fixture(patch={}){
  const id=`exceptions-${process.pid}-${++serial}`,f={id,jobId:`job-${id}`,api:jobExceptionHandlers(db),work:workDataHandlers(db)};scopes.push(f);
  f.uid=role=>`${id}-${role}-uid`;f.member=role=>`${id}-${role}`;
@@ -63,5 +63,20 @@ test('management attention is tenant scoped, deduplicated and denied to technici
  assert.deepEqual(owner.jobs.map(row=>row.id),[f.jobId]);assert.equal(owner.jobs.some(row=>row.id===other.jobId),false);
  const manager=await f.work.read(f.request({resource:'managementAttention'},'manager'));assert.equal(manager.attention.counts.totalUnique,1);
  await assert.rejects(f.work.read(f.request({resource:'managementAttention'},'tech')),{code:'permission-denied'});
+});
+test('completed billable jobs enter management attention until a tenant invoice is created',async()=>{
+ const f=await fixture({status:'completed'}),other=await fixture({status:'completed'});
+ const read=role=>f.work.read(f.request({resource:'managementAttention'},role));
+ let result=await read('owner');
+ assert.deepEqual(result.attention.jobIds.awaitingInvoice,[f.jobId]);
+ assert.equal(result.attention.counts.awaitingInvoice,1);
+ assert.equal(result.jobs.some(row=>row.id===other.jobId),false);
+ assert.equal((await read('manager')).attention.counts.awaitingInvoice,1);
+ await assert.rejects(read('tech'),{code:'permission-denied'});
+ const invoice=db.doc(`invoices/${f.id}-invoice`);
+ await invoice.set({companyId:f.id,jobId:f.jobId,status:'draft'});
+ result=await read('owner');assert.equal(result.attention.counts.awaitingInvoice,0);
+ await invoice.update({status:'void'});
+ result=await read('owner');assert.deepEqual(result.attention.jobIds.awaitingInvoice,[f.jobId]);
 });
 for(const status of ['completed','cancelled'])test(`${status} work cannot create a reassignment request`,async()=>{const f=await fixture({status});await assert.rejects(f.submit(),{code:'failed-precondition'});});

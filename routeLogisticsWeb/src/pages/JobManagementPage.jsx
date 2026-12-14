@@ -108,9 +108,11 @@ const JobManagementPage = () => {
   const todayKey=new Date().toLocaleDateString('en-CA');
   const stats=useMemo(()=>jobsQuery.data?summarizeJobs(jobs,calendarDay(todayKey)||new Date()):unknownStats,[jobsQuery.data,jobs,todayKey]);
   const attentionFilter=new URLSearchParams(globalThis.window?.location?.search||'').get('attention');
-  const validAttention=['missed','assignment','reschedule'].includes(attentionFilter)?attentionFilter:null;
+  const validAttention=['missed','assignment','reschedule','invoice'].includes(attentionFilter)?attentionFilter:null;
   const attentionQuery=useWorkspaceQuery(['management-attention'],()=>readWorkspace('managementAttention'),{enabled:can('dispatch.manage')});
   const missedAttentionCount=attentionQuery.data?.attention?.counts?.missed||0;
+  const invoiceAttentionCount=attentionQuery.data?.attention?.counts?.awaitingInvoice||0;
+  const invoiceAttentionIds=useMemo(()=>new Set(attentionQuery.data?.attention?.jobIds?.awaitingInvoice||[]),[attentionQuery.data]);
 
   // Filter states
 
@@ -167,7 +169,7 @@ const JobManagementPage = () => {
   };
 
   const filteredJobs = useMemo(() => {
-    const attentionKey={missed:'missed',assignment:'unassignedOrReassignment',reschedule:'rescheduleRequired'}[validAttention];
+    const attentionKey={missed:'missed',assignment:'unassignedOrReassignment',reschedule:'rescheduleRequired',invoice:'awaitingInvoice'}[validAttention];
     const ids=attentionKey?new Set(attentionQuery.data?.attention?.jobIds?.[attentionKey]||[]):null;
     let filtered = attentionKey ? (attentionQuery.data?.jobs||[]).filter(job=>ids.has(job.id)) : [...jobs];
 
@@ -190,7 +192,7 @@ const JobManagementPage = () => {
     }
 
     // Apply date filter
-    if (dateFilter !== 'all') filtered = filtered.filter(job=>inJobPeriod(job,dateFilter,calendarDay(todayKey)||new Date()));
+    if (dateFilter !== 'all' && validAttention !== 'invoice') filtered = filtered.filter(job=>inJobPeriod(job,dateFilter,calendarDay(todayKey)||new Date()));
 
     // Apply sorting
     filtered.sort((a, b) => compareJobs(a, b, sortBy, sortDirection, assignedName));
@@ -391,6 +393,11 @@ const JobManagementPage = () => {
         <p className="mt-1">The scheduled end passed without confirmed arrival or work start. Offline evidence may still synchronize, so review before rescheduling or changing the appointment.</p>
         <button type="button" className="mt-2 font-medium text-primary-700 underline" onClick={()=>navigate('/jobs?attention=missed')}>Review missed visits</button>
       </div>}
+      {!validAttention&&invoiceAttentionCount>0&&<div role="status" className="rounded-lg border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-950">
+        <p className="font-semibold">{invoiceAttentionCount} completed billable job{invoiceAttentionCount===1?'':'s'} awaiting invoice creation.</p>
+        <p className="mt-1">Review completed work and pricing, then create an invoice draft for management approval.</p>
+        <button type="button" className="mt-2 font-medium text-primary-700 underline" onClick={()=>navigate('/jobs?attention=invoice')}>Review jobs to invoice</button>
+      </div>}
       {jobsQuery.data?.hasMore&&<p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Showing the first 500 jobs. Summary counts and totals apply to these loaded records.</p>}
 
       {/* Stats Cards */}
@@ -544,7 +551,9 @@ const JobManagementPage = () => {
             
             <SelectControl
               aria-label="Job date filter"
-              value={dateFilter}
+              value={validAttention === 'invoice' ? 'all' : dateFilter}
+              disabled={validAttention === 'invoice'}
+              title={validAttention === 'invoice' ? 'Showing completed jobs from all dates' : undefined}
               onChange={(e) => setDateFilter(e.target.value)}
               className="px-3 py-2 border border-gray-300 rounded-md focus:ring-primary-500 focus:border-primary-500"
             >
@@ -579,7 +588,7 @@ const JobManagementPage = () => {
       {/* Jobs Table */}
       <div className="bg-white rounded-lg shadow-sm border border-gray-200">
         <div className="px-6 py-4 border-b border-gray-200">
-          <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-lg font-medium text-gray-900">Jobs ({filteredJobs.length})</h3>{validAttention&&<p className="text-sm text-amber-800">Management attention: {{missed:'missed visits',assignment:'unassigned or reassignment-requested work',reschedule:'explicitly requires rescheduling'}[validAttention]}</p>}</div>{validAttention&&<button type="button" className="text-sm text-primary-700 underline" onClick={()=>navigate('/jobs',{replace:true})}>Clear attention filter</button>}</div>
+          <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-lg font-medium text-gray-900">Jobs ({filteredJobs.length})</h3>{validAttention&&<p className="text-sm text-amber-800">Management attention: {{missed:'missed visits',assignment:'unassigned or reassignment-requested work',reschedule:'explicitly requires rescheduling',invoice:'completed work awaiting an invoice'}[validAttention]}</p>}</div>{validAttention&&<button type="button" className="text-sm text-primary-700 underline" onClick={()=>navigate('/jobs',{replace:true})}>Clear attention filter</button>}</div>
         </div>
         {attentionQuery.error&&<p role="alert" className="m-4 rounded bg-red-50 p-3 text-sm text-red-800">{attentionQuery.error.message||'Management attention could not be loaded.'}</p>}
         
@@ -705,7 +714,7 @@ const JobManagementPage = () => {
         onOpenInvoice={id => { setInvoiceSelection(null); navigate(`/invoices?invoice=${encodeURIComponent(id)}`); }}
         onCreated={result => {
           setInvoiceSelection(null); toast.success(result.existing ? 'Opening existing invoice' : 'Draft invoice created');
-          invalidate(['invoices', 'invoice', 'jobs', 'job', 'payments', 'analytics', 'reports', 'invoice-preview']).catch(() => toast.error('Invoice saved. Refresh the invoice list if it does not update.'));
+          invalidate(['invoices', 'invoice', 'jobs', 'job', 'management-attention', 'payments', 'analytics', 'reports', 'invoice-preview']).catch(() => toast.error('Invoice saved. Refresh the invoice list if it does not update.'));
           navigate(`/invoices?invoice=${encodeURIComponent(result.id || result.invoiceId)}`);
         }} />}
       {showViewModal && selectedJob && (
@@ -767,6 +776,7 @@ const JobManagementPage = () => {
                   <h5 className="text-sm font-medium text-gray-700 mb-2">Customer Price</h5>
                   <p className="text-lg font-semibold text-gray-900">{formatCurrency(selectedJob.totalCost)}</p>
                 </div>}
+                {invoiceAttentionIds.has(selectedJob.id) && <div role="status" className="rounded-md border border-emerald-300 bg-emerald-50 p-3 text-sm font-medium text-emerald-950">Completed work is awaiting an invoice. Review the service and choose Create Invoice below.</div>}
                 <OperationalAlerts key={`alerts-${selectedJob.id}`} target="job" jobId={selectedJob.id} assigneeName={assignedName(selectedJob)} initialAlerts={selectedJob.operationalAlerts || []} canManage={can('jobs.schedule')} />
               </div>
               <div className={detailTab === 'Property' ? 'space-y-4' : 'hidden'}>

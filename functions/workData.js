@@ -12,7 +12,7 @@ const { appointmentPatch, isEstimateVisit } = require('./shared/appointments');
 const { propertyFor, propertiesFor, normalized, lifecycleFor, customerArchived } = require('./shared/customerLifecycle');
 const { alertsForJob, propertyIdForJob, missingCriticalAcknowledgments } = require('./shared/operationalAlerts');
 const { prepareAppointmentLinks, commitAppointmentLinks } = require('./appointmentLinks');
-const { summarizeManagementAttention } = require('./shared/managementAttention');
+const { summarizeManagementAttention, billableCompletedJob, activeInvoiceJobIds } = require('./shared/managementAttention');
 const { checkCompanyCreation, recordCompanyCreation } = require('./companyRegistration');
 const { BUILTINS, relevantBuiltinTemplates } = require('./serviceForms');
 
@@ -112,9 +112,12 @@ function workDataHandlers(db, config = {}) {
       }
       if (resource === 'managementAttention') {
         if (!hasCapability(scope.role, 'dispatch.manage')) throw new HttpsError('permission-denied', 'Management attention access is required.');
-        const rows = await scoped(db, 'jobs', scope).select('companyId', 'userId', 'customerId', 'customerName', 'customerPhone', 'serviceType', 'serviceTemplateSelection', 'serviceCategory', 'address', 'city', 'state', 'zipCode', 'appointmentKind', 'estimateOutcome', 'status', 'date', 'time', 'windowStart', 'windowEnd', 'estimatedDuration', 'duration', 'assignedTo', 'assignedToName', 'reassignmentRequest', 'assignmentNeedsAttention', 'assignmentReview', 'rescheduleRequired', 'schedulingAttention', 'visitEvidence', 'arrivedAt', 'workStartedAt', 'actualStartedAt', 'startedAt', 'deletedAt', 'updatedAt').get();
+        const rows = await scoped(db, 'jobs', scope).select('companyId', 'userId', 'customerId', 'customerName', 'customerPhone', 'serviceType', 'serviceTemplateSelection', 'serviceCategory', 'address', 'city', 'state', 'zipCode', 'appointmentKind', 'visitType', 'estimateOutcome', 'billable', 'isBillable', 'nonBillable', 'status', 'date', 'time', 'windowStart', 'windowEnd', 'estimatedDuration', 'duration', 'assignedTo', 'assignedToName', 'reassignmentRequest', 'assignmentNeedsAttention', 'assignmentReview', 'rescheduleRequired', 'schedulingAttention', 'visitEvidence', 'arrivedAt', 'workStartedAt', 'actualStartedAt', 'startedAt', 'deletedAt', 'updatedAt').get();
         const source = rows.docs.map(row => ({ id: row.id, ...row.data() }));
-        const attention = summarizeManagementAttention(source, { now: Date.now(), timeZone: scope.company?.get('timeZone') });
+        const hasBillableCompletion = source.some(billableCompletedJob);
+        const invoices = hasBillableCompletion ? await scoped(db, 'invoices', scope).select('jobId', 'jobIds', 'status').get() : null;
+        const invoicedJobIds = activeInvoiceJobIds(invoices?.docs.map(row => row.data()) || []);
+        const attention = summarizeManagementAttention(source, { now: Date.now(), timeZone: scope.company?.get('timeZone'), invoicedJobIds });
         const wanted = new Set(Object.values(attention.jobIds).flat());
         return { attention, jobs: source.filter(row => wanted.has(row.id)).map(row => projectJob(row.id, row, scope.role)) };
       }

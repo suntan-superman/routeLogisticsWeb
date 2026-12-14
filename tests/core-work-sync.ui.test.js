@@ -126,6 +126,19 @@ test('Jobs surfaces missed work prominently without requiring a preselected atte
  await render('pages/JobManagementPage.jsx');const page=text(tree.root);assert.match(page,/1 missed visit requires management review/);assert.match(page,/Review missed visits/);assert.equal(env.calls.filter(value=>value==='management-attention').length,1);
 });
 
+test('completed work awaiting an invoice appears in management alerts and the focused Jobs list',async()=>{
+ const completed={...env.jobs[0],id:'completed-unbilled',status:'completed',customerName:'Synthetic completed customer'};
+ env.managementAttention={attention:{counts:{missed:0,unassignedOrReassignment:0,rescheduleRequired:0,awaitingInvoice:1,totalUnique:1},jobIds:{missed:[],unassignedOrReassignment:[],rescheduleRequired:[],awaitingInvoice:[completed.id]}},jobs:[completed]};
+ await render('pages/JobManagementPage.jsx');
+ assert.match(text(tree.root),/1 completed billable job awaiting invoice creation/);
+ assert.ok(button('Review jobs to invoice'));
+ await click('Review jobs to invoice');
+ await act(async()=>tree.unmount());tree=null;client.clear();modules=new Map();client=new QueryClient({defaultOptions:{queries:{gcTime:Infinity,retry:false,retryDelay:1}}});
+ const originalLocation=global.window.location;global.window.location={pathname:'/jobs',search:'?attention=invoice',hash:''};
+ try{await render('pages/JobManagementPage.jsx');assert.match(text(tree.root),/Management attention: completed work awaiting an invoice/);assert.match(text(tree.root),/Synthetic completed customer/);}
+ finally{global.window.location=originalLocation;}
+});
+
 test('detail permission loss does not fall back to a previously selected private job snapshot',async()=>{
  await render('pages/JobManagementPage.jsx');await act(async()=>tree.root.findAll(node=>node.type==='button'&&node.props.title==='View Job')[0].props.onClick());await settle();assert.ok(tree.root.findAllByProps({'aria-label':'Job Details'}).length);
  env.detailError={message:'This job is not assigned to your workspace.',code:'permission-denied'};await refresh(['job']);assert.equal(tree.root.findAllByProps({'aria-label':'Job Details'}).length,0);assert.ok(button('Close unavailable job'));assert.match(text(tree.root),/not assigned to your workspace/);

@@ -15,6 +15,7 @@
     '/success-stories',
     '/articles/what-is-field-service-management-software',
     '/articles/field-service-estimates-how-to-write-a-quote',
+    '/articles/reduce-drive-time-between-service-appointments',
     '/signup',
   ]);
   const PRIVATE_QUERY_KEYS = new Set([
@@ -382,6 +383,6 @@
   const manualRouting = document.currentScript?.dataset?.manualRoute === 'true';
   if (!manualRouting) {
     const path = normalizePath(window.location.pathname);
-    if (path === '/articles/what-is-field-service-management-software' || path === '/articles/field-service-estimates-how-to-write-a-quote') setRoute(path, window.location.search, { authenticated: false });
+    if (path === '/articles/what-is-field-service-management-software' || path === '/articles/field-service-estimates-how-to-write-a-quote' || path === '/articles/reduce-drive-time-between-service-appointments') setRoute(path, window.location.search, { authenticated: false });
   }
 })(window, document);

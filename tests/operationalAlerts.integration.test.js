@@ -28,6 +28,7 @@ before(async () => {
   await set(`companies/${otherCompany}`, { ownerId: `${id}-other-owner` });
   await set(`teamMembers/${id}-manager-member`, { companyId: company, uid: manager, role: 'manager', status: 'active' });
   await set(`teamMembers/${member}`, { companyId: company, uid: technician, role: 'technician', status: 'active' });
+  await set(`rlWorkShifts/${hash(`${company}:${technician}`)}`, { companyId:company, userId:technician, memberId:member, status:'on-duty', trackingConsent:true, expiresAt:new Date(Date.now()+12*3600000) });
   await set(`customers/${customer}`, { companyId: company, name: 'Synthetic customer', serviceProperties: [{ id: 'front', address: '100 Example St' }, { id: 'back', address: '200 Example St' }] });
   await set(`jobs/${job}`, { companyId: company, customerId: customer, servicePropertyId: 'front', assignedTo: member, assignedToUid: technician, status: 'scheduled', updatedAt: '2030-01-01T00:00:00.000Z', date: '2030-01-01' });
 });

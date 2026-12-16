@@ -119,6 +119,7 @@ async function jobFor(f, suffix = 'job', extra = {}) {
 }
 test('manual visits are append-only, idempotent after GPS ages/job closes and do not mutate work status', async () => {
   const f = await fixture(), jobId = await jobFor(f);
+  await f.start();
   const data = { action: 'record', jobId, type: 'access-blocked', note: 'Locked gate', operationId: 'controlled-visit', latitude: 35, longitude: -119, accuracy: 10, capturedAt: new Date(f.time()).toISOString() };
   const first = await f.handlers.visit(f.request(data)); assert.equal(first.event.source, 'manual-gps'); assert.equal(first.event.verifiedAccess, false);
   assert.equal((await db.doc(`jobs/${jobId}`).get()).get('status'), 'in-progress');

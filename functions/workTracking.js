@@ -20,6 +20,7 @@ const { availabilityRef, availabilityView, assertAvailable } = require('./staffA
 const { servicePropertySite } = require('./serviceAreaWorkflows');
 const { missingCriticalAcknowledgments } = require('./shared/operationalAlerts');
 const { staffIdentity } = require('./scheduling');
+const { requireTechnicianOnDuty } = require('./shared/workDuty');
 const ms = value => value?.toMillis ? value.toMillis() : value instanceof Date ? value.getTime() : typeof value === 'string' ? Date.parse(value) : NaN;
 const iso = value => Number.isFinite(ms(value)) ? new Date(ms(value)).toISOString() : null;
 const compatibleJobState = job => {
@@ -679,6 +680,7 @@ function workTrackingHandlers(db, legacy, {
           };
         }
         if (['completed', 'cancelled','canceled'].includes(job.get('status'))) fail('job-closed', 'This job is closed. Its history is available, but new events cannot be added.');
+        await requireTechnicianOnDuty(db, staff, tx, time);
         if (type === 'arrived' || type === 'departed') {
           const missing = await missingCriticalAcknowledgments(db, tx, jobId, job.data(), staff.company.id, staff.uid);
           if (missing.length) throw new HttpsError('failed-precondition', 'Acknowledge the current critical property or job alert before recording normal work.');

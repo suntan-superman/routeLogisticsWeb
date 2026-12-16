@@ -386,15 +386,21 @@ export function flushOffline() {
         recordOfflineTiming(timingKind(row), 'sync', syncTiming, result.status === 'conflict' ? 'conflict' : 'ok');
       } catch (error) {
         recordOfflineTiming(timingKind(row), 'sync', syncTiming, 'failed');
+        const shiftRequired = error.details?.reason === 'shift-required';
         const attempts = row.attempts + 1, retryable = ['functions/unavailable', 'functions/deadline-exceeded', 'functions/internal', 'functions/resource-exhausted', 'storage/retry-limit-exceeded', 'unavailable'].includes(error.code) || await isOffline();
         const conflict = row.kind === 'visit' && ['permission-denied','unauthenticated','aborted','failed-precondition'].includes(String(error.code || '').split('/').pop());
-        await work.patch(row.id, { state: conflict ? 'conflict' : retryable && attempts < 5 ? 'pending' : 'failed', attempts, nextAttempt: Date.now() + retryDelay(attempts), error: error.message || 'Sync failed.', errorCode: error.code || null });
+        await work.patch(row.id, { state: shiftRequired ? 'pending' : conflict ? 'conflict' : retryable && attempts < 5 ? 'pending' : 'failed', attempts: shiftRequired ? row.attempts : attempts, nextAttempt: shiftRequired ? Date.now() + 12 * 3600000 : Date.now() + retryDelay(attempts), error: shiftRequired ? 'Saved on this device. Start your shift to synchronize this work.' : error.message || 'Sync failed.', errorCode: shiftRequired ? 'shift-required' : error.code || null });
       }
     }
     } finally { notify(); }
   })().finally(() => { draining.delete(scope); });
   draining.set(scope, task);
   return task;
+}
+export async function resumeShiftPausedWork() {
+  const scope = offlineScope(), work = queue(scope);
+  await work.edit(rows => rows.forEach(row => { if (row.state === 'pending' && row.errorCode === 'shift-required') { row.nextAttempt = 0; row.error = ''; row.errorCode = null; } }));
+  return flushOffline();
 }
 export const resolveOffline = (id, action) => saveWork(async () => {
   const work = queue();

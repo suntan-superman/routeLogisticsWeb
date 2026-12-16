@@ -6,6 +6,7 @@ const { getFirestore } = req('firebase-admin/firestore');
 const { initializeTestEnvironment,assertFails } = require('@firebase/rules-unit-testing');
 const { doc,getDoc,setDoc } = require('firebase/firestore');
 const { serviceFormsHandler, BUILTINS } = require('../functions/serviceForms');
+const { hash } = require('../functions/security');
 let app, db, forms, rulesEnv;
 const owner = { uid:'service-owner',token:{ companyId:'service-co',role:'owner',email_verified:true } };
 const tech = { uid:'service-tech',token:{ companyId:'service-co',role:'technician',membershipId:'service-member',email_verified:true } };
@@ -16,6 +17,7 @@ before(async () => {
   app = initializeApp({ projectId:'demo-routelogistics' },'service-forms-tests'); db = getFirestore(app); forms = serviceFormsHandler(db,{enabled:()=>true});
   await db.doc('companies/service-co').set({ ownerId:owner.uid,name:'Synthetic Pool Service',serviceCategories:['Pool maintenance'] });
   await db.doc('teamMembers/service-member').set({ companyId:'service-co',uid:tech.uid,role:'technician',status:'active' });
+  await db.doc(`rlWorkShifts/${hash(`service-co:${tech.uid}`)}`).set({ companyId:'service-co', userId:tech.uid, memberId:'service-member', status:'on-duty', trackingConsent:true, expiresAt:new Date(Date.now()+12*3600000) });
   rulesEnv=await initializeTestEnvironment({projectId:'demo-routelogistics',firestore:{rules:require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../firestore.rules'),'utf8')}});
 });
 after(async () => { await rulesEnv?.cleanup(); if(app)await deleteApp(app); });

@@ -9,6 +9,8 @@ const { workspacePermissions } = require('../services/workspacePolicy');
 global.IS_REACT_ACT_ENVIRONMENT = true;
 let account, tree, photoProps, workProps, checklistProps, requestProps, photoMounts, photoUnmounts, calls, loader, savedRead, alertRead, reads, changes, closes, interactions, discarded, navigationCalls, scrollCommands;
 let workDrafts, checklistDrafts, savedDraftCalls, discardedDraftCalls, saveWorkDrafts, saveChecklistDrafts, discardWorkDrafts, visitStatus, departureOpened;
+let shiftSnapshot;
+const shiftListeners = new Set();
 const saved = new Map();
 const native = Object.fromEntries(['View', 'Text', 'Pressable', 'ScrollView', 'ActivityIndicator'].map(name => [name, name]));
 native.Platform = { OS: 'ios' };
@@ -64,6 +66,7 @@ function load() {
     if (specifier.endsWith('/services/jobCompletion')) return { completeJob: async (job, draft, options) => { calls.push({ job, draft, options }); return loader(job, draft, options); } };
     if (specifier.endsWith('/services/completionValidation')) return require('../services/completionValidation');
     if (specifier.endsWith('/services/offline')) return { getQueuedOperation: async id => { reads.push(id); return savedRead(id); }, resolveOffline: async (id, action) => { discarded.push({ id, action }); saved.delete(id); }, alertKey: alert => `${alert.source}:${alert.id}:${alert.version}`, readJobAlerts: async (_id, alerts) => alertRead(alerts), saveAlertAcknowledgmentOffline: async () => ({ state: 'pending' }), subscribeOffline: () => () => {} };
+    if (specifier.endsWith('/services/workTracking')) return { workTrackingSnapshot: () => shiftSnapshot, subscribeWorkTracking: listener => { shiftListeners.add(listener); listener(shiftSnapshot); return () => shiftListeners.delete(listener); } };
     throw new Error(`Unexpected dependency ${specifier}`);
   };
   const transformed = babel.transformSync(fs.readFileSync(filename, 'utf8'), { filename, configFile: false, babelrc: false, presets: [[require.resolve('babel-preset-expo'), { jsxRuntime: 'classic' }]], plugins: [require.resolve('@babel/plugin-transform-modules-commonjs')] }).code;
@@ -87,6 +90,7 @@ async function draft() { if (control('Review and completion')) await press('Revi
 beforeEach(() => {
   const user = { id: 'technician', companyId: 'acme', membershipId: 'member', role: 'technician', emailVerified: true, workspace: { status: 'company' } };
   account = { user, permissions: workspacePermissions(user.workspace, user) };
+  shiftSnapshot = { shift: { status: 'on-duty', expiresAt: new Date(Date.now() + 3600000).toISOString() } };
   tree = null; photoProps = workProps = requestProps = null; navigationCalls = []; scrollCommands = []; photoMounts = photoUnmounts = changes = closes = 0; calls = []; interactions = []; discarded = []; reads = []; saved.clear(); savedRead = async id => saved.get(id);
   loader = async selected => ({ status: 'synced', operationId: 'operation', jobId: selected.id, message: 'Job completed and synchronized.' });
   alertRead = async alerts => ({ alerts, acknowledgments: [], local: [] }); native.Platform.OS = 'ios';
@@ -96,7 +100,7 @@ beforeEach(() => {
   discardWorkDrafts = () => { discardedDraftCalls.push('work'); workDrafts = { notes: false, application: false, visit: false, hasDraft: false }; workProps.onDraftChange(false); return { success: true }; };
   visitStatus = { arrival: null, departure: null }; departureOpened = 0;
 });
-afterEach(async () => { if (tree) await act(async () => tree.unmount()); assert.equal(appStateHandlers.size, 0); });
+afterEach(async () => { if (tree) await act(async () => tree.unmount()); assert.equal(appStateHandlers.size, 0); assert.equal(shiftListeners.size, 0); });
 
 test('estimate details retain property access and dispatcher notes and completion offers quote-needed outcome',async()=>{
  let prepared=null;await render(job({appointmentKind:'estimate_visit',billable:false,estimateOutcome:'estimate_pending',inquiryId:'inquiry-one',serviceProperty:{address:'22 Rental Road',label:'Rental',unit:'B'},address:'Old billing street',propertyAccessInstructions:'Gate 2468',dispatchNotes:'Inspect exterior only'}),{onPrepareEstimate:selected=>{prepared=selected;}});
@@ -165,7 +169,7 @@ test('workflow view changes use measured stage positions and resume at the activ
  const layout=async(testID,y)=>act(async()=>tree.root.findByProps({testID}).props.onLayout({nativeEvent:{layout:{y,height:320}}}));
  await layout('workflow-stage-selector',36);scrollCommands.length=0;
  await press('Work details');await layout('workflow-stage-work',240);assert.deepEqual(scrollCommands.at(-1),{y:240,animated:false});
- const beforeResume=scrollCommands.length;assert.equal(appStateHandlers.size,0);await new Promise(resolve=>setTimeout(resolve,5));
+ const beforeResume=scrollCommands.length;assert.equal(appStateHandlers.size,1);await act(async()=>{ for(const handler of appStateHandlers)handler('active'); });await new Promise(resolve=>setTimeout(resolve,5));
  assert.equal(scrollCommands.length,beforeResume); // Foregrounding the same stage preserves its position.
  await act(async()=>workProps.onLocalSave('work',{state:'pending'}));await layout('workflow-stage-selector',36);assert.deepEqual(scrollCommands.at(-1),{y:36,animated:false});
  await press('Work details, completed, Work details saved');await layout('workflow-stage-work',240);assert.deepEqual(scrollCommands.at(-1),{y:240,animated:false});
@@ -607,4 +611,23 @@ test('assigned property profile returns to the same guided workflow without losi
   await act(async () => tree.root.findAll(node => node.props.title === 'Property Profile' && typeof node.props.onBack === 'function')[0].props.onBack());
   assert.ok(control('Open Property Profile'));
   assert.equal(tree.root.findAllByType('PropertyProfilePanel').length, 0);
+});
+test('off-duty technician can inspect the job and request reassignment but cannot change visit work', async () => {
+  shiftSnapshot = { shift: { status: 'off-duty', expiresAt: new Date(Date.now() + 3600000).toISOString() } };
+  await render(job({ status: 'scheduled', customerId: 'customer-one', servicePropertyId: 'home' }));
+  assert.match(displayed(), /Off Duty/);
+  assert.equal(workProps.readOnly, true);
+  assert.equal(checklistProps.readOnly, true);
+  assert.equal(photoProps.readOnly, true);
+  await press('Open Property Profile');
+  assert.equal(tree.root.findByType('PropertyProfilePanel').props.jobId, 'assigned');
+  await act(async () => tree.root.findAll(node => node.props.title === 'Property Profile' && typeof node.props.onBack === 'function')[0].props.onBack());
+  await press('Review and completion');
+  assert.equal(control('Complete Visit'), undefined);
+  await press('Request reassignment');
+  assert.equal(requestProps.readOnly, false);
+  shiftSnapshot = { shift: { status: 'on-duty', expiresAt: new Date(Date.now() + 3600000).toISOString() } };
+  await act(async () => { for (const listener of shiftListeners) listener(shiftSnapshot); });
+  assert.equal(workProps.readOnly, false);
+  assert.equal(photoProps.readOnly, false);
 });

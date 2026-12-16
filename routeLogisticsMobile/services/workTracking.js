@@ -231,7 +231,9 @@ export async function startWorkShift(user, { trackingConsent = false, background
     samples = []; await persist();
     update({ shift, policy, lastCapturedAt: null, lastAcceptedAt: null, lastAccuracy: null, error: '', message: backgroundConsent ? 'On duty. Background location is enabled until End shift or shift expiry.' : 'On duty. Location is shared only while this app is open.' });
     try { await configureTracking(); } catch (failure) { await stopShiftTracking(); throw failure; }
-    void captureWorkPosition(); return workTrackingSnapshot();
+    void captureWorkPosition();
+    void import('./offline').then(({ resumeShiftPausedWork }) => resumeShiftPausedWork()).catch(() => {});
+    return workTrackingSnapshot();
   } catch (failure) { update({ error: failure.message || 'Your shift could not start. Check your connection and permissions.' }); throw failure; }
   finally { starting = false; release(); }
 }

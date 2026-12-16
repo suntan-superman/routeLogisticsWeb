@@ -4,6 +4,7 @@ const { getStorage } = require('firebase-admin/storage');
 const { requireCapability, checkJob, hasCapability } = require('./access');
 const { documentId, rateLimit } = require('./security');
 const { propertyFor } = require('./shared/customerLifecycle');
+const { requireTechnicianOnDuty } = require('./shared/workDuty');
 // Read-only projection helpers. Keep this additive API independent of the
 // unreleased critical-alert creation and enforcement module.
 const propertyIdForJob = job => job?.servicePropertyId || job?.serviceProperty?.propertyId || null;
@@ -90,6 +91,7 @@ function propertyProfileHandler(db, bucketProvider = () => getStorage().bucket()
         if ((previous.get('sourcePhotoId') || null) !== (action === 'propose' ? documentId(input.photoId, 'job photo') : null)) throw new HttpsError('already-exists', 'Photo operation already references another image.');
         return { photo: referenceView(previous) };
       }
+      if (action === 'propose') await requireTechnicianOnDuty(db, scope);
       let storagePath, sourceJobId = null, sourcePhoto = null, sourceJob = null;
       if (action === 'propose') {
         const source = await db.doc(`photos/${documentId(input.photoId, 'job photo')}`).get();
@@ -109,6 +111,7 @@ function propertyProfileHandler(db, bucketProvider = () => getStorage().bucket()
       const createdAt = new Date().toISOString(), record = { companyId: scope.companyId, customerId, propertyId, category, caption, status: action === 'upload' || management(scope) ? 'approved' : 'proposed', sourceJobId, sourcePhotoId: action === 'propose' ? input.photoId : null, storagePath, createdAt, actorId: scope.uid };
       await db.runTransaction(async tx => {
         const [currentCustomer, currentReference, currentPhoto, currentJob] = await Promise.all([tx.get(customer.ref), tx.get(reference), sourcePhoto ? tx.get(sourcePhoto) : Promise.resolve(null), sourceJob ? tx.get(sourceJob) : Promise.resolve(null)]);
+        if (action === 'propose' && !currentReference.exists) await requireTechnicianOnDuty(db, scope, tx);
         if (!own(scope, currentCustomer.data()) || !propertyFor(currentCustomer.data(), propertyId)) throw new HttpsError('permission-denied', 'Property changed.');
         if (currentJob) {
           checkJob(scope, currentJob.data());

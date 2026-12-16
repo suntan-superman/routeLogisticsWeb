@@ -4,6 +4,7 @@ const { accessScope, hasCapability, checkJob } = require('./access');
 const { documentId, rateLimit } = require('./security');
 const { propertyFor } = require('./shared/customerLifecycle');
 const { validateAlert, alertsForJob, alertIdentity, acknowledgmentId, propertyIdForJob, activeAlerts } = require('./shared/operationalAlerts');
+const { requireTechnicianOnDuty } = require('./shared/workDuty');
 
 const digest = value => createHash('sha256').update(value).digest('hex');
 const inCompany = (row, scope) => row?.exists && row.get('companyId') === scope.companyId;
@@ -142,6 +143,7 @@ function operationalAlertHandlers(db) {
           if (previous.get('operationId') !== operationId && previous.get('alertKey') !== alertKey) throw new HttpsError('already-exists', 'A different acknowledgment already exists.');
           return { status: 'synced', alertKey, occurredAt: previous.get('occurredAt'), receivedAt: previous.get('receivedAt') };
         }
+        await requireTechnicianOnDuty(db, scope, tx);
         const receivedAt = currentTime();
         tx.create(ref, { companyId: scope.companyId, customerId: current.job.get('customerId') || null, propertyId: propertyIdForJob(current.job.data()), jobId, userId: scope.uid, memberId: scope.memberId || scope.uid, alertKey, alertId: alert.id, alertVersion: alert.version, source: alert.source, operationId, occurredAt, receivedAt });
         tx.create(db.collection('rlAudit').doc(), { action: 'operationalAlert.acknowledge', companyId: scope.companyId, actorId: scope.uid, jobId, alertKey, operationId, occurredAt, createdAt: receivedAt });

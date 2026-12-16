@@ -281,7 +281,7 @@ test('office-only owner stays in management rosters and preserves ownership but 
   await assert.rejects(f.work.manageJob(f.request({ action: 'assign', id: jobId, memberId: f.uid('owner') })), { code: 'failed-precondition' });
   assert.equal((await f.work.read(f.request({ resource: 'company' }))).company.ownerId, f.uid('owner'));
 });
-test('office-only staff cannot be newly assigned or rescheduled while notes, completion and existing routes remain usable', async () => {
+test('office-only staff cannot be newly assigned or rescheduled; off-duty work stays read-only while existing routes remain usable', async () => {
   const f = await fixture(), existingId = await f.job('existing-office-visit', f.member('technician')), unassignedId = await f.job('new-office-visit', null);
   await f.api(f.request({ action: 'set-field-work', memberId: f.member('technician'), fieldWorkEnabled: false, expectedRevision: 0 }));
   const check = await f.scheduling.handle(f.request({ memberId: f.member('technician'), date: '2030-01-04', time: '10:00', estimatedDuration: 1 })); assert.equal(check.available, false); assert.match(check.reason, /office-only/);
@@ -292,7 +292,7 @@ test('office-only staff cannot be newly assigned or rescheduled while notes, com
   const route = await routeHandlers(db).get(f.request({ memberId: f.member('technician'), date: '2030-01-03' })); assert.deepEqual(route.stops.map(job => job.id), [existingId]);
   assert.equal((await routeHandlers(db).save(f.request({ memberId: f.member('technician'), date: '2030-01-03', jobIds: [existingId], revision: 0 }))).revision, 1);
   const own = await f.work.read(f.request({ resource: 'jobs', assignedTo: 'self', id: existingId }, 'technician'));
-  assert.equal((await offlineHandler(db)(f.request({ jobId: existingId, operationId: 'office-existing-completion-0001', expectedVersion: own.job.updatedAt, patch: { status: 'completed', completionNotes: 'Existing assigned work completed' } }, 'technician'))).status, 'synced');
+  await assert.rejects(offlineHandler(db)(f.request({ jobId: existingId, operationId: 'office-existing-completion-0001', expectedVersion: own.job.updatedAt, patch: { status: 'completed', completionNotes: 'Existing assigned work completed' } }, 'technician')), error => error.code === 'failed-precondition' && error.details?.reason === 'shift-required');
 });
 test('service plan preferences and recurring fallback never newly assign office-only staff', async () => {
   const f = await fixture(), customerId = `${f.id}-customer`, replacement = `${f.id}-field-tech`, replacementUid = `${f.id}-field-tech-uid`;

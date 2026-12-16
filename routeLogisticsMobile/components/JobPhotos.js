@@ -23,7 +23,7 @@ const photoState = photo => {
 
 // JobWorkflow keeps one instance mounted for its selected job. The native picker
 // is presented from that screen, never while swapping React Native modals.
-export default function JobPhotos({ job, onBusyChange, onDraftChange, onLocalSave, onProgressChange, criticalPending = false, active = true }) {
+export default function JobPhotos({ job, onBusyChange, onDraftChange, onLocalSave, onProgressChange, criticalPending = false, active = true, readOnly = false }) {
   const { palette } = useTheme();
   const [photos, setPhotos] = useState([]), [busy, setBusy] = useState(false), [draft, setDraft] = useState(null);
   const [actionError, setActionError] = useState(''), [loadError, setLoadError] = useState(''), [message, setMessage] = useState('');
@@ -96,6 +96,7 @@ export default function JobPhotos({ job, onBusyChange, onDraftChange, onLocalSav
     remember(null); setReferenceMode(false); setReferenceCategory(''); setReferenceCaption(''); setMessage(value.referenceCategory ? 'Photo and property reference proposal saved on this device. Management must approve it after synchronization.' : 'Photo saved on this device. Upload status is shown below.'); callbacks.current.onLocalSave?.({ state: 'pending' }); await load();
   };
   const capture = async camera => {
+    if (readOnly) { setActionError('Start your work shift before adding job photos.'); return; }
     if (criticalPending) { setActionError('Acknowledge the current critical alert before capturing job evidence.'); return; }
     if (locked.current || selected.current || viewer || !target.current?.id) return;
     const work = { ...target.current }, ticket = generation.current, release = beginNativeInteraction();
@@ -120,6 +121,7 @@ export default function JobPhotos({ job, onBusyChange, onDraftChange, onLocalSav
     } finally { release(); if (current(ticket, work.id)) activity(false); }
   };
   const retryDraft = async () => {
+    if (readOnly) { setActionError('Start your work shift before saving this photo.'); return; }
     if (criticalPending) { setActionError('Acknowledge the current critical alert before saving job evidence.'); return; }
     if (locked.current || !selected.current) return;
     const work = { ...target.current }, ticket = generation.current, value = selected.current;
@@ -129,6 +131,7 @@ export default function JobPhotos({ job, onBusyChange, onDraftChange, onLocalSav
     finally { if (current(ticket, work.id)) activity(false); }
   };
   const retryPhoto = async id => {
+    if (readOnly) { setActionError('Start your work shift before retrying this upload.'); return; }
     if (criticalPending) { setActionError('Acknowledge the current critical alert before uploading job evidence.'); return; }
     if (retrying.current.has(id)) return;
     retrying.current.add(id); const workId = target.current?.id, ticket = generation.current;
@@ -140,8 +143,8 @@ export default function JobPhotos({ job, onBusyChange, onDraftChange, onLocalSav
   const error = [actionError, loadError].filter(Boolean).join('\n');
   return <View style={{ gap: 12 }}>
     <Text style={{ color: palette.text, fontWeight: '700', fontSize: 17 }}>Photo purpose: {referenceMode ? referenceCategory ? `Property reference · ${referenceCategory}` : 'Choose a reference category' : 'Job evidence'}</Text>
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}><Button title="Take photo" icon="camera-outline" iconPlacement="above" style={{ flexGrow: 1, minWidth: 120 }} disabled={busy || criticalPending || !!draft || referenceMode && !referenceCategory} onPress={() => capture(true)} /><Button title="Choose photo" icon="images-outline" iconPlacement="above" style={{ flexGrow: 1, minWidth: 120 }} disabled={busy || criticalPending || !!draft || referenceMode && !referenceCategory} onPress={() => capture(false)} /></View>
-    {!!(job.customerId && (job.servicePropertyId || job.serviceProperty?.propertyId)) && <View style={{ gap: 8 }}>
+    {!readOnly && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}><Button title="Take photo" icon="camera-outline" iconPlacement="above" style={{ flexGrow: 1, minWidth: 120 }} disabled={busy || criticalPending || !!draft || referenceMode && !referenceCategory} onPress={() => capture(true)} /><Button title="Choose photo" icon="images-outline" iconPlacement="above" style={{ flexGrow: 1, minWidth: 120 }} disabled={busy || criticalPending || !!draft || referenceMode && !referenceCategory} onPress={() => capture(false)} /></View>}
+    {!readOnly && !!(job.customerId && (job.servicePropertyId || job.serviceProperty?.propertyId)) && <View style={{ gap: 8 }}>
       <Button title={referenceMode ? 'Use as job evidence instead' : 'Propose as property reference (optional)'} secondary disabled={busy || !!draft} onPress={() => { setReferenceMode(value => !value); setReferenceCategory(''); setReferenceCaption(''); }} />
       {referenceMode && <><Text style={{ color: palette.secondary, fontSize: 13, lineHeight: 19 }}>The photo stays as job evidence. Management approves any permanent reference.</Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>{[['exterior', 'Exterior'], ['entrance', 'Gate'], ['access', 'Access'], ['equipment', 'Equipment'], ['treatment', 'Treatment area'], ['safety', 'Safety'], ['other', 'Other']].map(([id, label]) => <Button key={id} title={label} secondary={referenceCategory !== id} style={{ flexGrow: 1, minWidth: 96, paddingHorizontal: 8, paddingVertical: 8 }} disabled={busy} onPress={() => setReferenceCategory(id)} />)}</View>
@@ -149,12 +152,12 @@ export default function JobPhotos({ job, onBusyChange, onDraftChange, onLocalSav
       </>}
     </View>}
     {busy && <Text accessibilityLiveRegion="polite" style={{ color: palette.secondary }}>Preparing and saving your photo…</Text>}
-    {!!draft && <View><Image accessibilityLabel="Selected job photo" source={{ uri: draft.compressed?.uri || draft.asset.uri }} style={{ width: 140, height: 140, margin: 5, borderRadius: 8 }} /><Text style={{ color: palette.secondary }}>Selected photo has not been saved yet.</Text>{!busy && <><Button title="Retry saving photo" disabled={criticalPending} onPress={retryDraft} /><Button title="Discard selected photo" onPress={() => { if (!locked.current) { remember(null); setActionError(''); setMessage('Selected photo discarded.'); } }} /></>}</View>}
+    {!!draft && <View><Image accessibilityLabel="Selected job photo" source={{ uri: draft.compressed?.uri || draft.asset.uri }} style={{ width: 140, height: 140, margin: 5, borderRadius: 8 }} /><Text style={{ color: palette.secondary }}>Selected photo has not been saved yet.</Text>{!busy && !readOnly && <><Button title="Retry saving photo" disabled={criticalPending} onPress={retryDraft} /><Button title="Discard selected photo" onPress={() => { if (!locked.current) { remember(null); setActionError(''); setMessage('Selected photo discarded.'); } }} /></>}</View>}
     <Text style={{ color: palette.secondary, fontSize: 12 }}>Photos save on this device before uploading.</Text>
     {!!message && <Text accessibilityLiveRegion="polite" style={{ color: palette.secondary }}>{message}</Text>}
     {!!error && <Text accessibilityRole="alert" style={{ color: palette.danger }}>{error}</Text>}
     {!!loadError && <Button title="Retry loading photos" disabled={busy} onPress={() => load({ force: true })} />}
-    {!!photos.length && <><Text style={{ color: palette.text, fontWeight: '700' }}>Job photos · {photos.length}</Text><View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>{photos.map((photo, index) => <View key={photo.id} style={{ width: '47%', minWidth: 116, maxWidth: 180, gap: 4 }}><PrivatePhoto photo={photo} label={`Open job photo ${index + 1}`} onOpen={uri => setViewer({ uri, label: photo.metadata?.referenceCaption || `Job photo ${index + 1}` })} style={{ width: '100%', height: 106, borderRadius: 9 }} /><Text style={{ color: palette.secondary, fontSize: 12 }}>{photo.metadata?.referenceCategory ? `${photo.metadata.referenceCategory} · ` : ''}{photoState(photo)}</Text>{!!photo.error && <Text accessibilityRole="alert" style={{ color: palette.danger }}>{photo.error}</Text>}{['failed', 'conflict'].includes(photo.state) && <Button title="Retry photo upload" onPress={() => retryPhoto(photo.id)} />}</View>)}</View></>}
+    {!!photos.length && <><Text style={{ color: palette.text, fontWeight: '700' }}>Job photos · {photos.length}</Text><View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>{photos.map((photo, index) => <View key={photo.id} style={{ width: '47%', minWidth: 116, maxWidth: 180, gap: 4 }}><PrivatePhoto photo={photo} label={`Open job photo ${index + 1}`} onOpen={uri => setViewer({ uri, label: photo.metadata?.referenceCaption || `Job photo ${index + 1}` })} style={{ width: '100%', height: 106, borderRadius: 9 }} /><Text style={{ color: palette.secondary, fontSize: 12 }}>{photo.metadata?.referenceCategory ? `${photo.metadata.referenceCategory} · ` : ''}{photoState(photo)}</Text>{!!photo.error && <Text accessibilityRole="alert" style={{ color: palette.danger }}>{photo.error}</Text>}{!readOnly && ['failed', 'conflict'].includes(photo.state) && <Button title="Retry photo upload" onPress={() => retryPhoto(photo.id)} />}</View>)}</View></>}
     <Modal visible={!!viewer} transparent animationType="fade" onRequestClose={() => setViewer(null)}><SafeAreaView style={{ flex: 1, backgroundColor: '#07120ff2', padding: 20, gap: 12 }}><Button title="Close photo" secondary onPress={() => setViewer(null)} /><Text style={{ color: '#fff', textAlign: 'center' }}>{viewer?.label}</Text>{viewer?.uri && <Image source={{ uri: viewer.uri }} resizeMode="contain" style={{ width: '100%', flex: 1 }} />}</SafeAreaView></Modal>
   </View>;
 }

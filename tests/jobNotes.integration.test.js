@@ -34,6 +34,7 @@ async function fixture() {
     await set(`users/${f.uid(role)}`, { rlCompanyId: id });
     if (role !== 'owner') await set(`teamMembers/${f.member(role)}`, { companyId: id, uid: f.uid(role), role, status: 'active' });
   }
+  await set(`rlWorkShifts/${hash(`${id}:${f.uid('technician')}`)}`, { companyId:id, userId:f.uid('technician'), memberId:f.member('technician'), status:'on-duty', trackingConsent:true, expiresAt:new Date(Date.now()+12*3600000) });
   await set(`customers/${customerId}`, { companyId: id, name: 'Synthetic customer', serviceInstructions: 'Keep the gate closed', notes: 'PRIVATE CUSTOMER BILLING', invoiceBalance: 500, history: ['PRIVATE CUSTOMER HISTORY'] });
   await set(`jobs/${jobId}`, { companyId: id, userId: f.uid('owner'), customerId, assignedTo: f.member('technician'), date: '2030-01-03', time: '10:00', estimatedDuration: 1, status: 'scheduled', notes: 'Gate 2468; pets remain indoors', workNotes: 'Previous technician observations', privateNotes: 'PRIVATE OFFICE NOTE', billingNotes: 'PRIVATE BILLING NOTE', internalNotes: 'PRIVATE INTERNAL NOTE', totalCost: 150, invoiceBalance: 500, description: 'PRIVATE PRICE DESCRIPTION', scopeOfWork: 'PRIVATE PRICE SCOPE', revisions: [{ notes: 'PRIVATE HISTORY' }], updatedAt: '2030-01-03T17:00:00.000Z' });
   f.request = (data, role = 'technician') => ({ data, auth: { uid: f.uid(role), token: { companyId: id, role, ...(role === 'owner' ? {} : { membershipId: f.member(role) }), email_verified: true } } });

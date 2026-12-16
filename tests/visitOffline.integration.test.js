@@ -3,6 +3,7 @@ const assert=require('node:assert/strict');
 const req=require('node:module').createRequire(require('node:path').resolve(__dirname,'../functions/package.json'));
 const {initializeApp,deleteApp}=req('firebase-admin/app'),{getFirestore}=req('firebase-admin/firestore');
 const {locationHandlers}=require('../functions/locations'),{offlineHandler}=require('../functions/offline');
+const {hash}=require('../functions/security');
 let app,db,sequence=0;
 before(()=>{if(!process.env.FIRESTORE_EMULATOR_HOST)throw Error('Local Firestore emulator required; production is forbidden.');app=initializeApp({projectId:'demo-routelogistics'},'offline-visit-tests');db=getFirestore(app);});
 after(()=>deleteApp(app));
@@ -10,12 +11,24 @@ async function fixture(){
  const companyId=`visit-offline-${++sequence}`,uid=`${companyId}-tech`,memberId=`${companyId}-member`,jobId=`${companyId}-job`,ownerId=`${companyId}-owner`;
  const clock=Date.parse('2026-11-16T18:00:00Z'),version='2026-11-15T10:00:00.000Z';
  await db.doc(`companies/${companyId}`).set({ownerId,timeZone:'America/Los_Angeles'});await db.doc(`teamMembers/${memberId}`).set({uid,companyId,role:'technician',status:'active'});
+ await db.doc(`rlWorkShifts/${hash(`${companyId}:${uid}`)}`).set({ companyId, userId:uid, memberId, status:'on-duty', trackingConsent:true, expiresAt:new Date(Date.now()+12*3600000) });
  await db.doc(`jobs/${jobId}`).set({companyId,assignedTo:memberId,assignedToUid:uid,status:'in-progress',date:'2026-11-15',updatedAt:version,latitude:35,longitude:-119});
  const auth={uid,token:{companyId,membershipId:memberId,role:'technician',email_verified:true}},owner={uid:ownerId,token:{companyId,role:'owner',email_verified:true}};
  const handlers=locationHandlers(db,{now:()=>clock}),request=(data,caller=auth)=>({auth:caller,data});
  const payload=(type='arrived',extra={})=>({action:'record',evidenceVersion:1,allowCompatibleRevision:true,expectedJobState:{date:'2026-11-15'},jobId,operationId:`${companyId}-${type}-operation`,type,note:type==='access-blocked'?'Gate locked; contacted dispatcher.':'Original field report',occurredAt:new Date(clock-2*86400000).toISOString(),expectedVersion:version,expectedAssignee:memberId,...extra});
  return{companyId,uid,memberId,jobId,clock,version,auth,owner,handlers,request,payload,job:db.doc(`jobs/${jobId}`)};
 }
+test('off-duty technician cannot mark en route or report a visit, while job data stays unchanged',async()=>{
+ const f=await fixture(),shift=db.doc(`rlWorkShifts/${hash(`${f.companyId}:${f.uid}`)}`);
+ await shift.update({status:'off-duty'});
+ const before=(await f.job.get()).data();
+ const apply=offlineHandler(db);
+ await assert.rejects(apply(f.request({jobId:f.jobId,operationId:`${f.companyId}-enroute-operation`,expectedVersion:f.version,patch:{status:'en-route'}})),error=>error.code==='failed-precondition'&&error.details?.reason==='shift-required');
+ await assert.rejects(f.handlers.visit(f.request(f.payload())),error=>error.code==='failed-precondition'&&error.details?.reason==='shift-required');
+ assert.deepEqual((await f.job.get()).data(),before);
+ await shift.update({status:'on-duty'});
+ assert.equal((await apply(f.request({jobId:f.jobId,operationId:`${f.companyId}-enroute-operation`,expectedVersion:f.version,patch:{status:'en-route'}}))).status,'synced');
+});
 for(const type of ['arrived','departed','access-blocked'])test(`delayed ${type} evidence retains original time and current authenticated identity without fabricating GPS`,async()=>{
  const f=await fixture(),data=f.payload(type),result=await f.handlers.visit(f.request(data));
  assert.equal(result.status,'synced');assert.equal(result.event.occurredAt,data.occurredAt);assert.equal(result.event.recordedAt,new Date(f.clock).toISOString());assert.equal(result.event.userId,f.uid);assert.equal(result.event.memberId,f.memberId);assert.equal(result.event.companyId,f.companyId);assert.equal(result.event.source,'manual');assert.equal(result.event.latitude,undefined);assert.equal(result.event.accuracy,undefined);

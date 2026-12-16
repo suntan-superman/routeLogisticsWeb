@@ -42,6 +42,7 @@ async function fixture() {
     await db.doc(`users/${f.uid(role)}`).set({ rlCompanyId: id, name: `Synthetic ${role}` });
     await db.doc(`teamMembers/${f.member(role)}`).set({ companyId: id, uid: f.uid(role), role, status: 'active' });
   }
+  await db.doc(`rlWorkShifts/${hash(`${id}:${f.uid('technician')}`)}`).set({ companyId:id, userId:f.uid('technician'), memberId:f.member('technician'), status:'on-duty', trackingConsent:true, expiresAt:new Date(Date.now()+12*3600000) });
   await db.doc(`jobs/${f.jobId}`).set({ companyId: id, userId: f.ownerId, assignedTo: f.member('technician'), assignedToUid: f.uid('technician'), status: 'in-progress', date: '2030-01-03', time: '09:00', notes: DISPATCH, workNotes: 'Previously saved observation.', updatedAt: BASE, photoIds: ['keep-existing-photo'] });
   f.request = (data, role = 'technician') => ({ data, auth: { uid: f.uid(role), token: { companyId: id, role, membershipId: f.member(role), email_verified: true, email: 'synthetic@example.test' } } });
   f.payload = (notes, operationId = 'offline-notes-operation-0001', expectedVersion = BASE) => ({ jobId: f.jobId, operationId, expectedVersion, patch: { notes } });

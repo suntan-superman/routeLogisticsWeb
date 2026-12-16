@@ -8,6 +8,7 @@ const { jobPhotoHandler } = require('../functions/jobPhotos');
 const { offlineHandler } = require('../functions/offline');
 const { routeHandlers } = require('../functions/routes');
 const { hasCapability, requireCapability } = require('../functions/access');
+const { hash } = require('../functions/security');
 let app, db, work, photo, offline, routes;
 const auth = role => ({ uid: `access-${role}`, token: { companyId: 'access-co', membershipId: `access-${role}`, role, email_verified: true, email: `${role}@example.test` } });
 const request = (role, data) => ({ auth: auth(role), data });
@@ -18,6 +19,7 @@ before(async () => {
   app = initializeApp({ projectId: 'demo-routelogistics' }, 'access-tests'); db = getFirestore(app);
   await db.doc('companies/access-co').set({ ownerId: 'access-owner', name: 'Company', bankAccount: 'private', services: [{ name: 'Service', price: 150, qbId: 'private' }] });
   for (const role of ['admin', 'manager', 'technician']) await db.doc(`teamMembers/access-${role}`).set({ companyId: 'access-co', uid: `access-${role}`, role, status: 'active' });
+  await db.doc(`rlWorkShifts/${hash('access-co:access-technician')}`).set({ companyId:'access-co', userId:'access-technician', memberId:'access-technician', status:'on-duty', trackingConsent:true, expiresAt:new Date(Date.now()+12*3600000) });
   await db.doc('customers/access-customer').set({ companyId: 'access-co', name: 'Customer', phone: '555', totalSpent: 999, invoiceBalance: 99, history: [{ total: 999 }], notes: 'Billing only', address: '1 Main St' });
   for (const [id, assignedTo, companyId] of [['access-job', 'access-technician', 'access-co'], ['access-unassigned', null, 'access-co'], ['access-foreign', 'access-technician', 'other-co']]) {
     await db.doc(`jobs/${id}`).set({ companyId, userId: 'access-owner', customerId: 'access-customer', assignedTo, date: '2026-11-13', time: id === 'access-unassigned' ? '10:00' : '09:00', estimatedDuration: 1, status: 'scheduled', totalCost: 150, invoiceBalance: 99, revisions: [{ price: 500 }], notes: 'Use the side gate', privateNotes: 'Private billing instructions', workNotes: 'Gate code provided', updatedAt: '2026-11-13T00:00:00.000Z' });

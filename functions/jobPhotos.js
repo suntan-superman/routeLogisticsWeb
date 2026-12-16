@@ -2,6 +2,7 @@ const { HttpsError } = require('firebase-functions/v2/https');
 const { getStorage } = require('firebase-admin/storage');
 const { requireCapability, checkJob } = require('./access');
 const { documentId, rateLimit } = require('./security');
+const { requireTechnicianOnDuty } = require('./shared/workDuty');
 const MAX_BYTES = 2 * 1024 * 1024;
 function jobPhotoHandler(db, bucketProvider = () => getStorage().bucket()) {
   return async request => {
@@ -42,6 +43,7 @@ function jobPhotoHandler(db, bucketProvider = () => getStorage().bucket()) {
       if (previous.get('jobId') !== jobId) throw new HttpsError('already-exists', 'Photo operation belongs to a different job.');
       return { id: photoRef.id };
     }
+    await requireTechnicianOnDuty(db, scope);
     const storagePath = `rlJobPhotos/${scope.companyId || scope.uid}/${jobId}/${scope.uid}_${operationId}.jpg`;
     const file = bucketProvider().file(storagePath);
     // GCS upload deliberately omits firebaseStorageDownloadTokens. All future reads reauthorize.
@@ -49,6 +51,7 @@ function jobPhotoHandler(db, bucketProvider = () => getStorage().bucket()) {
     await db.runTransaction(async tx => {
       const current = await tx.get(jobRef);
       checkJob(scope, current.data());
+      await requireTechnicianOnDuty(db, scope, tx);
       tx.set(photoRef, { userId: scope.uid, ...(scope.companyId ? { companyId: scope.companyId } : {}), jobId, customerId: current.get('customerId') || null, storagePath, caption: String(data.caption || '').slice(0, 500), createdAt: new Date().toISOString() });
     });
     return { id: photoRef.id };

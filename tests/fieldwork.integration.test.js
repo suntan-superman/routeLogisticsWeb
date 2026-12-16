@@ -6,6 +6,7 @@ const { getFirestore } = req('firebase-admin/firestore');
 const { routeHandlers } = require('../functions/routes');
 const { locationHandlers } = require('../functions/locations');
 const { offlineHandler } = require('../functions/offline');
+const { hash } = require('../functions/security');
 let app, db, routes, locations, apply;
 const owner = { uid: 'field-owner', token: { companyId: 'field-co', role: 'owner', email_verified: true } }, tech = { uid: 'field-tech', token: { companyId: 'field-co', membershipId: 'field-member', role: 'technician', email_verified: true } };
 const request = (data, auth = tech) => ({ auth, data });
@@ -14,6 +15,7 @@ before(async () => {
   app = initializeApp({ projectId: 'demo-routelogistics' }, 'fieldwork-tests'); db = getFirestore(app);
   await db.doc('companies/field-co').set({ ownerId: owner.uid });
   await db.doc('teamMembers/field-member').set({ companyId: 'field-co', uid: tech.uid, role: 'technician', status: 'active' });
+  await db.doc(`rlWorkShifts/${hash(`field-co:${tech.uid}`)}`).set({ companyId: 'field-co', userId: tech.uid, memberId: 'field-member', status: 'on-duty', trackingConsent: true, expiresAt: new Date(Date.now() + 12 * 3600000) });
   await db.doc('customers/field-customer').set({ companyId: 'field-co', latitude: 40, longitude: -120, name: 'Test customer' });
   await db.doc('jobs/field-job').set({ companyId: 'field-co', userId: owner.uid, customerId: 'field-customer', assignedTo: 'field-member', date: '2026-11-13', time: '09:00', status: 'in-progress', updatedAt: '2026-11-13T00:00:00.000Z' });
   routes = routeHandlers(db); locations = locationHandlers(db); apply = offlineHandler(db);

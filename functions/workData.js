@@ -11,6 +11,7 @@ const { prepareAssignmentException, commitAssignmentException, summary: exceptio
 const { appointmentPatch, isEstimateVisit } = require('./shared/appointments');
 const { propertyFor, propertiesFor, normalized, lifecycleFor, customerArchived } = require('./shared/customerLifecycle');
 const { alertsForJob, propertyIdForJob, missingCriticalAcknowledgments } = require('./shared/operationalAlerts');
+const { requireTechnicianOnDuty } = require('./shared/workDuty');
 const { prepareAppointmentLinks, commitAppointmentLinks } = require('./appointmentLinks');
 const { summarizeManagementAttention, billableCompletedJob, activeInvoiceJobIds } = require('./shared/managementAttention');
 const { checkCompanyCreation, recordCompanyCreation } = require('./companyRegistration');
@@ -397,6 +398,7 @@ function workDataHandlers(db, config = {}) {
           if (previous.get('fingerprint') !== fingerprint) throw new HttpsError('already-exists', 'This operation ID was already used for different application details.');
           return { id: ref.id };
         }
+        await requireTechnicianOnDuty(db, scope, tx);
         if ((await missingCriticalAcknowledgments(db, tx, job.id, job.data(), scope.companyId, scope.uid)).length) throw new HttpsError('failed-precondition', 'Acknowledge the current critical property or job alert before recording normal work.');
         const customer = job.get('customerId') ? await tx.get(db.doc(`customers/${documentId(job.get('customerId'))}`)) : null;
         const customerInScope = customer?.exists && (scope.companyId ? customer.get('companyId') === scope.companyId : !customer.get('companyId') && customer.get('userId') === scope.uid);

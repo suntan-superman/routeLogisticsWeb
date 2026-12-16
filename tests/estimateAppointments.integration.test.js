@@ -39,6 +39,7 @@ async function fixture() {
     await db.doc(`teamMembers/${memberId}`).set({ companyId: id, uid: `${memberId}-uid`, role, status: 'active', name: `Synthetic ${role}` });
     await db.doc(`users/${memberId}-uid`).set({ rlCompanyId: id });
   }
+  await db.doc(`rlWorkShifts/${hash(`${id}:${tech}-uid`)}`).set({ companyId:id, userId:`${tech}-uid`, memberId:tech, status:'on-duty', trackingConsent:true, expiresAt:new Date(Date.now()+12*3600000) });
   await db.doc(`users/${uid}`).set({ rlCompanyId: id });
   await db.doc(`customers/${customerId}`).set({ companyId: id, userId: uid, name: 'Synthetic prospect', lifecycle: 'prospect', isActive: true, address: '10 Billing Street, Example, CA 93312', updatedAt: '2026-11-16T00:00:00.000Z', serviceProperties: [{ id: 'rental-a', label: 'rental', address: '20 Rental Street, Example, CA 93312', unit: 'B', accessInstructions: 'Synthetic gate 1234', revision: 1 }] });
   await db.doc(`rlInquiries/${inquiryId}`).set({ companyId: id, userId: uid, customerId, servicePropertyId: 'rental-a', serviceRequested: 'Synthetic inspection', source: 'phone', status: 'new', revision: 1, followUpDate: '2035-01-05' });

@@ -29,7 +29,7 @@ export default ({ config }) => ({
   },
   ios: {
     icon: "./assets/brand/app-icon-ios.png",
-    buildNumber: "1",
+    buildNumber: "6",
     supportsTablet: true,
     bundleIdentifier: "com.worksidesoftware.routelogisticsapp",
     appleTeamId: "AXCZ2G99P6",
@@ -39,6 +39,7 @@ export default ({ config }) => ({
     }
   },
   android: {
+    versionCode: 6,
     config: { ...config.android?.config, ...getNativeMapsConfig().android },
     // Public Firebase client registration for native FCM; no Admin credentials.
     googleServicesFile: "./google-services.json",

@@ -6,6 +6,7 @@ const { initializeApp, deleteApp } = req('firebase-admin/app');
 const { getFirestore } = req('firebase-admin/firestore');
 const { propertyProfileHandler } = require('../functions/propertyProfile');
 const { jobPhotoHandler } = require('../functions/jobPhotos');
+const { hash } = require('../functions/security');
 
 let app, db;
 const id = `property-profile-${process.pid}`, owner = `${id}-owner`, tech = `${id}-tech`, otherTech = `${id}-other-tech`, manager = `${id}-manager`;
@@ -18,6 +19,7 @@ before(async () => {
   app = initializeApp({ projectId: 'demo-routelogistics' }, `property-profile-${process.pid}`); db = getFirestore(app);
   await db.doc(`companies/${id}`).set({ ownerId: owner, name: 'Synthetic only' });
   await db.doc(`teamMembers/${tech}`).set({ uid: tech, companyId: id, role: 'technician', status: 'active' });
+  await db.doc(`rlWorkShifts/${hash(`${id}:${tech}`)}`).set({ companyId:id, userId:tech, memberId:tech, status:'on-duty', trackingConsent:true, expiresAt:new Date(Date.now()+12*3600000) });
   await db.doc(`teamMembers/${otherTech}`).set({ uid: otherTech, companyId: id, role: 'technician', status: 'active' });
   await db.doc(`teamMembers/${manager}`).set({ uid: manager, companyId: id, role: 'manager', status: 'active' });
   await db.doc(`customers/${customerId}`).set({ companyId: id, name: 'Synthetic person', serviceProperties: [{ id: 'home', label: 'Home', address: '10 Example Street', accessInstructions: 'Gate A', alerts: [{ id: 'alert-1', version: 1, active: true, severity: 'critical', title: 'Gate', description: 'Check lock' }] }, { id: 'office', label: 'Office', address: '20 Example Street', alerts: [] }] });

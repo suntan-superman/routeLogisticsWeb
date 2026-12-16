@@ -3,6 +3,7 @@ const { requireAuth, requireStaff, documentId, hash, rateLimit } = require('./se
 const { ESTIMATE_OUTCOMES, appointmentPatch, isEstimateVisit } = require('./shared/appointments');
 const { prepareAppointmentLinks, commitAppointmentLinks } = require('./appointmentLinks');
 const { missingCriticalAcknowledgments, alertsForJob } = require('./shared/operationalAlerts');
+const { requireTechnicianOnDuty } = require('./shared/workDuty');
 const version = (value) => value?.toDate ? value.toDate().toISOString() : value?.seconds != null ? new Date(value.seconds * 1000 + (value.nanoseconds || 0) / 1e6).toISOString() : value?._seconds != null ? new Date(value._seconds * 1000 + (value._nanoseconds || 0) / 1e6).toISOString() : value || null;
 const fields = ['status', 'notes', 'actualWorkDone', 'actualHours', 'completionNotes', 'completedAt', 'estimateOutcome', 'departureExceptionReason'];
 function validatePatch(patch) {
@@ -36,6 +37,7 @@ function offlineHandler(db) {
       const current = staff.role === 'owner' ? company : await tx.get(db.doc(`teamMembers/${staff.memberId}`));
       if (!company.exists || !current.exists || (staff.role === 'owner' ? current.get('ownerId') !== uid : current.get('uid') !== uid || current.get('companyId') !== token.companyId || current.get('status') !== 'active' || current.get('role') !== staff.role)) throw new HttpsError('permission-denied', 'Your work access changed. Refresh before syncing.');
       if (previous.exists) { if (previous.get('fingerprint') !== fingerprint) throw new HttpsError('already-exists', 'An operation ID cannot be reused for different changes.'); return previous.get('result'); }
+      await requireTechnicianOnDuty(db, staff, tx);
       const currentVersion = version(job.get('updatedAt'));
       if (currentVersion !== expectedVersion) return { status: 'conflict', version: currentVersion, server: Object.fromEntries(fields.map((key) => [key, job.get(key === 'notes' ? 'workNotes' : key) ?? null])) };
       if (staff?.role === 'technician' && (job.get('status') === 'cancelled' || (job.get('status') === 'completed' && patch.status && patch.status !== 'completed'))) throw new HttpsError('failed-precondition', 'A manager must reopen this job.');

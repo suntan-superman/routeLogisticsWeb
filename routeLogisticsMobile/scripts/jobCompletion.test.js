@@ -73,6 +73,16 @@ function fixture() {
 const draft = { actualWorkDone: 'Applied treatment', actualHours: '1.5', completionNotes: 'Work documented.' };
 const visit = (type='arrived',extra={})=>({operationId:`offline-visit-${type}-00000001`,type,note:type==='access-blocked'?'Gate locked; attempted customer contact.':'Field evidence',occurredAt:new Date().toISOString(),...extra});
 
+test('work saved offline remains pending after shift ends and resumes on the next shift', async () => {
+ const f=fixture();f.online(false);
+ const saved=await f.saveJobOffline('job',{status:'en-route'},{baseJob:{...f.job}});
+ const offDuty=Object.assign(new Error('Start your work shift before changing this job.'),{code:'functions/failed-precondition',details:{reason:'shift-required'}});
+ f.failSync(offDuty);f.online(true);await f.flushOffline();
+ let row=await f.getQueuedOperation(saved.operationId);assert.equal(row.state,'pending');assert.equal(row.errorCode,'shift-required');assert.equal(f.job.status,'in-progress');
+ f.failSync(null);await f.resumeShiftPausedWork();
+ row=await f.getQueuedOperation(saved.operationId);assert.equal(row.state,'synced');assert.equal(f.job.status,'en-route');
+});
+
 test('estimate outcome uses the existing durable job queue, deduplicates taps and survives offline restart', async () => {
  const f=fixture();f.online(false);Object.assign(f.job,{appointmentKind:'estimate_visit',billable:false,estimateOutcome:'estimate_pending',inquiryId:'inquiry-1',servicePropertyId:'property-1'});
  const [first,second]=await Promise.all([f.saveEstimateVisitOutcome({...f.job},'quote_needed'),f.saveEstimateVisitOutcome({...f.job},'quote_needed')]);

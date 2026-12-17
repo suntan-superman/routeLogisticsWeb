@@ -17,6 +17,7 @@
     '/articles/field-service-estimates-how-to-write-a-quote',
     '/articles/reduce-drive-time-between-service-appointments',
     '/articles/reduce-missed-field-service-appointments',
+    '/articles/manage-recurring-pest-control-appointments',
     '/signup',
   ]);
   const PRIVATE_QUERY_KEYS = new Set([
@@ -384,6 +385,6 @@
   const manualRouting = document.currentScript?.dataset?.manualRoute === 'true';
   if (!manualRouting) {
     const path = normalizePath(window.location.pathname);
-    if (path === '/articles/what-is-field-service-management-software' || path === '/articles/field-service-estimates-how-to-write-a-quote' || path === '/articles/reduce-drive-time-between-service-appointments' || path === '/articles/reduce-missed-field-service-appointments') setRoute(path, window.location.search, { authenticated: false });
+    if (path === '/articles/what-is-field-service-management-software' || path === '/articles/field-service-estimates-how-to-write-a-quote' || path === '/articles/reduce-drive-time-between-service-appointments' || path === '/articles/reduce-missed-field-service-appointments' || path === '/articles/manage-recurring-pest-control-appointments') setRoute(path, window.location.search, { authenticated: false });
   }
 })(window, document);

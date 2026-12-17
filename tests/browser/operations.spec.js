@@ -201,6 +201,8 @@ test('PW-SYNC-01 @smoke an authorized field completion refreshes Jobs counts wit
   // UI submits the ordinary authorized job-operation callable, without mocks.
   const fieldContext=await browser.newContext({baseURL:'http://127.0.0.1:4173',serviceWorkers:'block'});
   try{
+    // The real completion callable requires an active, consented technician shift.
+    await scenario.startSyntheticTechnicianShift();
     const field=await fieldContext.newPage();await signIn(field,scenario.accounts.technician);await field.goto('/my-work');
     await field.getByLabel('Service date',{exact:true}).fill(scenario.jobDate);
     await field.getByRole('button').filter({has:field.getByText(scenario.jobTitle,{exact:true})}).click();
@@ -304,7 +306,7 @@ test('PW-OPS-03 @smoke manager can dispatch and manage invoices within the compa
   await page.goto('/dispatch');
   await expect(page.getByRole('heading', { name: 'Dispatch Board', exact: true })).toBeVisible();
   await page.getByLabel('Service date', { exact: true }).fill(scenario.jobDate);
-  await expect(page.getByRole('button', { name: `${scenario.customerName} · ${scenario.jobTitle}`, exact: true })).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: scenario.jobTitle }).filter({ hasText: scenario.customerName })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Invoices', exact: true })).toBeVisible();
   await page.goto('/invoices');
   await expect(page.getByRole('heading', { name: 'Invoices', exact: true })).toBeVisible();

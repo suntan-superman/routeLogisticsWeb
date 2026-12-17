@@ -4,7 +4,7 @@ import { useTheme } from '../theme/ThemeProvider';
 import { BoundedScrollView, ScreenHeader, SectionHeader, JobCard, EmptyState, InlineNotice, LoadingState, PrimaryButton, SecondaryButton } from '../components/MobileUI';
 import { nextJob, sortJobs, dayLabel, formatAppointment, jobDestination, navigationUrl } from '../services/workPresentation';
 import { tokensForDensity } from '../theme/designTokens';
-export default function TechnicianHomeScreen({ user, query, onOpenJob, onSchedule, headerAction, children }) {
+export default function TechnicianHomeScreen({ user, query, onOpenJob, retainedJob, onResumeJob, onSchedule, headerAction, children }) {
   const { palette, tokens: suppliedTokens } = useTheme(), [navigationError, setNavigationError] = useState('');
   const tokens = suppliedTokens || tokensForDensity();
   const jobs = sortJobs(query.jobs), next = nextJob(jobs), completed = jobs.filter(job => job.status === 'completed').length;
@@ -22,8 +22,9 @@ export default function TechnicianHomeScreen({ user, query, onOpenJob, onSchedul
       {(!readable && query.accessStatus === 'checking') || query.isLoading ? <LoadingState message="Checking your assigned work…" /> : null}
       {!readable && query.accessStatus !== 'checking' && !query.error && <InlineNotice tone="error" message={query.accessError?.message || query.accessError || 'Your work could not be checked. Reconnect or pull down to retry.'} />}
       {readable && <>
+      {!!retainedJob && <Pressable accessibilityRole="button" accessibilityLabel={`Resume work order for ${retainedJob.customerName || 'assigned customer'}`} onPress={onResumeJob} style={{ minHeight: 48, borderWidth: 1, borderColor: palette.border, borderRadius: 10, backgroundColor: palette.surface, paddingHorizontal: 12, justifyContent: 'center' }}><Text numberOfLines={1} style={{ color: palette.accent, fontWeight: '700' }}>Resume work order · {retainedJob.customerName || 'Assigned customer'}</Text></Pressable>}
       {next ? <View style={{ gap: 10 }}><JobCard job={next} featured appointmentLabel={appointment(next)} onPress={() => onOpenJob(next)} />
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}><PrimaryButton title="Open work order" onPress={() => onOpenJob(next)} style={{ flexGrow: 1 }} />
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}><PrimaryButton title={retainedJob?.id === next.id ? 'Resume work order' : 'Open work order'} onPress={() => retainedJob?.id === next.id ? onResumeJob() : onOpenJob(next)} style={{ flexGrow: 1 }} />
           {!!jobDestination(next) && <SecondaryButton title="Navigate" icon="navigate-outline" onPress={() => openNavigation(next)} style={{ flexGrow: 1 }} />}</View>
       </View> : !query.isLoading && !query.error && <EmptyState title={completed ? 'Today’s work is complete' : 'Ready for your next assignment'} message={completed ? 'Your completed visits remain in Schedule.' : 'Assigned work appears here automatically. Your manager assigns and schedules jobs.'} />}
       {!!navigationError && <InlineNotice tone="error" message={navigationError} />}

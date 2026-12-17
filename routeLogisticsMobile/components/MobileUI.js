@@ -78,6 +78,10 @@ export function useBoundedScroll(scrollRef, { onLayout, onContentSizeChange, onS
     onScroll: event => {
       measured.current.offset = event?.nativeEvent?.contentOffset?.y || 0;
       onScroll?.(event);
+      const { viewport, content, offset } = measured.current;
+      // iOS can retain a stale offset after a stage shrinks or the keyboard
+      // closes without another content-size event. Keep the visible page bounded.
+      if (viewport && content && (offset < -2 || offset > Math.max(0, content - viewport) + 2)) clamp();
     },
   };
 }

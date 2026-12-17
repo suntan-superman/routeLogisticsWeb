@@ -15,6 +15,7 @@ const importer = name => {
   if (name.endsWith('/MapResizeHandle')) return { __esModule: true, default: () => null };
   if (name.endsWith('/DispatchAppointmentChange')) return { __esModule: true, default: props => { env.change = props; return React.createElement('aside', { 'aria-label': 'Pending appointment change' }, 'Review before saving'); } };
   if (name.endsWith('/technicianDisplayName')) return { technicianDisplayName: (row, fallback = 'Technician') => row?.name || row?.assignedToName || row?.email || fallback };
+  if (name.endsWith('/utils/presentation')) return { formatDuration: value => `${value} hours`, formatCustomerPrice: value => value == null ? '—' : `$${Number(value).toFixed(2)}`, formatServiceAddress: job => job?.address || '' };
   if (name.endsWith('/utils/quarterHours')) return { formatClockTime: value => value };
   if (name === 'react') return React;
   if (name.endsWith('/AppointmentKindBadge')) return { __esModule: true, default: () => null };
@@ -36,7 +37,7 @@ const importer = name => {
   if (name.endsWith('/utils/routePlanning')) return { googleNavigation: () => '' };
   if (name.endsWith('/utils/dispatchMap')) return { addressKey: String, mapPoint: () => null, createDispatchAddressResolver: () => ({ snapshot: () => ({ pending: 0, failed: 0 }) }) };
   if (name.endsWith('/services/maps')) return { loadMaps: async () => { throw Error('No provider calls are allowed.'); } };
-  if (['/JobPhotos', '/ServiceChecklist', '/TeamLocationStatus', '/StaffAvailabilityEditor', '/OperationalAlerts', '/PropertyProfile'].some(suffix => name.endsWith(suffix)) || name === './RoutesPage') return { __esModule: true, default: () => null };
+  if (['/JobPhotos', '/ServiceChecklist', '/TeamLocationStatus', '/StaffAvailabilityEditor', '/OperationalAlerts', '/PropertyProfile', '/JobChangeHistory', '/JobApplicationLog', '/JobWorkDetails'].some(suffix => name.endsWith(suffix)) || name === './RoutesPage') return { __esModule: true, default: () => null };
   if (name.endsWith('/workspaceApi')) return {
     readWorkspace: async () => ({ jobs: env.jobs, hasMore: false }),
     callWorkspace: async (name, data) => {
@@ -60,7 +61,7 @@ const button = label => tree.root.findAll(node => node.type === 'button' && text
 const click = async label => { assert.ok(button(label), label); await act(async () => button(label).props.onClick({ currentTarget: { focus() {}, isConnected: true } })); };
 const notes = () => tree.root.findByProps({ 'aria-label': 'Reassignment resolution explanation' });
 const cards = () => tree.root.findAll(node => node.type === 'article').map(node => textOf(node));
-const mount = async () => act(async () => { tree = create(React.createElement(Page), { createNodeMock: () => ({ focus() {}, contains: () => false, querySelectorAll: () => [], isConnected: true }) }); });
+const mount = async () => { await act(async () => { tree = create(React.createElement(Page), { createNodeMock: () => ({ focus() {}, contains: () => false, querySelectorAll: () => [], isConnected: true }) }); }); await click('Show detailed cards'); };
 beforeEach(() => {
   global.Date = class extends RealDate { constructor(...args) { super(...(args.length ? args : [fixedNow])); } static now() { return fixedNow; } };
   global.window = new EventTarget(); global.document = { body: { style: { overflow: '' } }, activeElement: null, querySelectorAll: () => [] };

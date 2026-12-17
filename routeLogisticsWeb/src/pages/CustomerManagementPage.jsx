@@ -113,6 +113,8 @@ const CustomerManagementPage = () => {
   const [showAddModal, setShowAddModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [showViewModal, setShowViewModal] = useState(false);
+  const [detailTab, setDetailTab] = useState('Overview');
+  const detailScroll = useRef(null);
   const [selectedCustomer, setSelectedCustomer] = useState(null);
   const emptyStats = {
     totalCustomers: 0,
@@ -326,6 +328,7 @@ const CustomerManagementPage = () => {
   };
 
   const openViewModal = (customer) => {
+    setDetailTab('Overview');
     setSelectedCustomer(customer);
     setShowViewModal(true);
   };
@@ -582,12 +585,16 @@ const CustomerManagementPage = () => {
                         <button
                           onClick={() => openViewModal(customer)}
                           className="text-primary-600 hover:text-primary-900"
+                          title="View customer"
+                          aria-label={`View customer: ${customer.name || 'Unnamed customer'}`}
                         >
                           <EyeIcon className="h-4 w-4" />
                         </button>
                         {canManage() && <button
                           onClick={() => openEditModal(customer)}
                           className="text-gray-600 hover:text-gray-900"
+                          title="Edit customer"
+                          aria-label={`Edit customer: ${customer.name || 'Unnamed customer'}`}
                         >
                           <PencilIcon className="h-4 w-4" />
                         </button>}
@@ -595,6 +602,8 @@ const CustomerManagementPage = () => {
                           <button
                             onClick={() => handleDeleteCustomer(customer.id)}
                             className="text-red-600 hover:text-red-900"
+                            title="Permanently delete customer"
+                            aria-label={`Permanently delete customer: ${customer.name || 'Unnamed customer'}`}
                           >
                             <TrashIcon className="h-4 w-4" />
                           </button>
@@ -670,7 +679,7 @@ const CustomerManagementPage = () => {
                 </div>
                 
                 <div>
-                  <label className="block text-sm font-medium text-gray-700">Address</label>
+                  <label className="block text-sm font-medium text-gray-700">Customer address (separate from service properties)</label>
                   <input
                     type="text"
                     value={customerData.address}
@@ -802,7 +811,7 @@ const CustomerManagementPage = () => {
                 </div>
                 
                 <div>
-                  <label className="block text-sm font-medium text-gray-700">Address</label>
+                  <label className="block text-sm font-medium text-gray-700">Customer address (separate from service properties)</label>
                   <input
                     type="text"
                     value={customerData.address}
@@ -894,11 +903,10 @@ const CustomerManagementPage = () => {
 
       {/* View Customer Modal */}
       {showViewModal && selectedCustomer && (
-        <div className="fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full z-50">
-          <div className="relative top-20 mx-auto w-full max-w-2xl rounded-md border bg-white p-5 shadow-lg">
-            <div className="mt-3">
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="text-lg font-medium text-gray-900">Customer Details</h3>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-600/50 p-0 sm:p-4">
+          <div role="dialog" aria-modal="true" aria-label="Customer Details" className="flex h-full w-full min-w-0 flex-col overflow-hidden border bg-white shadow-lg sm:h-[min(92dvh,900px)] sm:max-w-4xl sm:rounded-lg">
+              <div className="flex shrink-0 items-center justify-between gap-3 border-b px-4 py-3 sm:px-5">
+                <div className="min-w-0"><p className="text-xs font-semibold uppercase tracking-wide text-primary-700">Customer Details</p><h3 className="truncate text-lg font-semibold text-gray-900" title={selectedCustomer.name || ''}>{selectedCustomer.name || 'Name not provided'}</h3><p className="text-xs text-gray-600">{lifecycleLabel(selectedCustomer)} · {notArchived(selectedCustomer) ? 'Not archived' : 'Archived'}</p></div>
                 <button
                   onClick={closeCustomerView}
                   className="text-gray-400 hover:text-gray-600"
@@ -909,8 +917,9 @@ const CustomerManagementPage = () => {
                   </svg>
                 </button>
               </div>
-              
-              <div className="space-y-4">
+              <nav role="tablist" aria-label="Customer detail sections" className="flex shrink-0 gap-1 overflow-x-auto border-b px-3 py-2 sm:px-5">{['Overview','Properties','Communications','Administration'].map(name=><button key={name} role="tab" type="button" aria-selected={detailTab===name} tabIndex={detailTab===name?0:-1} onClick={()=>{setDetailTab(name);if(detailScroll.current)detailScroll.current.scrollTop=0;}} onKeyDown={event=>{const tabs=['Overview','Properties','Communications','Administration'];const index=tabs.indexOf(detailTab);const next=event.key==='ArrowRight'?(index+1)%tabs.length:event.key==='ArrowLeft'?(index+tabs.length-1)%tabs.length:-1;if(next>=0){event.preventDefault();setDetailTab(tabs[next]);if(detailScroll.current)detailScroll.current.scrollTop=0;event.currentTarget.parentElement?.querySelectorAll('[role="tab"]')[next]?.focus();}}} className={`shrink-0 rounded px-3 py-2 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600 ${detailTab===name?'bg-primary-700 text-white':'text-gray-700 hover:bg-gray-100'}`}>{name}</button>)}</nav>
+              <div ref={detailScroll} role="tabpanel" aria-label={`${detailTab} customer details`} className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
+              <div className={detailTab==='Overview'?'space-y-4':'hidden'}>
                 <div className="flex items-center">
                   <div className="flex-shrink-0 h-12 w-12">
                     <div className="h-12 w-12 rounded-full bg-gray-300 flex items-center justify-center">
@@ -937,13 +946,18 @@ const CustomerManagementPage = () => {
                       <dd className="text-sm text-gray-900">{selectedCustomer.phone || 'Not provided'}</dd>
                     </div>
                     <div>
-                      <dt className="text-sm font-medium text-gray-500">Address</dt>
+                      <dt className="text-sm font-medium text-gray-500">Customer address (separate from service properties)</dt>
                       <dd className="text-sm text-gray-900">
                         {selectedCustomer.address ? 
                           `${selectedCustomer.address}, ${selectedCustomer.city}, ${selectedCustomer.state} ${selectedCustomer.zipCode}` : 
                           'Not provided'
                         }
                       </dd>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-3">
+                      <div><dt className="text-sm font-medium text-gray-500">Service properties</dt><dd className="text-sm text-gray-900">{selectedCustomer.propertySummary?.count ?? 'Unavailable'}</dd></div>
+                      <div><dt className="text-sm font-medium text-gray-500">Recorded jobs</dt><dd className="text-sm text-gray-900">{selectedCustomer.totalJobs ?? 'Unavailable'}</dd></div>
+                      <div><dt className="text-sm font-medium text-gray-500">Last service</dt><dd className="text-sm text-gray-900">{selectedCustomer.lastServiceDate ? formatDate(selectedCustomer.lastServiceDate) : 'No date recorded'}</dd></div>
                     </div>
                     <div>
                       <dt className="text-sm font-medium text-gray-500">Archive status</dt>
@@ -966,12 +980,11 @@ const CustomerManagementPage = () => {
                   </dl>
                 </div>
               </div>
-              <PropertyProfile customerId={selectedCustomer.id} canManage={can('customers.manage')} />
-              {canManage() && <CustomerSmsConsent key={selectedCustomer.id} customer={selectedCustomer} />}
-              {canManage() && <CustomerPortalAccess key={`portal-${selectedCustomer.id}`} customer={selectedCustomer} />}
-              {can('customers.manage') && <CustomerLifecycleControl key={selectedCustomer.id} customer={selectedCustomer} onSaved={retainCustomer} />}
-              
-              <div className="flex justify-end space-x-3 mt-6">
+              <div className={detailTab==='Properties'?'space-y-3':'hidden'}><p className="text-sm font-medium text-gray-700">{selectedCustomer.name || 'Customer'} · {selectedCustomer.propertySummary?.count ?? '—'} saved service properties</p><PropertyProfile customerId={selectedCustomer.id} canManage={can('customers.manage')} /></div>
+              <div className={detailTab==='Communications'?'space-y-4':'hidden'}>{canManage() && <><p className="text-sm text-gray-700">Invoice reminder email consent: <strong>{selectedCustomer.emailConsent === true ? 'Recorded' : 'Not recorded'}</strong>. Change this in Edit Customer.</p><CustomerSmsConsent key={selectedCustomer.id} customer={selectedCustomer} /><CustomerPortalAccess key={`portal-${selectedCustomer.id}`} customer={selectedCustomer} /></>}{!canManage() && <p className="text-sm text-gray-600">Communication settings require customer management access.</p>}</div>
+              <div className={detailTab==='Administration'?'space-y-4':'hidden'}>{can('customers.manage') && <CustomerLifecycleControl key={selectedCustomer.id} customer={selectedCustomer} onSaved={retainCustomer} />}</div>
+              </div>
+              <div className="flex shrink-0 justify-end space-x-3 border-t bg-white px-4 py-3 sm:px-5">
                 <button
                   onClick={closeCustomerView}
                   className="px-4 py-2 border border-gray-300 rounded-md text-sm font-medium text-gray-700 bg-white hover:bg-gray-50"
@@ -985,7 +998,6 @@ const CustomerManagementPage = () => {
                   Edit Customer
                 </button>}
               </div>
-            </div>
           </div>
         </div>
       )}

@@ -30,6 +30,10 @@ import { technicianDisplayName } from '../utils/technicianDisplayName';
 import { formatClockTime } from '../utils/quarterHours';
 import JobStatusBadge from '../components/JobStatusBadge';
 import { useScopedScreenPreferences } from '../hooks/useScopedScreenPreferences';
+import { formatServiceAddress } from '../utils/presentation';
+import { formatCustomerPrice, formatDuration } from '../utils/presentation';
+import JobChangeHistory from '../components/JobChangeHistory';
+import JobApplicationLog from '../components/JobApplicationLog';
 
 const today = () => new Date().toLocaleDateString('en-CA');
 const locationLabels = LOCATION_LABELS;
@@ -39,12 +43,13 @@ export default function DispatchPage() {
   const mapLayout = useMapWorkspace('dispatch', currentUser?.uid, company?.id);
   const confirmDiscard = useConfirmUnsavedChanges();
   const invalidate = useInvalidateWorkspace();
-  const [preferences, setPreferences, resetPreferences] = useScopedScreenPreferences(`${currentUser?.uid || ''}:${company?.id || ''}`, 'dispatch', { date: today(), member: 'all', status: 'all', area: '', exceptionFilter: 'all' }, {
+  const [preferences, setPreferences, resetPreferences] = useScopedScreenPreferences(`${currentUser?.uid || ''}:${company?.id || ''}`, 'dispatch', { date: today(), member: 'all', status: 'all', area: '', exceptionFilter: 'all', view: 'table' }, {
     date: value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value),
     status: value => value === 'all' || Object.hasOwn(STATUS_COLORS, value),
     exceptionFilter: value => ['all', 'potentiallyLate', 'overdue', 'reassignmentRequested'].includes(value),
+    view: value => ['table','cards'].includes(value),
   });
-  const { date, member: storedMember, status, area, exceptionFilter } = preferences;
+  const { date, member: storedMember, status, area, exceptionFilter, view } = preferences;
   const setDate = value => setPreferences({ date: value });
   const setMember = value => setPreferences({ member: value });
   const setStatus = value => setPreferences({ status: value });
@@ -63,7 +68,7 @@ export default function DispatchPage() {
   const busy = !!appointmentChange;
   const [mapReady, setMapReady] = useState(false), [resolved, setResolved] = useState({}), [now, setNow] = useState(() => new Date());
   const [mapBusy, setMapBusy] = useState(false), [mapError, setMapError] = useState(''), [markerCount, setMarkerCount] = useState(0), [lookupRequest, setLookupRequest] = useState({ id: 0, retry: false });
-  const element = useRef(null), map = useRef(null), markers = useRef([]), resolver = useRef(null), mapJobs = useRef([]), mapAnchor = useRef(null), fitKey = useRef(''), opener = useRef(null), heading = useRef(null), mapOpening = useRef(false), mapLifetime = useRef(0);
+  const element = useRef(null), map = useRef(null), markers = useRef([]), resolver = useRef(null), mapJobs = useRef([]), mapAnchor = useRef(null), fitKey = useRef(''), fittedBounds = useRef(null), autoFit = useRef(true), fitting = useRef(false), opener = useRef(null), heading = useRef(null), mapOpening = useRef(false), mapLifetime = useRef(0);
   const localAction = useRef(0), viewState = useRef(null); viewState.current = { selected, routeMember, date, companyId: company?.id };
   if (!resolver.current) resolver.current = createDispatchAddressResolver(loadMaps);
   const transition = useCallback(async (change, resetsForm, scope) => {
@@ -78,6 +83,7 @@ export default function DispatchPage() {
   const closeDetails = useCallback(() => transition(() => setSelected(null), true, `job:${viewState.current.selected?.id}`), [transition]);
   const changeRoute = value => { if (value !== routeMember) return transition(() => setRouteMember(value), !!routeMember, 'route-planner'); };
   const changeDate = value => { if (value !== date) return transition(() => setDate(value), !!(selected || routeMember)); };
+  useEffect(() => { fitKey.current = null; autoFit.current = true; }, [date]);
   useEffect(() => { const lifetimeCounter = mapLifetime, actionCounter = localAction, lifetime = ++lifetimeCounter.current; return () => { actionCounter.current++; if (lifetimeCounter.current === lifetime) lifetimeCounter.current++; markers.current.forEach(marker => { marker.map = null; }); }; }, []);
   const load = async () => {
     setError('');
@@ -137,10 +143,17 @@ export default function DispatchPage() {
       });
       setMarkerCount(markers.current.length);
       const nextFit = JSON.stringify(markers.current.map(marker => mapPoint(marker.position)).filter(Boolean).sort((a,b) => a.lat - b.lat || a.lng - b.lng));
-      if (!bounds.isEmpty() && fitKey.current !== nextFit) { fitKey.current = nextFit; map.current.fitBounds(bounds, 40); }
+      if (!bounds.isEmpty() && fitKey.current !== nextFit) { fitKey.current = nextFit; fittedBounds.current = bounds; autoFit.current = true; fitting.current = true; map.current.fitBounds(bounds, 72); }
     })().catch(e => { if (active) setMapError(e.message); });
     return () => { active = false; markers.current.forEach(marker => { marker.map = null; }); };
   }, [filtered, resolved, locations, member, mapReady, now, policy.freshAfterSeconds, openDetails]);
+  useEffect(() => {
+    if (!mapReady || !element.current || typeof ResizeObserver === 'undefined') return;
+    let timer;
+    const observer = new ResizeObserver(() => { clearTimeout(timer); timer = setTimeout(() => { if (autoFit.current && fittedBounds.current && map.current) { fitting.current = true; map.current.fitBounds(fittedBounds.current, 72); } }, 220); });
+    observer.observe(element.current);
+    return () => { clearTimeout(timer); observer.disconnect(); };
+  }, [mapReady]);
   const openMap = async () => {
     if (mapOpening.current) return;
     const lifetime = mapLifetime.current; mapOpening.current = true; setMapBusy(true); setMapError('');
@@ -148,7 +161,13 @@ export default function DispatchPage() {
       const maps = await loadMaps(), { Map: GoogleMap } = await maps.importLibrary('maps');
       if (lifetime !== mapLifetime.current) return;
       const center = filtered.map(position).find(Boolean) || locations.map(mapPoint).find(Boolean) || { lat: 39, lng: -98 };
-      map.current ||= new GoogleMap(element.current, { center, zoom: 12, mapId: import.meta.env.VITE_GOOGLE_MAPS_MAP_ID || 'DEMO_MAP_ID' }); setMapReady(true);
+      if (!map.current) {
+        map.current = new GoogleMap(element.current, { center, zoom: 12, mapId: import.meta.env.VITE_GOOGLE_MAPS_MAP_ID || 'DEMO_MAP_ID' });
+        map.current.addListener('dragstart', () => { autoFit.current = false; });
+        map.current.addListener('zoom_changed', () => { if (!fitting.current) autoFit.current = false; });
+        map.current.addListener('idle', () => { fitting.current = false; });
+      }
+      setMapReady(true);
     } catch (e) { if (lifetime === mapLifetime.current) setMapError(e.message); }
     finally { mapOpening.current = false; if (lifetime === mapLifetime.current) setMapBusy(false); }
   };
@@ -177,7 +196,7 @@ export default function DispatchPage() {
       <button type="button" className="rounded border px-4 py-2" onClick={resetPreferences} disabled={busy}>Reset filters</button>
     </div>
     {(error || jobsQuery.error || teamQuery.error || locationsQuery.error) && <p role="alert" className="text-red-700">{error || (jobsQuery.error || teamQuery.error || locationsQuery.error).message}</p>}
-    <section aria-label="Operational exceptions" className="space-y-2 rounded border bg-white p-3"><div className="flex flex-wrap gap-2">{[['all', `All jobs (${baseFiltered.length})`], ['potentiallyLate', `Potentially late (${exceptionCounts.late})`], ['overdue', `Overdue (${exceptionCounts.overdue})`], ['reassignmentRequested', `Reassignment requested (${exceptionCounts.requests})`]].map(([value, label]) => <button key={value} type="button" aria-pressed={exceptionFilter === value} onClick={() => setExceptionFilter(value)} className={`rounded-full border px-3 py-1 text-sm ${exceptionFilter === value ? 'border-primary-700 bg-primary-50 font-semibold text-primary-900' : 'border-gray-300'}`}>{label}</button>)}</div><p className="text-xs text-gray-600">Potential lateness uses a 30-minute grace period in the company time zone. No arrival confirmed does not prove absence; the technician may be working offline. These indicators do not change assignments or appointments.</p></section>
+    <section aria-label="Operational exceptions" className="space-y-2 rounded border bg-white p-3"><div className="flex flex-wrap gap-2">{[['all', `All jobs (${baseFiltered.length})`], ['potentiallyLate', `Potentially late (${exceptionCounts.late})`], ['overdue', `Overdue (${exceptionCounts.overdue})`], ['reassignmentRequested', `Reassignment requested (${exceptionCounts.requests})`]].map(([value, label]) => <button key={value} type="button" aria-pressed={exceptionFilter === value} onClick={() => setExceptionFilter(value)} className={`rounded-full border px-3 py-1 text-sm ${exceptionFilter === value ? 'border-primary-700 bg-primary-50 font-semibold text-primary-900' : 'border-gray-300'}`}>{label}</button>)}</div><details className="text-xs text-gray-600"><summary className="cursor-pointer">How attention indicators work</summary><p className="mt-2">Potential lateness uses a 30-minute grace period in the company time zone. No arrival confirmed does not prove absence; the technician may be working offline. These indicators do not change assignments or appointments.</p></details></section>
     <div className="rounded border bg-white p-4 space-y-3">
       <div className="flex flex-wrap items-center gap-3">{!mapReady && <button className="rounded bg-primary-600 px-4 py-2 text-white" disabled={mapBusy} onClick={openMap}>{mapBusy ? 'Opening dispatch map…' : 'Show dispatch map'}</button>}{mapReady && lookup.pending > 0 && <button className="rounded border px-4 py-2" disabled={mapBusy} onClick={() => setLookupRequest(previous => ({ id: previous.id + 1, retry: false }))}>Locate next 25 service addresses</button>}{mapReady && lookup.failed > 0 && <button className="rounded border px-4 py-2" disabled={mapBusy} onClick={() => setLookupRequest(previous => ({ id: previous.id + 1, retry: true }))}>Retry unresolved addresses</button>}<span className="whitespace-nowrap">{filtered.length} jobs · {jobs.filter(job => !job.assignedTo).length} unassigned</span></div>
       {mapError && <p role="alert" className="text-red-700">{mapError}</p>}
@@ -186,14 +205,16 @@ export default function DispatchPage() {
       </div>
       {mapReady && <MapResizeHandle height={mapLayout.height} onResize={mapLayout.resize} onReset={mapLayout.reset} />}
       <div className="flex flex-wrap gap-4 text-sm">{Object.entries(STATUS_COLORS).map(([label, color]) => <span key={label}><span style={{ color }}>●</span> {label}</span>)}</div>
-      <p role="status" className="text-sm text-gray-600">{mapBusy && mapReady ? 'Locating up to 25 service addresses… ' : ''}{filtered.filter(job => position(job)).length} of {filtered.length} jobs mapped. {filtered.filter(job => !position(job)).length} jobs need a mapped address.{mapReady && lookup.pending > 0 ? ` ${lookup.pending} addresses remain for the next batch.` : ''}{mapReady && lookup.failed > 0 ? ` ${lookup.failed} addresses need review or retry.` : ''} Address lookup begins when you show the map; each batch contains at most 25 unique addresses. Map points resolved from driving routes are approximate road access points. Team positions use a distinct T marker.</p>
+      <p role="status" className="text-sm text-gray-600">{mapBusy && mapReady ? 'Locating up to 25 service addresses… ' : ''}{filtered.filter(job => position(job)).length} of {filtered.length} jobs mapped. {filtered.filter(job => !position(job)).length} jobs need a mapped address.{mapReady && lookup.pending > 0 ? ` ${lookup.pending} addresses remain for the next batch.` : ''}{mapReady && lookup.failed > 0 ? ` ${lookup.failed} addresses need review or retry.` : ''}</p><details className="text-xs text-gray-600"><summary className="cursor-pointer">Map location details</summary><p className="mt-2">Address lookup begins when you show the map; each batch contains at most 25 unique addresses. Map points resolved from driving routes are approximate road access points. Team positions use a distinct T marker.</p></details>
     </div>
-    <div className="flex items-center justify-between"><h2 className="font-semibold">Dispatch jobs ({filtered.length})</h2><button type="button" className="underline" aria-expanded={mapLayout.listOpen} onClick={mapLayout.toggleList}>{mapLayout.listOpen ? 'Collapse job and team lists' : 'Expand job and team lists'}</button></div>
+    <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">Dispatch jobs ({filtered.length})</h2><div className="flex items-center gap-3"><button type="button" className="text-sm underline" aria-pressed={view==='table'} onClick={()=>setPreferences({view:view==='table'?'cards':'table'})}>{view==='table'?'Show detailed cards':'Show compact table'}</button><button type="button" className="underline" aria-expanded={mapLayout.listOpen} onClick={mapLayout.toggleList}>{mapLayout.listOpen ? 'Collapse job and team lists' : 'Expand job and team lists'}</button></div></div>
     {mapLayout.listOpen && <div className="grid gap-5 lg:grid-cols-3"><div className="lg:col-span-2 space-y-3">
       {more && <p role="status">Showing the first 500 jobs for this date.</p>}
       {!filtered.length && <p>No jobs match these filters.</p>}
-      {filtered.map(job => <article key={job.id} className="rounded border bg-white p-4 space-y-2" style={{ borderLeft: `5px solid ${STATUS_COLORS[job.status] || '#6b7280'}` }}>
-        <button className="font-semibold underline" onClick={event => openDetails(job, event.currentTarget)}>{job.customerName || 'Customer'} · {job.serviceType}</button><div className="flex flex-wrap items-center gap-2"><AppointmentKindBadge job={job} outcome /><JobStatusBadge status={job.status} overdue={exceptions.get(job.id)?.overdue} /></div><p>{formatClockTime(job.time) || 'Time not set'} · {jobAddress(job) || 'Service address not set'}</p>
+      {view==='table' && !!filtered.length && <div className="overflow-x-auto rounded border bg-white"><table className="min-w-[860px] w-full text-left text-sm"><thead className="bg-gray-50 text-xs uppercase text-gray-600"><tr><th className="p-2">Time</th><th className="p-2">Customer</th><th className="p-2">Service and property</th><th className="p-2">Technician</th><th className="p-2">Status</th><th className="p-2">Actions</th></tr></thead><tbody>{filtered.map(job=><tr key={job.id} className="border-t"><td className="whitespace-nowrap p-2">{formatClockTime(job.time)||'Time not set'}</td><td className="p-2">{job.customerName||'Customer'}</td><td className="p-2"><span className="font-medium">{job.serviceType||'Service'}</span><span className="block max-w-xs truncate text-xs text-gray-600" title={formatServiceAddress(job)}>{formatServiceAddress(job)}</span>{exceptions.get(job.id)?.indicators.length>0&&<ExceptionIndicators value={exceptions.get(job.id)}/>}</td><td className="p-2">{technicianDisplayName(team.find(row=>row.id===job.assignedTo)||{assignedToName:job.assignedToName},job.assignedTo?'Technician name unavailable':'Unassigned')}</td><td className="p-2"><JobStatusBadge status={job.status} overdue={exceptions.get(job.id)?.overdue}/></td><td className="p-2"><div className="flex flex-wrap gap-2"><button className="text-primary-700 underline" onClick={event=>openDetails(job,event.currentTarget)}>Details</button><button className="text-primary-700 underline" disabled={!can('jobs.schedule')} onClick={()=>setAppointmentChange({jobId:job.id})}>Reassign / Reschedule</button>{(jobAddress(job)||position(job))&&<a className="text-primary-700 underline" href={googleNavigation([{...job,address:jobAddress(job),location:position(job)}])} target="_blank" rel="noreferrer">Navigate</a>}<button className="text-primary-700 underline" onClick={()=>setNearbyJob(job)}>Nearby staff</button></div></td></tr>)}</tbody></table></div>}
+      {view==='table' && nearbyJob && filtered.some(job => job.id === nearbyJob.id) && <section className="space-y-2 rounded border bg-emerald-50 p-3 text-sm" aria-label="Nearby on-duty staff"><div className="flex items-center justify-between gap-2"><strong>Nearby on-duty staff for {nearbyJob.customerName || 'this job'}</strong><button className="underline" onClick={() => setNearbyJob(null)}>Close nearby staff</button></div><p>Approximate straight-line distances from recent GPS fixes, not driving time.</p>{!position(nearbyJob) ? <p>Show the dispatch map to locate this service address.</p> : nearestOnDuty(roster, position(nearbyJob), Number(now), policy.freshAfterSeconds).length ? nearestOnDuty(roster, position(nearbyJob), Number(now), policy.freshAfterSeconds).map(row => <div key={row.memberId} className="flex flex-wrap items-center justify-between gap-2"><span>{row.name} · {(row.distance / 1609.344).toFixed(1)} mi</span><button className="underline" disabled={busy || !can('jobs.assign')} onClick={() => assign(nearbyJob, row.memberId)}>Assign to {row.name}</button></div>) : <p>No on-duty staff have a recent, sufficiently accurate location.</p>}</section>}
+      {view==='cards' && filtered.map(job => <article key={job.id} className="rounded border bg-white p-3 space-y-2" style={{ borderLeft: `5px solid ${STATUS_COLORS[job.status] || '#6b7280'}` }}>
+        <button className="font-semibold underline" onClick={event => openDetails(job, event.currentTarget)}>{job.customerName || 'Customer'} · {job.serviceType}</button><div className="flex flex-wrap items-center gap-2"><AppointmentKindBadge job={job} outcome /><JobStatusBadge status={job.status} overdue={exceptions.get(job.id)?.overdue} /></div><p>{formatClockTime(job.time) || 'Time not set'} · {formatServiceAddress(job)}</p>
         {scheduleWarning(job, now, company?.timeZone) && <p className="text-amber-800">{scheduleWarning(job, now, company?.timeZone)} · schedule-based, not a traffic prediction</p>}
         <ExceptionIndicators value={exceptions.get(job.id)} />
         {!!job.operationalAlerts?.filter(alert => alert.active && ['critical', 'important'].includes(alert.severity)).length && <p role="status" className="text-sm font-semibold text-amber-800">⚠ {job.operationalAlerts.filter(alert => alert.active && ['critical', 'important'].includes(alert.severity)).length} important or critical alert(s) · Open job details to review</p>}
@@ -211,8 +232,8 @@ export default function DispatchPage() {
           <button className="text-sm underline" onClick={() => setNearbyJob(null)}>Close nearby staff</button>
         </section>}
       </article>)}
-    </div><aside className="space-y-3"><h2 className="font-semibold">Team shifts, locations and routes</h2><p className="text-sm text-gray-600">Staff start and end their shift in the mobile app. GPS updates target every {policy.intervalMinutes} minutes while on duty, including between jobs. Shift status and GPS freshness are separate. This board refreshes every 30 seconds.</p>
-      {team.map(row => { const staff = { ...row, ...(roster.find(item => item.memberId === row.id) || { memberId: row.id, dutyStatus: 'unknown', location: locations.find(item => item.memberId === row.id) }) }; return <div key={row.id} className="space-y-2 rounded border bg-white p-3"><strong>{technicianDisplayName(row)}</strong><TeamLocationStatus member={staff} now={now} freshAfterSeconds={policy.freshAfterSeconds} /><button className="underline" onClick={() => changeRoute(row.id)}>Open daily route</button><StaffAvailabilityEditor companyId={company?.id} member={staff} allowed={['owner', 'manager'].includes(role)} onChanged={load} /></div>; })}
+    </div><aside className="space-y-2"><h2 className="font-semibold">Team shifts, locations and routes</h2><details className="text-xs text-gray-600"><summary className="cursor-pointer">Shift and GPS freshness details</summary><p className="mt-2">Staff start and end their shift in the mobile app. GPS updates target every {policy.intervalMinutes} minutes while on duty, including between jobs. Shift status and GPS freshness are separate. This board refreshes every 30 seconds.</p></details>
+      {team.map(row => { const staff = { ...row, ...(roster.find(item => item.memberId === row.id) || { memberId: row.id, dutyStatus: 'unknown', location: locations.find(item => item.memberId === row.id) }) }; return <div key={row.id} className="space-y-1 rounded border bg-white p-2"><div className="flex flex-wrap items-center justify-between gap-2"><strong>{technicianDisplayName(row)}</strong><button className="text-sm underline" onClick={() => changeRoute(row.id)}>Open daily route</button></div><TeamLocationStatus member={staff} now={now} freshAfterSeconds={policy.freshAfterSeconds} /><details><summary className="cursor-pointer text-sm">Availability</summary><StaffAvailabilityEditor companyId={company?.id} member={staff} allowed={['owner', 'manager'].includes(role)} onChanged={load} /></details></div>; })}
     </aside></div>}
     {routeMember && <section className="rounded border bg-white p-5"><button className="mb-4 underline" onClick={() => changeRoute('')}>Close route planner</button><RoutesPage key={`${date}:${routeMember}`} initialDate={date} initialMemberId={routeMember} /></section>}
   </div>{currentSelection && <div inert={appointmentChange ? true : undefined}><DispatchJobDetails job={currentSelection} onClose={closeDetails} returnFocus={opener.current} fallbackFocus={heading.current} destination={position(currentSelection)} exceptionState={exceptions.get(currentSelection.id) || deriveJobExceptions(currentSelection, { now, timeZone: company?.timeZone })} canManageRequests={can('jobs.assign')} onExceptionChanged={exceptionChanged} onAssign={assign} assignmentTeam={assignableTeam} assigning={busy} /></div>}{appointmentChange && jobs.find(job => job.id === appointmentChange.jobId) && <DispatchAppointmentChange key={appointmentChange.jobId} job={jobs.find(job => job.id === appointmentChange.jobId)} team={assignableTeam} companyId={company?.id} initialMemberId={appointmentChange.memberId} onClose={() => setAppointmentChange(null)} onSaved={async () => { setAppointmentChange(null); toast.success('Appointment updated.'); await jobsQuery.refetch(); await invalidate(['jobs', 'route', 'calendar']); }} />}</>;
@@ -257,7 +278,10 @@ function JobExceptionReview({ job, value, allowed, onChanged, onAssign, assignme
 }
 
 function DispatchJobDetails({ job, onClose, returnFocus, fallbackFocus, destination, exceptionState, canManageRequests, onExceptionChanged, onAssign, assignmentTeam, assigning }) {
-  const panel = useRef(null), close = useRef(null);
+  const panel = useRef(null), close = useRef(null), detailScroll = useRef(null);
+  const [tab, setTab] = useState('Overview');
+  const criticalCount = (job.operationalAlerts || []).filter(alert => alert.active && alert.severity === 'critical').length;
+  const selectTab = value => { setTab(value); if (detailScroll.current) detailScroll.current.scrollTop = 0; };
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden'; close.current?.focus();
@@ -267,7 +291,7 @@ function DispatchJobDetails({ job, onClose, returnFocus, fallbackFocus, destinat
       if ([...document.querySelectorAll('[role="dialog"][aria-modal="true"]')].some(dialog => dialog !== panel.current && !panel.current?.contains(dialog))) return;
       if (event.key === 'Escape') { event.preventDefault(); onClose(); }
       else if (event.key === 'Tab') {
-        const controls = [...(panel.current?.querySelectorAll('button:not(:disabled),a[href],input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"])') || [])].filter(node => !node.hidden && node.getAttribute('type') !== 'hidden');
+        const controls = [...(panel.current?.querySelectorAll('button:not(:disabled),a[href],input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"])') || [])].filter(node => !node.hidden && node.getClientRects().length > 0 && node.getAttribute('type') !== 'hidden');
         const first = controls[0], last = controls.at(-1);
         if (!first) { event.preventDefault(); panel.current?.focus(); }
         else if (!panel.current?.contains(document.activeElement) || event.shiftKey && document.activeElement === first) { event.preventDefault(); (event.shiftKey ? last : first)?.focus(); }
@@ -279,13 +303,14 @@ function DispatchJobDetails({ job, onClose, returnFocus, fallbackFocus, destinat
   }, [onClose, returnFocus, fallbackFocus]);
   return <div className="fixed inset-0 z-50 flex justify-end bg-gray-900/50" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }} data-testid="job-details-backdrop">
     <section ref={panel} role="dialog" aria-modal="true" aria-labelledby="dispatch-job-title" tabIndex={-1} onKeyDown={event => { if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); onClose(); } }} className="flex h-[100dvh] w-full max-w-[680px] flex-col bg-white shadow-2xl">
-      <div className="shrink-0 border-b p-4 sm:p-5"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="text-xs text-gray-500">Job details</p><h2 id="dispatch-job-title" className="text-xl font-bold">{job.customerName || 'Customer'} · {job.serviceType || 'Service visit'}</h2></div><button ref={close} aria-label="Close details" className="btn-primary min-h-11 shrink-0 px-3" onClick={onClose}>× Close</button></div><div className="mt-2 grid gap-x-4 gap-y-1 text-sm sm:grid-cols-2"><JobStatusBadge status={job.status} overdue={exceptionState?.overdue} /><p><strong>Appointment:</strong> {job.date} · {formatClockTime(job.time) || 'Time not set'}</p><p className="sm:col-span-2"><strong>Property:</strong> {jobAddress(job) || 'Service address not set'}</p></div></div>
-      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4 sm:p-5"><div className="rounded border p-3">{(destination || jobAddress(job)) && <a className="inline-block underline" href={googleNavigation([{ ...job, address: jobAddress(job), location: destination }])} target="_blank" rel="noreferrer">Navigate to service location</a>}</div>
-        <JobExceptionReview key={'exception-' + job.id} job={job} value={exceptionState} allowed={canManageRequests} onChanged={onExceptionChanged} onAssign={onAssign} assignmentTeam={assignmentTeam} assigning={assigning} />
-        <OperationalAlerts key={'alerts-' + job.id} target="job" jobId={job.id} assigneeName={job.assignedToName} initialAlerts={job.operationalAlerts || []} canManage={canManageRequests} />
-        {job.customerId && (job.servicePropertyId || job.serviceProperty?.propertyId) && <PropertyProfile customerId={job.customerId} propertyId={job.servicePropertyId || job.serviceProperty.propertyId} jobId={job.id} canManage={canManageRequests} />}
-        <JobWorkDetails key={'work-' + job.id} job={job} allowInquiryLink={canManageRequests} />
-        <JobPhotos key={job.id} job={job} /><ServiceChecklist key={'form-' + job.id} job={job} />
+      <div className="shrink-0 border-b p-3 sm:p-4"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="text-xs text-gray-500">Job details</p><h2 id="dispatch-job-title" className="truncate text-lg font-bold" title={`${job.customerName || 'Customer'} · ${job.serviceType || 'Service visit'}`}>{job.customerName || 'Customer'} · {job.serviceType || 'Service visit'}</h2><div className="mt-1 flex flex-wrap items-center gap-2 text-sm"><JobStatusBadge status={job.status} overdue={exceptionState?.overdue} /><span>{technicianDisplayName(assignmentTeam.find(row => row.id === job.assignedTo) || { assignedToName: job.assignedToName }, job.assignedTo ? 'Technician name unavailable' : 'Unassigned')}</span>{!!criticalCount && <span className="font-semibold text-red-700">⚠ {criticalCount} active critical {criticalCount === 1 ? 'alert' : 'alerts'}</span>}</div></div><button ref={close} aria-label="Close details" className="btn-primary min-h-11 shrink-0 px-3" onClick={onClose}>× Close</button></div></div>
+      <nav role="tablist" aria-label="Dispatch job detail sections" className="flex shrink-0 gap-1 overflow-x-auto border-b p-2">{['Overview','Property','Service','Photos','History'].map(name=><button key={name} type="button" role="tab" aria-selected={tab===name} tabIndex={tab===name?0:-1} onClick={()=>selectTab(name)} onKeyDown={event=>{const tabs=['Overview','Property','Service','Photos','History'];const at=tabs.indexOf(tab);const next=event.key==='ArrowRight'?(at+1)%tabs.length:event.key==='ArrowLeft'?(at+tabs.length-1)%tabs.length:-1;if(next>=0){event.preventDefault();selectTab(tabs[next]);event.currentTarget.parentElement?.querySelectorAll('[role="tab"]')[next]?.focus();}}} className={`shrink-0 rounded px-3 py-2 text-sm font-medium ${tab===name?'bg-primary-700 text-white':'text-gray-700 hover:bg-gray-100'}`}>{name}</button>)}</nav>
+      <div ref={detailScroll} role="tabpanel" aria-label={`${tab} dispatch job details`} className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
+        <div className={tab==='Overview'?'space-y-4':'hidden'}><div className="grid gap-2 text-sm sm:grid-cols-2"><p><strong>Appointment:</strong> {job.date} · {formatClockTime(job.time) || 'Time not set'}</p><p><strong>Duration:</strong> {formatDuration(job.estimatedDuration ?? job.duration)}</p><p><strong>Customer price:</strong> {formatCustomerPrice(job.totalCost)}</p><p><strong>Property:</strong> {formatServiceAddress(job)}</p></div>{(destination || jobAddress(job)) && <a className="inline-block underline" href={googleNavigation([{ ...job, address: jobAddress(job), location: destination }])} target="_blank" rel="noreferrer">Navigate to service location</a>}{job.dispatchNotes && <p className="whitespace-pre-wrap text-sm"><strong>Job instructions:</strong> {job.dispatchNotes}</p>}<JobExceptionReview key={'exception-' + job.id} job={job} value={exceptionState} allowed={canManageRequests} onChanged={onExceptionChanged} onAssign={onAssign} assignmentTeam={assignmentTeam} assigning={assigning} /><OperationalAlerts key={'alerts-' + job.id} target="job" jobId={job.id} assigneeName={job.assignedToName} initialAlerts={job.operationalAlerts || []} canManage={canManageRequests} /></div>
+        <div className={tab==='Property'?'space-y-4':'hidden'}>{job.customerId && (job.servicePropertyId || job.serviceProperty?.propertyId) ? <PropertyProfile customerId={job.customerId} propertyId={job.servicePropertyId || job.serviceProperty.propertyId} jobId={job.id} canManage={canManageRequests} /> : <p>No linked service property for this job.</p>}</div>
+        <div className={tab==='Service'?'space-y-4':'hidden'}><JobWorkDetails key={'work-' + job.id} job={job} allowInquiryLink={canManageRequests} /><ServiceChecklist key={'form-' + job.id} job={job} /></div>
+        <div className={tab==='Photos'?'space-y-4':'hidden'}><JobPhotos key={job.id} job={job} /></div>
+        <div className={tab==='History'?'space-y-4':'hidden'}><JobChangeHistory job={job} /><JobApplicationLog job={job} /></div>
       </div>
     </section>
   </div>;

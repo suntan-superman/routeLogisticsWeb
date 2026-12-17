@@ -85,7 +85,10 @@ export default function WorkLocation({ active = true, disabled = false, onIntera
       if (action === 'end') await stopShiftTracking({ endShift: true });
       else if (action === 'background') await enableBackgroundWorkTracking(user);
       else await startWorkShift(user, { trackingConsent: true, backgroundConsent: background });
-      if (alive.current && request === generation.current && current.current.scope === identity) setCheck({ scope, status: 'ready' });
+      if (alive.current && request === generation.current && current.current.scope === identity) {
+        setCheck({ scope, status: 'ready' });
+        if (action === 'start') setDialogScope(null);
+      }
     } catch (failure) {
       if (alive.current && request === generation.current && current.current.scope === identity) setError(action === 'end'
         ? `Sharing stopped on this device. The server shift end is not confirmed. Reconnect and choose End shift again. ${failure.message || ''}`.trim()
@@ -149,5 +152,5 @@ export default function WorkLocation({ active = true, disabled = false, onIntera
       </GlassCard>
     </View>
   </View> : null;
-  return typeof children === 'function' ? children({ button, dialog }) : <>{button}{dialog}</>;
+  return typeof children === 'function' ? children({ button, dialog, openShift: open }) : <>{button}{dialog}</>;
 }

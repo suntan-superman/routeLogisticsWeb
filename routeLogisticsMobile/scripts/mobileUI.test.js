@@ -129,6 +129,9 @@ test('retained scroll areas clamp stale offsets after content shrinks or the vie
   assert.deepEqual(moves.at(-1),{y:0,animated:false});
   await act(async()=>{scroll.props.onContentSizeChange(390,1100);scroll.props.onScroll({nativeEvent:{contentOffset:{y:500}}});scroll.props.onLayout({nativeEvent:{layout:{height:700}}});await new Promise(resolve=>setTimeout(resolve,20));});
   assert.deepEqual(moves.at(-1),{y:400,animated:false});
+  moves.length=0;
+  await act(async()=>{scroll.props.onScroll({nativeEvent:{contentOffset:{y:1200}}});await new Promise(resolve=>setTimeout(resolve,20));});
+  assert.deepEqual(moves.at(-1),{y:400,animated:false},`${platform} clamps a native overscroll event without waiting for another layout event`);
   await act(async()=>tree.unmount());tree=null;
  }
 });

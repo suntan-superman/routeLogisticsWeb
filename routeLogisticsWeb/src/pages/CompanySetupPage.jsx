@@ -378,10 +378,10 @@ const CompanySetupForm = () => {
 
       case 2:
         return (
-          <div className="space-y-6">
+          <div className="space-y-4">
             <div>
-              <h3 className="text-lg font-medium text-gray-900 mb-4">Service Categories</h3>
-              <p className="text-sm text-gray-600 mb-4">
+              <h3 className="text-lg font-medium text-gray-900 mb-2">Service Categories</h3>
+              <p className="text-sm text-gray-600 mb-3">
                 Define the types of services your company offers. These will be used in estimates and job scheduling.
               </p>
               
@@ -403,7 +403,6 @@ const CompanySetupForm = () => {
                 </button>
               </div>
 
-              <p className="mb-3 text-sm text-gray-600">{teamMembers.length} team members · {teamMembers.filter((member) => member.status === 'pending').length} pending invitations</p>
               <div className="space-y-2">
                 {serviceCategories.map((category, index) => (
                   <div key={index} className="flex items-center justify-between bg-gray-50 px-3 py-2 rounded-md">
@@ -429,15 +428,15 @@ const CompanySetupForm = () => {
 
       case 3:
         return (
-          <div className="space-y-6">
+          <div className="space-y-4">
             <div>
-              <h3 className="text-lg font-medium text-gray-900 mb-4">Team Members</h3>
-              {isOwner && <div className="mb-5 rounded border p-3"><label className="block text-sm">Transfer ownership to an active administrator<SelectControl className="mt-2 block w-full rounded border-gray-300" value={newOwnerId} onChange={(e) => setNewOwnerId(e.target.value)}><option value="">Select administrator</option>{teamMembers.filter((m) => m.status === 'active' && m.role === 'admin').map((m) => <option key={m.id} value={m.id}>{technicianDisplayName(m)}</option>)}</SelectControl></label><button type="button" disabled={!newOwnerId || isLoading} onClick={transferOwnership} className="mt-2 text-sm text-primary-700 underline disabled:opacity-50">Transfer ownership</button></div>}
+              <h3 className="text-lg font-medium text-gray-900 mb-2">Team Members</h3>
+              <p className="mb-3 text-sm text-gray-600">{teamMembers.length} listed membership records, including the owner when present · {teamMembers.filter(member => member.status === 'pending').length} pending invitations</p>
               <p className="text-sm text-gray-600 mb-4">
                 Invite team members to join your company. They'll be able to access jobs and customers.
               </p>
               
-              <div className="bg-gray-50 p-4 rounded-lg mb-6">
+              <div className="bg-gray-50 p-3 rounded-lg mb-4">
                 <div className="flex gap-2 mb-3">
                   <input
                     type="email"
@@ -467,36 +466,19 @@ const CompanySetupForm = () => {
                 </div>
               </div>
 
-              <div className="space-y-2">
+              <div className="space-y-2"><div className="hidden grid-cols-[minmax(140px,1fr)_minmax(180px,1.4fr)_140px_110px_minmax(220px,1fr)] gap-3 px-3 text-xs font-semibold uppercase text-gray-600 lg:grid"><span>Name</span><span>Email</span><span>Role</span><span>Status</span><span>Actions</span></div>
                 {teamMembers.map((member) => (
-                  <div key={member.id} className="flex items-center justify-between bg-white border border-gray-200 px-4 py-3 rounded-md">
-                    <div className="flex items-center">
-                      <div className="flex-shrink-0">
-                        <div className="h-8 w-8 bg-gray-300 rounded-full flex items-center justify-center">
-                          <span className="text-gray-600 text-sm font-medium">
-                            {technicianDisplayName(member).charAt(0).toUpperCase() || '?'}
-                          </span>
-                        </div>
-                      </div>
-                      <div className="ml-3">
-                        <p className="text-sm font-medium text-gray-900">{technicianDisplayName(member)}</p>
-                        {member.email && technicianDisplayName(member) !== member.email && <p className="text-xs text-gray-600">{member.email}</p>}
+                  <div key={member.id} className="grid gap-2 rounded-md border border-gray-200 bg-white px-3 py-2 lg:grid-cols-[minmax(140px,1fr)_minmax(180px,1.4fr)_140px_110px_minmax(220px,1fr)] lg:items-center lg:gap-3">
+                        <p className="min-w-0 truncate text-sm font-medium text-gray-900" title={technicianDisplayName(member)}>{technicianDisplayName(member)}</p>
+                        <p className="min-w-0 truncate text-xs text-gray-600" title={member.email || ''}>{member.email || 'No email'}</p>
                         <SelectControl aria-label={`Role for ${member.email}`} value={member.role} disabled={isLoading || !isOwner} onChange={(e) => updateMember(member, { role: e.target.value })} className="mt-1 rounded border-gray-300 text-sm">
                           {!['technician', 'manager', 'admin'].includes(member.role) && <option value={member.role}>Select an RL role</option>}
                           <option value="technician">Technician</option><option value="manager">Manager</option><option value="admin">Admin</option>
                         </SelectControl>
-                      </div>
-                    </div>
-                    <div className="flex items-center space-x-2">
+                    <span className={`w-fit rounded-full px-2 py-1 text-xs ${member.status === 'active' ? 'bg-green-100 text-green-800' : member.status === 'pending' ? 'bg-yellow-100 text-yellow-800' : 'bg-gray-100 text-gray-800'}`}>{member.status === 'inactive' ? 'deactivated' : member.status}</span>
+                    <div className="flex flex-wrap items-center gap-2">
                       {isOwner && member.status !== 'active' && <button disabled={isLoading || !['technician', 'manager', 'admin'].includes(member.role)} type="button" className="text-primary-700 text-sm disabled:opacity-50" onClick={() => resendInvite(member)}>Send new invite</button>}
                       {isOwner && member.status !== 'inactive' && <button disabled={isLoading} type="button" className="text-amber-700 text-sm" onClick={() => updateMember(member, { status: 'inactive' })}>Deactivate</button>}
-                      <span className={`px-2 py-1 text-xs rounded-full ${
-                        member.status === 'active' ? 'bg-green-100 text-green-800' :
-                        member.status === 'pending' ? 'bg-yellow-100 text-yellow-800' :
-                        'bg-gray-100 text-gray-800'
-                      }`}>
-                        {member.status === 'inactive' ? 'deactivated' : member.status}
-                      </span>
                       <button
                         type="button"
                         onClick={() => handleRemoveTeamMember(member.id)}
@@ -514,6 +496,7 @@ const CompanySetupForm = () => {
                 )}
               </div>
             </div>
+            {isOwner && <details className="rounded border p-3"><summary className="cursor-pointer font-medium">Ownership transfer</summary><div className="mt-3"><label className="block text-sm">Transfer ownership to an active administrator<SelectControl className="mt-2 block w-full rounded border-gray-300" value={newOwnerId} onChange={(e) => setNewOwnerId(e.target.value)}><option value="">Select administrator</option>{teamMembers.filter((m) => m.status === 'active' && m.role === 'admin').map((m) => <option key={m.id} value={m.id}>{technicianDisplayName(m)}</option>)}</SelectControl></label><button type="button" disabled={!newOwnerId || isLoading} onClick={transferOwnership} className="mt-2 text-sm text-primary-700 underline disabled:opacity-50">Transfer ownership</button></div></details>}
             <QualificationSettings company={company} mode="team" />
           </div>
         );

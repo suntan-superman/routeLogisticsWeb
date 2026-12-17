@@ -120,9 +120,9 @@ const Layout = ({ children }) => {
                   </span>
                 </div>
               </div>
-              <div className="ml-3">
+              <div className="ml-3 min-w-0 flex-1">
                 <p className="text-sm font-medium text-gray-700">{userProfile?.name || 'User'}</p>
-                <p className="text-xs text-gray-500">{userProfile?.email}</p>
+                <p className="truncate text-xs text-gray-500" title={userProfile?.email} aria-label={userProfile?.email}>{userProfile?.email}</p>
               </div>
             </div>
             <button
@@ -176,9 +176,9 @@ const Layout = ({ children }) => {
                   </span>
                 </div>
               </div>
-              <div className="ml-3">
+              <div className="ml-3 min-w-0 flex-1">
                 <p className="text-sm font-medium text-gray-700">{userProfile?.name || 'User'}</p>
-                <p className="text-xs text-gray-500">{userProfile?.email}</p>
+                <p className="truncate text-xs text-gray-500" title={userProfile?.email} aria-label={userProfile?.email}>{userProfile?.email}</p>
               </div>
             </div>
             <button

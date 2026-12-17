@@ -11,7 +11,7 @@ import FieldWorkTools from './FieldWorkTools';
 import ServiceChecklist from './ServiceChecklist';
 import JobReassignmentRequest from './JobReassignmentRequest';
 import { isEstimateVisit, ESTIMATE_OUTCOMES, completionEstimateOutcome } from '../services/estimateVisitPolicy';
-import { jobDestination, formatAppointment } from '../services/workPresentation';
+import { jobDestination, formatAppointment, formatDuration } from '../services/workPresentation';
 import { completeJob } from '../services/jobCompletion';
 import { completionProblem } from '../services/completionValidation';
 import { getQueuedOperation, resolveOffline, readJobAlerts, saveAlertAcknowledgmentOffline, subscribeOffline, alertKey } from '../services/offline';
@@ -60,7 +60,7 @@ function workAccessReason(job, user, permissions) {
 
 // One mounted workspace, with exclusive inline pages. No native Modal presents
 // another Modal or the camera, and the photo owner survives child-page changes.
-export default function JobWorkflow({ job, visible = true, onClose, onChanged, onPrepareEstimate, onInteractionChange, onNavigationStateChange, navigationActionsRef }) {
+export default function JobWorkflow({ job, visible = true, onClose, onChanged, onPrepareEstimate, onStartShift, onInteractionChange, onNavigationStateChange, navigationActionsRef }) {
   const { user, permissions } = useAuth(), { palette, tokens: suppliedTokens } = useTheme();
   const tokens = suppliedTokens || tokensForDensity();
   const [mode, setMode] = useState('details'), [draft, setDraft] = useState(emptyDraft);
@@ -464,8 +464,7 @@ export default function JobWorkflow({ job, visible = true, onClose, onChanged, o
   const arrivalTime = Date.parse(visitStatus.arrival?.occurredAt || visitStatus.arrival?.recordedAt || displayJob.visitEvidence?.arrivedAt || '');
   const departureTime = Date.parse(visitStatus.departure?.occurredAt || visitStatus.departure?.recordedAt || displayJob.visitEvidence?.departedAt || '');
   const elapsedMinutes = Number.isFinite(arrivalTime) && Number.isFinite(departureTime) && departureTime >= arrivalTime ? Math.round((departureTime - arrivalTime) / 60000) : null;
-  const duration = Number(displayJob.estimatedDuration ?? displayJob.duration);
-  const durationLabel = Number.isFinite(duration) && duration > 0 ? `${duration} ${duration === 1 ? 'hour' : 'hours'}` : 'Duration not set';
+  const durationLabel = formatDuration(displayJob.estimatedDuration ?? displayJob.duration);
   const appointmentLabel = formatAppointment(displayJob, user?.companyTimeZone || user?.timeZone || 'America/Los_Angeles');
   if (mode === 'property') return <View testID="job-property-profile" style={{ flex: 1, backgroundColor: palette.background }}>
     <ScreenHeader title="Property Profile" subtitle={displayJob.customerName || 'Assigned property'} onBack={() => { setMode('details'); requestScroll('overview'); }} />
@@ -531,6 +530,7 @@ export default function JobWorkflow({ job, visible = true, onClose, onChanged, o
       </View>}
       {mode === 'details' && !!accessReason && <InlineNotice tone="error" message={accessReason} />}
       {mode === 'details' && !!dutyReason && <InlineNotice message={dutyReason} />}
+      {mode === 'details' && !!dutyReason && !accessReason && !['completed', 'cancelled', 'canceled'].includes(displayJob.status) && onStartShift && <GlassButton secondary title="Start shift to work this job" disabled={busy} onPress={onStartShift} />}
       {mode === 'details' && !!dutyReason && !accessReason && !['completed', 'cancelled', 'canceled'].includes(displayJob.status) && <GlassButton secondary title="Request reassignment" onPress={() => { setReassignmentOpen(true); setActiveStep('review'); requestScroll('stage:review'); }} />}
       <View testID={activeStep && ['arrival','departure','work'].includes(activeStep) ? `workflow-stage-${activeStep}` : 'workflow-stage-work-tools'} onLayout={event => { if (activeStep && ['arrival','departure','work'].includes(activeStep)) captureScrollLayout(`stage:${activeStep}`, event); }} style={{ display: mode === 'details' && ['arrival','departure','work'].includes(activeStep) ? 'flex' : 'none' }} accessibilityElementsHidden={mode !== 'details' || !['arrival','departure','work'].includes(activeStep)} importantForAccessibility={mode === 'details' && ['arrival','departure','work'].includes(activeStep) ? 'auto' : 'no-hide-descendants'} pointerEvents={mode === 'details' && ['arrival','departure','work'].includes(activeStep) ? 'auto' : 'none'}>
         <FieldWorkTools key={job.id} job={job} section={activeStep === 'arrival' || activeStep === 'departure' || activeStep === 'work' ? activeStep : 'hidden'} active={mode === 'details' && !completionDialog} draftActionsRef={workActionsRef} readOnly={workReadOnly} criticalPending={missingCritical.length > 0} showNavigation={false} onChanged={onChanged} onBusyChange={updateWorkBusy} onDraftChange={updateWorkDraft} onProgressChange={workProgress} onLocalSave={localWorkSaved} />

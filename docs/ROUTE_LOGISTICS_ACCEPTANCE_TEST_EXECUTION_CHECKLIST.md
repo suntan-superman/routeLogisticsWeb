@@ -1,5 +1,9 @@
 # Route Logistics acceptance execution checklist
 
+## December 17 owner session observations
+
+The owner confirmed residential and commercial workflows across production web, iOS, and Android, including OTP sign-in; customer and multiple-property reads; calendar and dispatch navigation; assignment and rescheduling; web-to-mobile synchronization; off-duty restrictions and shift start/end; technician GPS reporting; checklists, notes, camera and gallery photographs; job completion and mobile-to-web synchronization; invoice preview and draft creation. These are **owner-observed PASS for the exercised scenarios only**. They do not constitute execution of every step or platform in the formal case register below. The 21 presentation and usability findings and targeted regression steps are tracked in [System acceptance correction release 1](ROUTE_LOGISTICS_SAT_CORRECTION_RELEASE_2026-12-17.md). Preserve the blank case cells until each formal case is run and evidenced.
+
 Use with the [master procedure](ROUTE_LOGISTICS_SYSTEM_ACCEPTANCE_TEST_PROCEDURE.md). Enter `PASS`, `FAIL`, `BLOCKED`, or `NOT APPLICABLE` in each applicable platform column. `—` means that platform is not part of that case. Put a brief observed result and sanitized evidence reference in the last column; do not record credentials, private images or full GPS traces. For a failed or blocked case, enter a defect ID or blocker. Do not infer a mobile PASS from web or automated results.
 
 **Run:** date/time (Pacific) ___ · owner/operator ___ · production web commit/deploy ___ · Firebase revision set ___ · iOS version/build/OS/device ___ · Android version/code/OS/device ___ · synthetic tenant ID/alias ___ · test data set ___ · communication mode ___ · Stripe mode ___

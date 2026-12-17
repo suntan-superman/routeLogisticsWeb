@@ -393,7 +393,7 @@ test('saved-work review ignores duplicate taps and asynchronous results after un
 
 test('work details retain durations and completion facts while quote prices require the pricing capability', async () => {
   const selected = job({ status:'completed',estimatedDuration: 2.5, estimatedCost: 123.45, actualHours: 1.5, completedAt: '2026-11-13T20:01:00.000Z' });
-  await render(selected);assert.match(text(), /Estimated duration:.*2.5/);await press('Review and completion, completed, Completion saved'); assert.match(text(), /Actual hours:.*1.5/); assert.match(text(), /Completed:/); assert.doesNotMatch(text(), /123.45/);
+  await render(selected);assert.match(text(), /Estimated duration:.*2 hours 30 minutes/);await press('Review and completion, completed, Completion saved'); assert.match(text(), /Actual hours:.*1.5/); assert.match(text(), /Completed:/); assert.doesNotMatch(text(), /123.45/);
   account.user = { ...account.user, role: 'manager' }; account.permissions = workspacePermissions(account.user.workspace, account.user);
   await act(async () => tree.update(React.createElement(Workflow, props(selected))));
   await press('Back to Visit Workflow');

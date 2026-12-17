@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useCallback, useRef } from 'react';
 import { motion as Motion } from 'framer-motion';
 import { ScheduleComponent, ViewsDirective, ViewDirective, Day, Week, WorkWeek, Month, Agenda, Inject, Resize, DragAndDrop } from '@syncfusion/ej2-react-schedule';
 import JobManagementService from '../services/jobManagementService';
@@ -22,14 +22,27 @@ import JobFormModal from '../components/JobFormModal';
 import { canManage } from '../services/tenancy';
 import AppointmentKindBadge from '../components/AppointmentKindBadge';
 import { isEstimateVisit } from '../utils/appointmentKind';
+import { callWorkspace } from '../services/workspaceApi';
+import { technicianDisplayName } from '../utils/technicianDisplayName';
+import { formatDuration, formatCustomerPrice } from '../utils/presentation';
+import { useAuth } from '../contexts/AuthContext';
 const EMPTY=[];
-const statusColors={scheduled:'#3B82F6','in-progress':'#F59E0B',completed:'#10B981',cancelled:'#EF4444','on-hold':'#8B5CF6'};
+const statusColors={scheduled:'#2563EB','en-route':'#D97706','in-progress':'#D97706',completed:'#059669',cancelled:'#DC2626','on-hold':'#7C3AED'};
 const getStatusColor=status=>statusColors[status]||'#6B7280';
 const deniedJobRead=error=>workspaceAccessError(error)||/job not found|not assigned to your workspace|unauthorized to access this job/i.test(error?.message||'');
 
 const CalendarPage = () => {
+  const { company } = useAuth();
+  const scheduler = useRef(null), initialPositioned = useRef(false);
+  const openingHours = Object.values(company?.businessHours || {}).filter(value => value && typeof value === 'object' && !Array.isArray(value) && !value.closed && /^\d{2}:\d{2}$/.test(value.open || '')).map(value => value.open);
+  const firstOpen = openingHours.length ? openingHours.sort()[0] : '08:00';
+  const closingHours = Object.values(company?.businessHours || {}).filter(value => value && typeof value === 'object' && !Array.isArray(value) && !value.closed && /^\d{2}:\d{2}$/.test(value.close || '')).map(value => value.close);
+  const lastClose = closingHours.length ? closingHours.sort().at(-1) : '17:00';
   const jobsQuery=useWorkspaceQuery(['jobs',500],()=>JobManagementService.getJobs(500));
   const customersQuery=useWorkspaceQuery(['customers',500],()=>CustomerService.getCustomers(500));
+  const rosterQuery=useWorkspaceQuery(['schedule-roster'],()=>callWorkspace('rlCheckAvailability',{action:'roster'}),{enabled:canManage()});
+  const rosterById=useMemo(()=>new Map((rosterQuery.data?.technicians||[]).map(member=>[member.id,member])),[rosterQuery.data]);
+  const assignedName=useCallback(job=>job?.assignedTo?technicianDisplayName(rosterById.get(job.assignedTo)||{assignedToName:job.assignedToName},rosterQuery.isLoading?'Loading technician…':'Technician name unavailable'):'Unassigned',[rosterById,rosterQuery.isLoading]);
   const invalidate=useInvalidateWorkspace(),jobs=jobsQuery.data?.jobs||EMPTY,customers=customersQuery.data?.customers||EMPTY;
   const isLoading=jobsQuery.isLoading&&!jobsQuery.data;
   const [selection,setSelection]=useState(null);
@@ -53,14 +66,15 @@ const CalendarPage = () => {
     let hour=Number(match[1]);if(match[3])hour=hour%12+(match[3].toUpperCase()==='PM'?12:0);if(hour>23)return[];
     startDate.setHours(hour,Number(match[2]),0,0);
     const endDate=new Date(startDate.getTime()+(parseFloat(job.estimatedDuration??job.duration)||2)*3600000);
-    return[{Id:job.id,Subject:`${isEstimateVisit(job) ? 'Estimate Visit · ' : ''}${job.serviceType||'Service'} - ${customer?.name||job.customerName||'Unknown Customer'}`,StartTime:startDate,EndTime:endDate,
+    return[{Id:job.id,Subject:`${isEstimateVisit(job) ? 'Estimate Visit · ' : ''}${job.serviceType||'Service'} - ${customer?.name||job.customerName||'Unknown Customer'}${job.assignedTo ? ` · ${assignedName(job)}` : ''}`,StartTime:startDate,EndTime:endDate,
       Location:job.address||customer?.address||'Location TBD',Description:job.notes||'',IsAllDay:false,RecurrenceRule:'',RecurrenceID:null,RecurrenceException:'',StartTimezone:'',EndTimezone:'',CategoryColor:getStatusColor(job.status),
       JobData:{...job,customer,priority:job.priority||'medium'}}];
-  }),[jobs,customers]);
+  }),[jobs,customers,assignedName]);
 
   const getStatusText = (status) => {
     const statusTexts = {
       'scheduled': 'Scheduled',
+      'en-route': 'En route',
       'in-progress': 'In Progress',
       'completed': 'Completed',
       'cancelled': 'Cancelled',
@@ -92,6 +106,9 @@ const CalendarPage = () => {
     // Customize event appearance based on job data
     const jobData = args.data.JobData;
     if (jobData) {
+      args.element.style.backgroundColor = getStatusColor(jobData.status);
+      args.element.style.borderColor = getStatusColor(jobData.status);
+      args.element.style.color = '#fff';
       // Add priority indicator
       if (jobData.priority === 'high') {
         args.element.style.borderLeft = '4px solid #EF4444';
@@ -99,13 +116,6 @@ const CalendarPage = () => {
         args.element.style.borderLeft = '4px solid #10B981';
       }
     }
-  };
-
-  const formatCurrency = (amount) => {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'USD'
-    }).format(amount || 0);
   };
 
   const formatDate = (date) => {
@@ -138,7 +148,7 @@ const CalendarPage = () => {
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.5 }}
-      className="space-y-6"
+      className="space-y-4"
     >
       {(jobsQuery.error||customersQuery.error||(showJobModal&&detailQuery.error))&&<div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
         <p>{jobsQuery.error?.message||customersQuery.error?.message||detailQuery.error?.message} Previously loaded events remain visible when available.</p>
@@ -147,7 +157,7 @@ const CalendarPage = () => {
       </div>}
       {jobsQuery.data?.hasMore&&<p role="status" className="text-sm text-amber-900">The calendar shows the first 500 loaded jobs.</p>}
       {/* Header */}
-      <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
+      <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center">
             <CalendarIcon className="h-8 w-8 text-primary-500 mr-3" />
@@ -191,9 +201,12 @@ const CalendarPage = () => {
       </div>
 
       {/* Calendar Component */}
-      <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4">
+      <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-2 sm:p-3">
         <ScheduleComponent
+          ref={scheduler}
+          dataBound={() => { if (!initialPositioned.current && scheduler.current?.scrollTo) { scheduler.current.scrollTo(firstOpen); initialPositioned.current = true; } }}
           height="700px"
+          timeScale={{ enable: true, interval: 60, slotCount: 2 }}
           selectedDate={today}
           eventSettings={{ dataSource: scheduleData }}
           eventClick={onEventClick}
@@ -205,7 +218,7 @@ const CalendarPage = () => {
           showQuickInfo={false}
           startHour="06:00"
           endHour="21:00"
-          workHours={{ highlight: true, start: '08:00', end: '17:00' }}
+          workHours={{ highlight: true, start: firstOpen, end: lastClose }}
           allowDragAndDrop={false}
           allowResize={false}
           cssClass="custom-schedule"
@@ -314,17 +327,17 @@ const CalendarPage = () => {
                       <ClockIcon className="h-5 w-5 text-gray-400 mr-3" />
                       <div>
                         <p className="text-sm font-medium text-gray-900">Estimated Duration</p>
-                        <p className="text-sm text-gray-600">{selectedJob.estimatedDuration} hours</p>
+                        <p className="text-sm text-gray-600">{formatDuration(selectedJob.estimatedDuration)}</p>
                       </div>
                     </div>
                   )}
                   
-                  {selectedJob.totalCost && (
+                  {selectedJob.totalCost !== undefined && selectedJob.totalCost !== null && (
                     <div className="flex items-center">
                       <CurrencyDollarIcon className="h-5 w-5 text-gray-400 mr-3" />
                       <div>
-                        <p className="text-sm font-medium text-gray-900">Total Cost</p>
-                        <p className="text-sm text-gray-600">{formatCurrency(selectedJob.totalCost)}</p>
+                        <p className="text-sm font-medium text-gray-900">Customer Price</p>
+                        <p className="text-sm text-gray-600">{formatCustomerPrice(selectedJob.totalCost)}</p>
                       </div>
                     </div>
                   )}
@@ -334,7 +347,7 @@ const CalendarPage = () => {
                       <UserIcon className="h-5 w-5 text-gray-400 mr-3" />
                       <div>
                         <p className="text-sm font-medium text-gray-900">Assigned To</p>
-                        <p className="text-sm text-gray-600">{selectedJob.assignedTo}</p>
+                        <p className="text-sm text-gray-600">{assignedName(selectedJob)}</p>
                       </div>
                     </div>
                   )}

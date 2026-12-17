@@ -45,6 +45,7 @@ import { readWorkspace, callWorkspace } from '../services/workspaceApi';
 import { technicianDisplayName } from '../utils/technicianDisplayName';
 import { compareJobs, defaultJobSortDirection } from '../utils/jobSort';
 import { deriveJobExceptions } from '../utils/jobExceptions';
+import { formatCustomerPrice, formatDuration } from '../utils/presentation';
 import { useAuth } from '../contexts/AuthContext';
 
 const statusInput = job => ({ status: job?.status || '', actualWorkDone: job?.actualWorkDone || '', actualHours: String(job?.actualHours ?? ''), completionNotes: job?.completionNotes || '', cancellationReason: job?.cancellationReason || '', ...(isEstimateVisit(job) ? { estimateOutcome: job?.estimateOutcome || 'estimate_pending' } : {}) });
@@ -651,7 +652,7 @@ const JobManagementPage = () => {
                       {job.schedulingAttention?.reason && <div className="text-xs text-amber-800">{job.schedulingAttention.reason}</div>}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
-                      {formatCurrency(job.totalCost)}
+                      {formatCustomerPrice(job.totalCost)}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
                       <div className="flex space-x-2">
@@ -659,6 +660,7 @@ const JobManagementPage = () => {
                           onClick={() => openViewModal(job)}
                           className="text-primary-600 hover:text-primary-900"
                           title="View Job"
+                          aria-label={`View job: ${job.serviceType || 'Service'}`}
                         >
                           <EyeIcon className="h-4 w-4" />
                         </button>
@@ -667,6 +669,7 @@ const JobManagementPage = () => {
                             onClick={() => openEditModal(job)}
                             className="text-gray-600 hover:text-gray-900"
                             title="Edit Job"
+                            aria-label={`Edit job: ${job.serviceType || 'Service'}`}
                           >
                             <PencilIcon className="h-4 w-4" />
                           </button>
@@ -675,6 +678,7 @@ const JobManagementPage = () => {
                           onClick={() => openStatusModal(job)}
                           className="text-blue-600 hover:text-blue-900"
                           title="Update Status"
+                          aria-label={`Update job status: ${job.serviceType || 'Service'}`}
                         >
                           <CheckCircleIcon className="h-4 w-4" />
                         </button>}
@@ -768,13 +772,13 @@ const JobManagementPage = () => {
                   </div>
                   <div>
                     <h5 className="text-sm font-medium text-gray-700">Duration</h5>
-                    <p className="text-sm text-gray-900">{selectedJob.estimatedDuration || 'Not specified'}</p>
+                    <p className="text-sm text-gray-900">{formatDuration(selectedJob.estimatedDuration)}</p>
                   </div>
                 </div>
                 
                 {!isEstimateVisit(selectedJob) && <div className="bg-gray-50 p-4 rounded-md">
                   <h5 className="text-sm font-medium text-gray-700 mb-2">Customer Price</h5>
-                  <p className="text-lg font-semibold text-gray-900">{formatCurrency(selectedJob.totalCost)}</p>
+                  <p className="text-lg font-semibold text-gray-900">{formatCustomerPrice(selectedJob.totalCost)}</p>
                 </div>}
                 {invoiceAttentionIds.has(selectedJob.id) && <div role="status" className="rounded-md border border-emerald-300 bg-emerald-50 p-3 text-sm font-medium text-emerald-950">Completed work is awaiting an invoice. Review the service and choose Create Invoice below.</div>}
                 <OperationalAlerts key={`alerts-${selectedJob.id}`} target="job" jobId={selectedJob.id} assigneeName={assignedName(selectedJob)} initialAlerts={selectedJob.operationalAlerts || []} canManage={can('jobs.schedule')} />

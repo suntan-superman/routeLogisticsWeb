@@ -21,7 +21,7 @@ const maps = {
   LatLngBounds: class { points = []; extend(point) { this.points.push(point); } isEmpty() { return !this.points.length; } },
   importLibrary: async library => {
     imports.push(library);
-    if (library === 'maps') return { Map: class { constructor(element, options) { this.element = element; this.options = options; this.fits = []; mapRows.push(this); } fitBounds(bounds) { this.fits.push([...bounds.points]); } } };
+    if (library === 'maps') return { Map: class { constructor(element, options) { this.element = element; this.options = options; this.fits = []; this.listeners = new Map(); mapRows.push(this); } fitBounds(bounds) { this.fits.push([...bounds.points]); } addListener(type, listener) { this.listeners.set(type, listener); } } };
     if (library === 'marker') return {
       PinElement: class { constructor(options) { this.element = options; } },
       AdvancedMarkerElement: class { constructor(options) { Object.assign(this, options); this.listeners = new Map(); this.element = { isConnected: true, focus: () => focusCalls.push('marker') }; markerRows.push(this); } addListener(type, listener) { this.listeners.set(type, listener); } },
@@ -35,10 +35,16 @@ function load(filename) {
   const module = { exports: {} }; modules.set(filename, module);
   const requireMock = name => {
     if (name === 'react') return React;
+    if (name === '@heroicons/react/24/outline') return new Proxy({}, { get: () => () => null });
+    if (name.endsWith('/utils/presentation')) return { formatDuration: value => `${value} hours`, formatCustomerPrice: value => value == null ? '—' : `$${Number(value).toFixed(2)}`, formatServiceAddress: job => job?.address || '' };
     if (name.endsWith('/utils/jobExceptions')) return webRequire('../../../functions/shared/jobExceptions');
     if (name.endsWith('/components/ConfirmProvider')) return { useConfirm: () => async () => true };
     if (name.endsWith('/components/DispatchAppointmentChange')) return () => null;
+    if (name.endsWith('/components/MapResizeHandle')) return { __esModule: true, default: () => null };
+    if (['/JobWorkDetails', '/OperationalAlerts', '/AppointmentKindBadge', '/JobStatusBadge', '/JobChangeHistory', '/JobApplicationLog'].some(suffix => name.endsWith(suffix))) return { __esModule: true, default: () => null };
     if (name.endsWith('/utils/technicianDisplayName')) return { technicianDisplayName: (row, fallback = 'Technician') => row?.name || row?.email || fallback };
+    if (name.endsWith('/hooks/useScopedScreenPreferences')) return { useScopedScreenPreferences: (_scope, _screen, defaults) => { const [value, setValue] = React.useState(defaults); return [value, patch => setValue(previous => ({ ...previous, ...patch })), () => setValue(defaults)]; } };
+    if (name.endsWith('/hooks/useMapWorkspace')) return { useMapWorkspace: () => ({ height: 450, listOpen: true, resize() {}, toggleList() {}, reset() {} }) };
     if (name === 'react-hot-toast') return { __esModule: true, default: { success() {}, error() {} } };
     if(name.endsWith('/useWorkspaceQuery'))return workspaceHooks;
     if(name.endsWith('/SelectControl'))return{__esModule:true,default:selectControlMock(React)};
@@ -133,11 +139,11 @@ test('an unmounted dispatch map ignores a late paid lookup response', async () =
 });
 
 test('job details open immediately in a scrolling drawer, preserve photos and restore focus/body scroll', async () => {
-  await render(); const trigger = { isConnected: true, focus: options => { focusCalls.push(['trigger', options]); } };
+  await render(); await press('Show detailed cards'); const trigger = { isConnected: true, focus: options => { focusCalls.push(['trigger', options]); } };
   await press('First · Inspection', { currentTarget: trigger }); assert.equal(dialogs().length, 1);
   assert.equal(document.body.style.overflow, 'hidden'); assert.match(dialogs()[0].props.className, /w-full/);
   assert.ok(dialogs()[0].findAll(node => typeof node.props.className === 'string' && node.props.className.includes('overflow-y-auto')).length, 'drawer body scrolls beneath the fixed header');
-  assert.equal(dialogs()[0].props['aria-modal'], 'true'); assert.match(content(), /Job photos remain available/); assert.match(content(), /scheduledAppointment:/);
+  assert.equal(dialogs()[0].props['aria-modal'], 'true'); assert.match(content(), /Job photos remain available/); assert.match(content(), /Appointment: 2026-11-13/);
   assert.ok(focusCalls.some(value => typeof value === 'string' && value.includes('Close')));
   for (const listener of keyListeners) await act(async () => listener({ key: 'Escape', preventDefault() {} })); await settle();
   assert.equal(dialogs().length, 0); assert.equal(document.body.style.overflow, 'auto'); assert.deepEqual(focusCalls.at(-1), ['trigger', { preventScroll: true }]);

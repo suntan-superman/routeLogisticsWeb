@@ -222,10 +222,10 @@ test('authoritative checking hides private work without a repeated revocation al
 
 test('tab navigation suspends the exact job step with its draft and blocks changing screens during a photo operation', async () => {
   await render(); await openCard('active'); await press('Create photo draft'); await press('Route tab');
-  assert.match(visibleText(), /open work order and unsaved entries are retained/); assert.equal(workflowMounts, 1); assert.equal(workflowUnmounts,0);
+  assert.match(visibleText(), /Resume active customer/); assert.equal(workflowMounts, 1); assert.equal(workflowUnmounts,0);
   assert.equal(workflowProps.visible,false);
-  assert.equal(button('Route tab').props.accessibilityState.selected, true);assert.ok(button('Back to Job'));
-  await press('Back to Job');assert.equal(workflowProps.visible,true);assert.match(visibleText(), /Retained selected photo/);
+  assert.equal(button('Route tab').props.accessibilityState.selected, true);assert.ok(button('Resume work order for active customer'));
+  await press('Resume work order for active customer');assert.equal(workflowProps.visible,true);assert.match(visibleText(), /Retained selected photo/);
   await press('Discard draft and close'); assert.equal(button('Route tab').props.accessibilityState.selected, true);
   detail.job = currentJob; await press('Home tab'); await openCard('active'); await press('Begin photo picker');
   assert.equal(button('Settings tab').props.disabled, true);
@@ -237,7 +237,7 @@ test('tab navigation suspends the exact job step with its draft and blocks chang
 test('tab return and Android Back restore the same workflow step without remounting or losing draft text', async () => {
   await render();await openCard('active');await press('Open work details');await press('Create photo draft');
   assert.match(visibleText(),/Workflow step work|Retained selected photo/);await press('Settings tab');
-  assert.match(visibleText(),/remains open at Work details/);assert.equal(workflowMounts,1);assert.equal(workflowUnmounts,0);
+  assert.match(visibleText(),/Resume active customer/);assert.equal(workflowMounts,1);assert.equal(workflowUnmounts,0);
   await act(async()=>{assert.equal([...backListeners][0](),true);});await settle();assert.match(visibleText(),/Workflow step work/);assert.match(visibleText(),/Retained selected photo/);
   await act(async()=>{assert.equal([...backListeners][0](),true);});await settle();assert.match(visibleText(),/Workflow step overview/);
 });
@@ -349,7 +349,7 @@ test('Home places a single duty control in its header and suspends its dialog on
   assert.equal(shiftProps.active, true); assert.equal(shiftMounts, 1);
   await press('Schedule tab'); assert.equal(shiftProps.active, false);
   await press('Home tab'); assert.equal(shiftProps.active, true);
-  await openCard('active'); assert.equal(shiftProps.active, false);
+  await openCard('active'); assert.equal(shiftProps.active, true);
   await press('Close job details'); assert.equal(shiftProps.active, true);
   await press('Management mode'); assert.equal(shiftProps.active, false);
   await press('Field mode'); assert.equal(shiftProps.active, true);

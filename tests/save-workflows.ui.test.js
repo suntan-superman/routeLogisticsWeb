@@ -51,7 +51,7 @@ const mock = name => {
     if(name.endsWith('/workspaceQueryPolicy'))return{workspaceAccessError:error=>['permission-denied','unauthenticated','not-found','workspace-changed'].includes(String(error?.code||'').split('/').pop())};
   if(name.endsWith('/components/TimeSelect'))return{__esModule:true,default:props=>React.createElement('label',null,props.label,React.createElement('input',{type:'time','aria-label':props.label,value:props.value,disabled:props.disabled,onChange:event=>props.onChange(event.target.value)}))};
   if(name==='react-hot-toast')return{__esModule:true,default:{success:message=>env.toasts.push({kind:'success',message}),error:message=>env.toasts.push({kind:'error',message})}};
-  if(name.endsWith('/hooks/useUnsavedChanges'))return{useUnsavedChanges:dirty=>{env.dirty=dirty;return{confirmDiscard:async()=>{env.confirmCalls++;return env.confirm;}};}};
+  if(name.endsWith('/hooks/useUnsavedChanges'))return{useUnsavedChanges:(dirty,options)=>{if(!options?.message?.includes('selected service template'))env.dirty=dirty;return{confirmDiscard:async()=>{env.confirmCalls++;return env.confirm;}};}};
   if(name==='firebase/functions')return{httpsCallable:(_functions,name)=>async data=>({data:await routing(name,data)})};
   if(name.endsWith('/services/firebase'))return{functions:{}};
   if(name.endsWith('/services/tenancy'))return{can:()=>true,getClaims:()=>({membershipId:'membership-1'})};

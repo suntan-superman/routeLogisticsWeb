@@ -2,7 +2,7 @@
   "expo": {
     "name": "Route Logistics",
     "slug": "route-logistics",
-    "version": "1.0.0",
+    "version": "1.0.4",
     "orientation": "portrait",
     "icon": "./assets/brand/app-icon-ios.png",
     "userInterfaceStyle": "automatic",
@@ -20,7 +20,7 @@
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
       },
-      "buildNumber": "1"
+      "buildNumber": "7"
     },
     "android": {
       "icon": "./assets/brand/app-icon-ios.png",
@@ -30,7 +30,8 @@
         "backgroundColor": "#046A36"
       },
       "edgeToEdgeEnabled": true,
-      "package": "com.workside.routelogistics"
+      "package": "com.workside.routelogistics",
+      "versionCode": 7
     },
     "web": {
       "favicon": "./assets/favicon.png"

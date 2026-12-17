@@ -212,7 +212,9 @@ test('header shift dialog requires explicit consent, keeps background optional a
   assert.ok(button('Start shift'));
   assert.equal(env.foregroundRequests, 0); assert.equal(env.calls.filter(call => call.action === 'start').length, 0);
   await press('Start shift'); assert.equal(env.backgroundRequests, 0); assert.match(JSON.stringify(tree.toJSON()), /On Duty/);
+  assert.equal(tree.root.findAllByProps({ testID: 'work-shift-dialog' }).length, 0);
   assert.equal(env.calls.filter(call => call.action === 'end').length, 0);
+  await act(async () => tree.root.findByProps({ testID: 'duty-status-button' }).props.onPress()); await act(settle);
   const end = button('End shift'); await act(async () => { await Promise.all([end.props.onPress(), end.props.onPress()]); }); await act(settle);
   assert.equal(env.calls.filter(call => call.action === 'end').length, 1); assert.equal(env.service.workTrackingSnapshot().tracking, false);
   await act(async () => tree.unmount());
@@ -264,6 +266,7 @@ test('confirmed duty uses the requested green/red header chip and keeps all expl
   assert.match(JSON.stringify(tree.toJSON()), /Going on duty shares your work location/); assert.equal(env.foregroundRequests, 0);
   await act(async () => button('Start shift').props.onPress()); await act(settle);
   assert.match(chip().props.accessibilityLabel, /^On Duty/); assert.equal(chip().props.style({ pressed: false }).backgroundColor, '#047857');
+  await act(async () => chip().props.onPress()); await act(settle);
   await act(async () => button('Close shift controls').props.onPress());
   assert.equal(tree.root.findAllByProps({ testID: 'work-shift-dialog' }).length, 0); assert.equal(env.service.workTrackingSnapshot().tracking, true);
   assert.doesNotMatch(JSON.stringify(tree.toJSON()), /Going on duty|Updates target|Last shared GPS fix/);

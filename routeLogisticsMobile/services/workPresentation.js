@@ -28,6 +28,13 @@ function dayLabel(day) {
   const [year, month, date] = day.split('-').map(Number);
   return new Date(year, month - 1, date, 12).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 }
+function formatDuration(hours) {
+  if (hours === null || hours === undefined || hours === '') return 'Duration not set';
+  const minutes = Math.round(Number(hours) * 60);
+  if (!Number.isFinite(minutes) || minutes < 0) return 'Duration not set';
+  const whole = Math.floor(minutes / 60), rest = minutes % 60;
+  return [whole ? `${whole} hour${whole === 1 ? '' : 's'}` : '', rest || !whole ? `${rest} minute${rest === 1 ? '' : 's'}` : ''].filter(Boolean).join(' ');
+}
 function formatAppointment(job, timeZone = 'America/Los_Angeles', locale) {
   const rawDate = String(job?.date || ''), match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(rawDate);
   if (!match) return [rawDate, job?.time || 'Time not set'].filter(Boolean).join(' · ');
@@ -84,4 +91,4 @@ function jobDestination(job) {
   return selected ? property.address.trim() : [job?.address, job?.city, job?.state, job?.zipCode].filter(value => typeof value === 'string' && value.trim()).join(', ');
 }
 const navigationUrl = job => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(jobDestination(job))}&travelmode=driving`;
-module.exports = { timeMinutes, sortJobs, nextJob, groupJobs, dayLabel, formatAppointment, normalizeJobLocation, jobDestination, navigationUrl };
+module.exports = { timeMinutes, sortJobs, nextJob, groupJobs, dayLabel, formatAppointment, formatDuration, normalizeJobLocation, jobDestination, navigationUrl };

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, BackHandler, Keyboard } from 'react-native';
+import { View, Text, Pressable, BackHandler, Keyboard } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../theme/ThemeProvider';
@@ -81,7 +81,7 @@ export default function WorkspaceScreen() {
     if (currentSelection) {
       Keyboard?.dismiss?.();
       setSelection(previous => previous ? { ...previous, suspended: true } : previous);
-      setNotice('Your open work order and unsaved entries are retained. Use Back to Job to continue exactly where you left off.');
+      setNotice('');
       setTab(next); return;
     }
     setNotice(''); destination.current = null; setTab(next);
@@ -102,18 +102,19 @@ export default function WorkspaceScreen() {
     if ((interactionRef.current.busy || shiftInteractionRef.current)) { setNotice('Finish or cancel the current save operation before changing screens.'); return; }
     if (currentSelection) {
       setSelection(previous => previous ? { ...previous, suspended: true } : previous);
-      setNotice('Your open work order and unsaved entries are retained. Use Back to Job to continue exactly where you left off.');
+      setNotice('');
       setManagementTab(next); return;
     }
     setNotice(''); setManagementTab(next);
   }, [currentSelection, eligible]);
   const openJob = useCallback(next => {
+    if (next?.id && next.id === currentSelection?.id) { setSelection(previous => previous ? { ...previous, suspended: false } : previous); return; }
     if (!next?.id || !permissions.canAccess || (interactionRef.current.busy || shiftInteractionRef.current) || interactionRef.current.hasDraft) return;
     if (next.companyId && next.companyId !== user.companyId) return;
     if (next.userId && !next.companyId && (user.companyId || next.userId !== user.id)) return;
     destination.current = null; setNotice(''); setConfirmLeave(false);
     setSelection({ id: next.id, identity: workIdentity, snapshot: next.companyId || next.userId ? next : null, origin: mode === 'management' ? managementTab : tab, suspended: false, workflow: { activeStep: null, label: 'Visit Workflow' } });
-  }, [tab, managementTab, mode, workIdentity, permissions.canAccess, user.companyId, user.id]);
+  }, [tab, managementTab, mode, workIdentity, permissions.canAccess, user.companyId, user.id, currentSelection?.id]);
   const resumeJob = useCallback(() => {
     if (!currentSelection) return;
     setNotice(''); setSelection(previous => previous ? { ...previous, suspended: false } : previous);
@@ -160,8 +161,8 @@ export default function WorkspaceScreen() {
   }, [currentSelection, tab, mode, managementTab, requestTab, requestManagementTab, closeSelection, resumeJob]);
   const navigation = { navigate: requestTab, goBack: () => requestTab('home') };
   const pendingAccess = ['checking','unavailable'].includes(auth.accessStatus);
-  return <WorkLocation active={companyField && fieldVisible && tab === 'home' && !jobVisible} disabled={interaction.busy || interaction.hasDraft} onInteractionChange={onShiftInteractionChange}>
-    {({ button, dialog }) => <GlassScreen><View style={{ flex: 1 }}>
+  return <WorkLocation active={companyField && fieldVisible && (tab === 'home' || jobVisible)} disabled={interaction.busy} onInteractionChange={onShiftInteractionChange}>
+    {({ button, dialog, openShift }) => <GlassScreen><View style={{ flex: 1 }}>
     <View style={{ flex: 1 }} pointerEvents={dialog ? 'none' : 'auto'} accessibilityElementsHidden={!!dialog} importantForAccessibility={dialog ? 'no-hide-descendants' : 'auto'}>
     <NativePushBridge onOpenJob={openJob} onUpdate={refreshWork} blocked={interaction.busy || shiftBusy || interaction.hasDraft} />
     {eligible && <WorkspaceModeSelector mode={mode} onSelect={requestMode} disabled={interaction.busy || shiftBusy || !modePreference.ready || modePreference.identity !== identity} />}
@@ -169,13 +170,11 @@ export default function WorkspaceScreen() {
       {auth.accessStatus === 'unavailable' && <SecondaryButton title="Retry access check" onPress={refreshUser} />}
     </InlineNotice></View>}
     {!jobVisible && !!notice && <View style={{ padding: 16 }}><InlineNotice message={notice} /></View>}
-    {!!currentSelection?.suspended && <View style={{ paddingHorizontal: 16, paddingBottom: 8 }}><InlineNotice tone={blocked ? 'error' : 'info'} message={blocked ? 'This work order is no longer available to your current account. Open it to review the access problem.' : `${currentSelection.snapshot?.customerName || 'Work order'} remains open at ${currentSelection.workflow?.label || 'Visit Workflow'}. Unsaved entries are retained.`}>
-      <PrimaryButton title="Back to Job" onPress={resumeJob} />
-    </InlineNotice></View>}
+    {!!currentSelection?.suspended && tab !== 'home' && <Pressable accessibilityRole="button" accessibilityLabel={`Resume work order for ${currentSelection.snapshot?.customerName || 'assigned customer'}`} onPress={resumeJob} style={{ minHeight: 48, marginHorizontal: 16, marginBottom: 4, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderWidth: 1, borderColor: palette.border, borderRadius: 10, backgroundColor: palette.surface }}><Text numberOfLines={1} style={{ flex: 1, color: palette.text, fontWeight: '600' }}>{blocked ? 'Review work order access' : `Resume ${currentSelection.snapshot?.customerName || 'work order'}`}</Text><Text style={{ color: palette.accent }}>›</Text></Pressable>}
     <View style={{ flex: 1 }}>
     <View style={{ flex: 1 }} pointerEvents={jobVisible ? 'none' : 'auto'} accessibilityElementsHidden={jobVisible} importantForAccessibility={jobVisible ? 'no-hide-descendants' : 'auto'}>
       <RetainedPage visible={fieldVisible && tab === 'home'}>{companyField
-        ? <TechnicianHomeScreen user={user} query={home} onOpenJob={openJob} onSchedule={() => requestTab('schedule')} headerAction={button}>
+        ? <TechnicianHomeScreen user={user} query={home} onOpenJob={openJob} retainedJob={currentSelection?.suspended ? currentSelection.snapshot : null} onResumeJob={resumeJob} onSchedule={() => requestTab('schedule')} headerAction={button}>
           <OfflineStatus onSynced={refreshWork} />
         </TechnicianHomeScreen>
         : <HomeScreen navigation={navigation} embedded active={fieldVisible && tab === 'home' && !jobVisible} onInteractionChange={onInteractionChange}
@@ -189,7 +188,7 @@ export default function WorkspaceScreen() {
       {eligible && permissions.can('estimates.manage') && <RetainedPage visible={!fieldVisible && managementTab === 'estimates'}><EstimatesScreen active={!fieldVisible && managementTab === 'estimates' && !jobVisible} onInteractionChange={onInteractionChange} /></RetainedPage>}
     </View>
     {!!currentSelection && <View accessibilityViewIsModal={jobVisible} testID="selected-work-order" style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: palette.background, display: jobVisible ? 'flex' : 'none' }} pointerEvents={jobVisible ? 'auto' : 'none'} accessibilityElementsHidden={!jobVisible} importantForAccessibility={jobVisible ? 'auto' : 'no-hide-descendants'}>
-      {!!job && <RetainedPage visible={!blocked}><JobWorkflow key={currentSelection.id} job={job} visible={jobVisible} onClose={closeSelection} onChanged={refreshWork} onInteractionChange={onInteractionChange} onNavigationStateChange={updateWorkflowNavigation} navigationActionsRef={jobNavigationRef}
+      {!!job && <RetainedPage visible={!blocked}><JobWorkflow key={currentSelection.id} job={job} visible={jobVisible} onClose={closeSelection} onChanged={refreshWork} onStartShift={openShift} onInteractionChange={onInteractionChange} onNavigationStateChange={updateWorkflowNavigation} navigationActionsRef={jobNavigationRef}
         onPrepareEstimate={prepareEstimate}
         /></RetainedPage>}
       {(!job || blocked) && <View style={{ flex: 1, paddingBottom: 20 }}><ScreenHeader title="Work order" subtitle={user.companyName} />

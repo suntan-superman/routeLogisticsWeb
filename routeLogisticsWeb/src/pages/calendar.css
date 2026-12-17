@@ -92,6 +92,11 @@
   opacity: 0.9;
 }
 
+/* Keep half-hour rows readable while showing more of a service day at 100% zoom. */
+.custom-schedule .e-vertical-view :is(.e-work-cells, .e-time-cells) {
+  height: 30px;
+}
+
 /* Keep the embedded calendar's app-owned menu/selection states green too. */
 .custom-schedule.e-schedule .e-selected-cell,
 .custom-schedule .e-header-popup .e-calendar .e-content td.e-focused-date:not(.e-selected) span.e-day {

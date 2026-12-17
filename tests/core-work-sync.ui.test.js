@@ -22,7 +22,7 @@ function load(relative){
  const module={exports:{}};modules.set(file,module);
  const mock=name=>{
   if(name==='react')return React;if(name==='@tanstack/react-query')return mobile('@tanstack/react-query');
-  if(name.endsWith('/services/workspaceApi'))return{readWorkspace:async resource=>{assert.equal(resource,'managementAttention');env.calls.push('management-attention');return env.managementAttention;},callWorkspace:async(name,data)=>{assert.equal(name,'rlJobVisit');assert.equal(data.action,'list');return{events:[]};}};
+  if(name.endsWith('/services/workspaceApi'))return{readWorkspace:async resource=>{assert.equal(resource,'managementAttention');env.calls.push('management-attention');return env.managementAttention;},callWorkspace:async(name,data)=>{if(name==='rlCheckAvailability'&&data.action==='roster')return{technicians:env.roster||[]};assert.equal(name,'rlJobVisit');assert.equal(data.action,'list');return{events:[]};}};
   if(name.endsWith('/contexts/AuthContext'))return{useAuth:()=>({currentUser:env.auth.currentUser,userProfile:{name:'Synthetic owner'},company:{id:env.claims.companyId},workspace:env.workspace,loading:false})};
   if(name.endsWith('/services/firebase'))return{auth:env.auth};
   if(name.endsWith('/services/tenancy'))return{getClaims:()=>env.claims,getWorkspace:()=>env.workspace,can,canManage:can};
@@ -84,7 +84,16 @@ test('background job refresh cannot reset a status draft or advance an open edit
 
 test('Calendar updates events without unmounting its view or an open scheduling draft',async()=>{
  await render('pages/CalendarPage.jsx');const scheduler=tree.root.findByType('Schedule');await click('New Job');await change('Job editor draft','Keep calendar scheduling draft');
- env.jobs=[{...env.jobs[0],status:'completed'}];await refresh();assert.equal(tree.root.findByType('Schedule'),scheduler);assert.equal(env.scheduleProps.eventSettings.dataSource[0].JobData.status,'completed');assert.equal(env.scheduleProps.eventSettings.dataSource[0].CategoryColor,'#10B981');assert.equal(env.scheduleMounts,1);assert.equal(env.formUnmounts,0);assert.equal(tree.root.findByProps({'aria-label':'Job editor draft'}).props.value,'Keep calendar scheduling draft');
+ env.jobs=[{...env.jobs[0],status:'completed'}];await refresh();assert.equal(tree.root.findByType('Schedule'),scheduler);assert.equal(env.scheduleProps.eventSettings.dataSource[0].JobData.status,'completed');assert.equal(env.scheduleProps.eventSettings.dataSource[0].CategoryColor,'#059669');assert.equal(env.scheduleMounts,1);assert.equal(env.formUnmounts,0);assert.equal(tree.root.findByProps({'aria-label':'Job editor draft'}).props.value,'Keep calendar scheduling draft');
+});
+
+test('Calendar resolves roster names and applies authoritative status colors to rendered events',async()=>{
+ env.roster=[{id:'tech-one',name:'Elena Park',email:'elena@example.invalid'}];env.jobs=[{...env.jobs[0],assignedTo:'tech-one'}];
+ await render('pages/CalendarPage.jsx');await settle();
+ const scheduled=env.scheduleProps.eventSettings.dataSource[0];assert.match(scheduled.Subject,/Elena Park/);assert.doesNotMatch(scheduled.Subject,/tech-one/);
+ const element={style:{}};env.scheduleProps.eventRendered({data:scheduled,element});assert.equal(element.style.backgroundColor,'#2563EB');
+ env.jobs=[{...env.jobs[0],status:'completed'}];await refresh();const completed=env.scheduleProps.eventSettings.dataSource[0];
+ const completeElement={style:{}};env.scheduleProps.eventRendered({data:completed,element:completeElement});assert.equal(completeElement.style.backgroundColor,'#059669');
 });
 
 test('scope changes hide old calendar events and new-job drafts synchronously',async()=>{
@@ -118,6 +127,16 @@ test('Jobs attention links render only authoritative tenant-scoped results',asyn
  const originalLocation=global.window.location;global.window.location={pathname:'/jobs',search:'?attention=missed',hash:''};
  env.managementAttention={attention:{counts:{missed:1,unassignedOrReassignment:0,rescheduleRequired:0,totalUnique:1},jobIds:{missed:['missed-job'],unassignedOrReassignment:[],rescheduleRequired:[]}},jobs:[{...env.jobs[0],id:'missed-job',customerName:'Missed synthetic customer'}]};
  try{await render('pages/JobManagementPage.jsx');assert.match(text(tree.root),/Management attention: missed visits/);assert.match(text(tree.root),/Missed synthetic customer/);assert.doesNotMatch(text(tree.root),/Synthetic customerSynthetic customer/);assert.equal(env.calls.filter(value=>value==='management-attention').length,1);}
+ finally{global.window.location=originalLocation;}
+});
+
+test('normal and ready-to-invoice Jobs lists retain the same authoritative customer price',async()=>{
+ const completed={...env.jobs[0],id:'completed-priced',status:'completed',totalCost:75,customerName:'Maya Ellis'};
+ env.jobs=[completed];env.managementAttention={attention:{counts:{missed:0,unassignedOrReassignment:0,rescheduleRequired:0,awaitingInvoice:1,totalUnique:1},jobIds:{missed:[],unassignedOrReassignment:[],rescheduleRequired:[],awaitingInvoice:[completed.id]}},jobs:[completed]};
+ await render('pages/JobManagementPage.jsx');assert.match(text(tree.root),/Maya Ellis/);assert.match(text(tree.root),/\$75\.00/);
+ await act(async()=>tree.unmount());tree=null;client.clear();modules=new Map();client=new QueryClient({defaultOptions:{queries:{gcTime:Infinity,retry:false,retryDelay:1}}});
+ const originalLocation=global.window.location;global.window.location={pathname:'/jobs',search:'?attention=invoice',hash:''};
+ try{await render('pages/JobManagementPage.jsx');assert.match(text(tree.root),/Maya Ellis/);assert.match(text(tree.root),/\$75\.00/);assert.doesNotMatch(text(tree.root),/Price unavailable/);}
  finally{global.window.location=originalLocation;}
 });
 

@@ -93,6 +93,15 @@ async function seed(info) {
     functionUrl: name => `http://127.0.0.1:5001/${PROJECT}/us-central1/${name}`,
     readDoc, seedIssuedInvoice, read: (collection, key) => readDoc(`${collection}/${key}`),
     list: async collection => (await db.collection(collection).get()).docs.map(row => ({ id: row.id, ...row.data() })),
+    startSyntheticTechnicianShift: async () => {
+      const person = accounts.technician;
+      await db.doc(`rlWorkShifts/${hash(`${ids.companyId}:${person.uid}`)}`).set({
+        companyId: ids.companyId, userId: person.uid, memberId: person.membershipId,
+        status: 'on-duty', trackingConsent: true, startedAt: new Date(),
+        expiresAt: new Date(Date.now() + 4 * 3600000),
+      });
+    },
+    setCompletedJobPrice: amount => db.doc(`jobs/${ids.completedJobId}`).update({ totalCost: amount }),
     configureService: async service => {
       const companyRef = db.doc(`companies/${ids.companyId}`);
       const company = (await companyRef.get()).data();

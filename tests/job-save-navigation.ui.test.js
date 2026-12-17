@@ -66,6 +66,7 @@ const mock = name => {
   if(name.endsWith('/components/JobFormModal'))return{__esModule:true,default:env.kind==='warning-parent'?JobEditorProbe:()=>null};
   if(name.endsWith('/components/DispatchAppointmentChange'))return{__esModule:true,default:()=>null};
   if(name.endsWith('/utils/technicianDisplayName'))return{technicianDisplayName:(row,fallback='Technician')=>row?.name||row?.email||fallback};
+  if(name.endsWith('/utils/presentation'))return{formatDuration:value=>`${value} hours`,formatCustomerPrice:value=>value==null?'—':`$${Number(value).toFixed(2)}`,formatServiceAddress:job=>job?.address||''};
   if(name.endsWith('/components/InvoiceCreationDialog'))return{__esModule:true,default:compile('components/InvoiceCreationDialog.jsx')};
   if(name.endsWith('/components/StaffAvailabilityEditor')||name.endsWith('/components/JobPhotos')||name.endsWith('/components/JobApplicationLog')||name.endsWith('/components/TeamLocationStatus')||name.endsWith('/components/OperationalAlerts'))return{__esModule:true,default:()=>null};
   if(name.endsWith('.css'))return{};
@@ -159,14 +160,14 @@ test('status dialog explains that an in-progress job cannot be cancelled',async(
 });
 
 test('dispatch drawer Close, backdrop and Escape cannot silently remove dirty service answers',async()=>{
-  reset('dispatch');await render('pages/DispatchPage.jsx');await act(async()=>button('First customer · Pest service').props.onClick({currentTarget:{focus(){},isConnected:true}}));await act(settle);await change('Service draft job-1','Unsaved answers');env.allowDiscard=false;
+  reset('dispatch');await render('pages/DispatchPage.jsx');await click('Show detailed cards');await act(async()=>button('First customer · Pest service').props.onClick({currentTarget:{focus(){},isConnected:true}}));await act(settle);await click('Service');await change('Service draft job-1','Unsaved answers');env.allowDiscard=false;
   await click('Close details');assert.ok(input('Service draft job-1'));assert.equal(document.body.style.overflow,'hidden');await escape();assert.ok(input('Service draft job-1'));
   const backdrop=tree.root.findByProps({'data-testid':'job-details-backdrop'});const target={};await act(async()=>backdrop.props.onMouseDown({target,currentTarget:target}));await act(settle);assert.ok(input('Service draft job-1'));
   const prior=env.confirmCalls;env.foreignDialog=true;await escape();assert.equal(env.confirmCalls,prior);env.foreignDialog=false;env.allowDiscard=true;await click('Close details');assert.equal(tree.root.findAll(node=>node.props['aria-label']==='Service draft job-1').length,0);assert.equal(document.body.style.overflow,'auto');
 });
 
 test('dispatch route remains mounted during read-only job viewing and dirty route resets are guarded',async()=>{
-  reset('dispatch');await render('pages/DispatchPage.jsx');await act(async()=>tree.root.findAll(node=>node.type==='button'&&node.children.join('')==='Open daily route')[0].props.onClick());await act(settle);
+  reset('dispatch');await render('pages/DispatchPage.jsx');await click('Show detailed cards');await act(async()=>tree.root.findAll(node=>node.type==='button'&&node.children.join('')==='Open daily route')[0].props.onClick());await act(settle);
   const route=tree.root.findAll(node=>node.type==='input'&&String(node.props['aria-label']).startsWith('Route draft'))[0];await act(async()=>route.props.onChange({target:{value:'Edited route'}}));const name=route.props['aria-label'];env.allowDiscard=false;
   await act(async()=>button('First customer · Pest service').props.onClick({currentTarget:{focus(){},isConnected:true}}));await act(settle);assert.equal(env.confirmCalls,0);assert.equal(input(name).props.value,'Edited route');
   await click('Close details');assert.equal(env.confirmCalls,0);assert.equal(input(name).props.value,'Edited route');

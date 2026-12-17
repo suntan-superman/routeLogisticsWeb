@@ -82,7 +82,7 @@ const mock = name => {
   if(name.endsWith('/services/workspaceQueryPolicy'))return{workspaceAccessError:error=>['permission-denied','unauthenticated','not-found'].includes(String(error?.code||'').replace(/^functions\//,''))};
   if(name.endsWith('/utils/legacyCustomer'))return legacyCustomer;
   if(name.endsWith('/utils/routePlanning'))return{googleNavigation:()=> 'https://example.invalid'};
-  if(name.endsWith('/utils/workLocations'))return{LOCATION_LABELS:{},locationState:()=>'',nearestOnDuty:()=>[]};
+  if(name.endsWith('/utils/workLocations'))return{LOCATION_LABELS:{},locationState:()=>'',nearestOnDuty:()=>[],currentOperationalPositions:()=>[]};
   if(name.endsWith('/utils/dispatchMap'))return{addressKey:value=>String(value),mapPoint:()=>null,createDispatchAddressResolver:()=>({snapshot:()=>({pending:0,failed:0})})};
   if(name.endsWith('/components/PropertyProfile'))return{__esModule:true,default:()=>null};
   throw Error('Unexpected dependency '+name);

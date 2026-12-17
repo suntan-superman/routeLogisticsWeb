@@ -21,6 +21,7 @@ function load() {
     if (name.endsWith('/TimeSelect')) return { __esModule: true, default: props => React.createElement('input', { 'aria-label': props.label, value: props.value, onChange: event => props.onChange(event.target.value) }) };
     if (name.endsWith('/workspaceApi')) return { callWorkspace: async (operation, data) => { calls.push({ operation, data }); if (pending) await pending; if (failure) throw failure; return { id: data.id }; } };
     if (name.endsWith('/technicianDisplayName')) return { technicianDisplayName: (row, fallback) => row?.name || row?.assignedToName || row?.email || fallback };
+    if (name.endsWith('/presentation')) return { formatDuration: hours => hours === 1 ? '1 hour' : `${hours} hours` };
     throw Error(`Unexpected dependency ${name}`);
   };
   new Function('React', 'require', 'module', 'exports', compiled)(React, mocked, module, module.exports);

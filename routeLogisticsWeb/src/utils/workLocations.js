@@ -9,6 +9,10 @@ export function locationState(location, now = Date.now(), freshAfterSeconds = 30
 export function dutyLabel(member) {
   return member?.dutyStatus === 'on-duty' || member?.onDuty ? 'On duty' : 'Off duty';
 }
+export function currentOperationalPositions(locations, roster, now = Date.now(), freshAfterSeconds = 300) {
+  const onDuty = new Set((roster || []).filter(member => (member.onDuty || member.dutyStatus === 'on-duty') && member.fieldWorkEnabled !== false && member.availability?.fieldWorkEnabled !== false).map(member => member.memberId || member.id));
+  return (locations || []).filter(location => onDuty.has(location.memberId) && locationState(location, now, freshAfterSeconds) === 'live');
+}
 export function distanceMeters(a, b) {
   if (![a?.lat, a?.lng, b?.lat, b?.lng].every(Number.isFinite) || [a.lat,b.lat].some(value => Math.abs(value) > 90) || [a.lng,b.lng].some(value => Math.abs(value) > 180)) return null;
   const radians = value => value * Math.PI / 180, dLat = radians(b.lat-a.lat), dLng = radians(b.lng-a.lng);

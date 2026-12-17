@@ -33,7 +33,7 @@ const importer = name => {
   if (name.endsWith('/workspaceQueryPolicy')) return { workspaceAccessError: error => error?.code === 'permission-denied' };
   if (name.endsWith('/utils/jobExceptions')) return shared;
   if (name.endsWith('/utils/dispatch')) return { STATUS_COLORS: { scheduled: 'blue', 'in-progress': 'orange', completed: 'green' }, scheduleWarning: () => '', jobPosition: () => null, jobAddress: () => '' };
-  if (name.endsWith('/utils/workLocations')) return { LOCATION_LABELS: {}, locationState: () => '', nearestOnDuty: () => [] };
+  if (name.endsWith('/utils/workLocations')) return { LOCATION_LABELS: {}, locationState: () => '', nearestOnDuty: () => [], currentOperationalPositions: () => [] };
   if (name.endsWith('/utils/routePlanning')) return { googleNavigation: () => '' };
   if (name.endsWith('/utils/dispatchMap')) return { addressKey: String, mapPoint: () => null, createDispatchAddressResolver: () => ({ snapshot: () => ({ pending: 0, failed: 0 }) }) };
   if (name.endsWith('/services/maps')) return { loadMaps: async () => { throw Error('No provider calls are allowed.'); } };

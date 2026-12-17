@@ -31,6 +31,8 @@ import { workspaceAccessError } from '../services/workspaceQueryPolicy';
 import InquiryWorkspace from '../components/InquiryWorkspace';
 import CustomerLifecycleControl from '../components/CustomerLifecycleControl';
 import PropertyProfile from '../components/PropertyProfile';
+import ServicePropertyDirectory from '../components/ServicePropertyDirectory';
+import { readWorkspace } from '../services/workspaceApi';
 import { lifecycleLabel } from '../services/inquiryService';
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../services/firebase';
@@ -116,6 +118,8 @@ const CustomerManagementPage = () => {
   const [detailTab, setDetailTab] = useState('Overview');
   const detailScroll = useRef(null);
   const [selectedCustomer, setSelectedCustomer] = useState(null);
+  const [selectedPropertyId, setSelectedPropertyId] = useState('');
+  const activityQuery = useWorkspaceQuery(['customer-activity', selectedCustomer?.id || null], () => readWorkspace('customerActivity', { customerId: selectedCustomer.id }), { enabled: showViewModal && !!selectedCustomer?.id });
   const emptyStats = {
     totalCustomers: 0,
     activeCustomers: 0,
@@ -330,6 +334,7 @@ const CustomerManagementPage = () => {
   const openViewModal = (customer) => {
     setDetailTab('Overview');
     setSelectedCustomer(customer);
+    setSelectedPropertyId('');
     setShowViewModal(true);
   };
   const closeCustomerView = async () => { if (await confirmDiscard()) { setShowViewModal(false); setSelectedCustomer(null); } };
@@ -920,20 +925,7 @@ const CustomerManagementPage = () => {
               <nav role="tablist" aria-label="Customer detail sections" className="flex shrink-0 gap-1 overflow-x-auto border-b px-3 py-2 sm:px-5">{['Overview','Properties','Communications','Administration'].map(name=><button key={name} role="tab" type="button" aria-selected={detailTab===name} tabIndex={detailTab===name?0:-1} onClick={()=>{setDetailTab(name);if(detailScroll.current)detailScroll.current.scrollTop=0;}} onKeyDown={event=>{const tabs=['Overview','Properties','Communications','Administration'];const index=tabs.indexOf(detailTab);const next=event.key==='ArrowRight'?(index+1)%tabs.length:event.key==='ArrowLeft'?(index+tabs.length-1)%tabs.length:-1;if(next>=0){event.preventDefault();setDetailTab(tabs[next]);if(detailScroll.current)detailScroll.current.scrollTop=0;event.currentTarget.parentElement?.querySelectorAll('[role="tab"]')[next]?.focus();}}} className={`shrink-0 rounded px-3 py-2 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600 ${detailTab===name?'bg-primary-700 text-white':'text-gray-700 hover:bg-gray-100'}`}>{name}</button>)}</nav>
               <div ref={detailScroll} role="tabpanel" aria-label={`${detailTab} customer details`} className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
               <div className={detailTab==='Overview'?'space-y-4':'hidden'}>
-                <div className="flex items-center">
-                  <div className="flex-shrink-0 h-12 w-12">
-                    <div className="h-12 w-12 rounded-full bg-gray-300 flex items-center justify-center">
-                      <span className="text-lg font-medium text-gray-700">
-                        {selectedCustomer.name?.charAt(0)?.toUpperCase() || '?'}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="ml-4">
-                    <h4 className="text-lg font-medium text-gray-900">{selectedCustomer.name || 'Name not provided'}</h4>
-                    <p className="text-xs font-medium text-primary-800">{lifecycleLabel(selectedCustomer)}</p>
-                    <p className="text-sm text-gray-500">Customer since {formatDate(selectedCustomer.createdAt)}</p>
-                  </div>
-                </div>
+                <p className="text-sm text-gray-500">Customer since {formatDate(selectedCustomer.createdAt)}</p>
                 
                 <div className="border-t pt-4">
                   <dl className="space-y-3">
@@ -956,8 +948,8 @@ const CustomerManagementPage = () => {
                     </div>
                     <div className="grid gap-3 sm:grid-cols-3">
                       <div><dt className="text-sm font-medium text-gray-500">Service properties</dt><dd className="text-sm text-gray-900">{selectedCustomer.propertySummary?.count ?? 'Unavailable'}</dd></div>
-                      <div><dt className="text-sm font-medium text-gray-500">Recorded jobs</dt><dd className="text-sm text-gray-900">{selectedCustomer.totalJobs ?? 'Unavailable'}</dd></div>
-                      <div><dt className="text-sm font-medium text-gray-500">Last service</dt><dd className="text-sm text-gray-900">{selectedCustomer.lastServiceDate ? formatDate(selectedCustomer.lastServiceDate) : 'No date recorded'}</dd></div>
+                      <div><dt className="text-sm font-medium text-gray-500">Recorded appointments</dt><dd className="text-sm text-gray-900">{activityQuery.data?.activity ? activityQuery.data.activity.appointmentCount : activityQuery.isPending ? 'Loading…' : 'Unavailable'}</dd></div>
+                      <div><dt className="text-sm font-medium text-gray-500">Last completed service</dt><dd className="text-sm text-gray-900">{activityQuery.data?.activity ? activityQuery.data.activity.lastServiceDate ? formatDate(activityQuery.data.activity.lastServiceDate) : 'No completed service' : activityQuery.isPending ? 'Loading…' : 'Unavailable'}</dd></div>
                     </div>
                     <div>
                       <dt className="text-sm font-medium text-gray-500">Archive status</dt>
@@ -980,7 +972,7 @@ const CustomerManagementPage = () => {
                   </dl>
                 </div>
               </div>
-              <div className={detailTab==='Properties'?'space-y-3':'hidden'}><p className="text-sm font-medium text-gray-700">{selectedCustomer.name || 'Customer'} · {selectedCustomer.propertySummary?.count ?? '—'} saved service properties</p><PropertyProfile customerId={selectedCustomer.id} canManage={can('customers.manage')} /></div>
+              <div className={detailTab==='Properties'?'space-y-3':'hidden'}><p className="text-sm font-medium text-gray-700">{selectedCustomer.propertySummary?.count ?? '—'} saved service properties</p><ServicePropertyDirectory customerId={selectedCustomer.id} value={selectedPropertyId} onSelect={property=>setSelectedPropertyId(property?.id || '')} allowEditing={can('customers.manage')} autoSelectDefault /><PropertyProfile customerId={selectedCustomer.id} propertyId={selectedPropertyId || undefined} selectionManaged canManage={can('customers.manage')} /></div>
               <div className={detailTab==='Communications'?'space-y-4':'hidden'}>{canManage() && <><p className="text-sm text-gray-700">Invoice reminder email consent: <strong>{selectedCustomer.emailConsent === true ? 'Recorded' : 'Not recorded'}</strong>. Change this in Edit Customer.</p><CustomerSmsConsent key={selectedCustomer.id} customer={selectedCustomer} /><CustomerPortalAccess key={`portal-${selectedCustomer.id}`} customer={selectedCustomer} /></>}{!canManage() && <p className="text-sm text-gray-600">Communication settings require customer management access.</p>}</div>
               <div className={detailTab==='Administration'?'space-y-4':'hidden'}>{can('customers.manage') && <CustomerLifecycleControl key={selectedCustomer.id} customer={selectedCustomer} onSaved={retainCustomer} />}</div>
               </div>

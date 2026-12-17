@@ -21,6 +21,7 @@ import NoteVisibilityBadge from './NoteVisibilityBadge';
 import { useConfirm } from './ConfirmProvider';
 import { callWorkspace } from '../services/workspaceApi';
 import { useWorkspaceQuery } from '../hooks/useWorkspaceQuery';
+import { formatDuration } from '../utils/presentation';
 
 const todayStr = () => {
   const d = new Date();
@@ -254,7 +255,7 @@ const JobFormModal = ({ customers, defaults, job: initialJob, onClose, onCreated
     if (scheduleChanged) {
       const oldTechnician = originalTechnicianName.current || job.assignedToName || (job.assignedTo ? 'Assigned technician' : 'Unassigned');
       const newTechnician = form.assignedTo ? (form.assignedTo === job.assignedTo ? oldTechnician : selectedTechnicianName || 'Selected technician') : 'Unassigned';
-      const accepted = await confirm({ title: 'Confirm appointment change', tone: 'primary', confirmText: 'Save appointment change', message: `Current: ${job.date} at ${job.time || 'time not set'} · ${oldTechnician}. Proposed: ${form.date} at ${form.time} · ${newTechnician}. Duration: ${duration} hour(s).${reason.trim() ? ` Note: ${reason.trim()}` : ''} Availability and eligibility will be checked again before saving.` });
+      const accepted = await confirm({ title: 'Confirm appointment change', tone: 'primary', confirmText: 'Save appointment change', message: `Current: ${job.date} at ${job.time || 'time not set'} · ${oldTechnician}. Proposed: ${form.date} at ${form.time} · ${newTechnician}. Duration: ${formatDuration(duration)}.${reason.trim() ? ` Note: ${reason.trim()}` : ''} Availability and eligibility will be checked again before saving.` });
       if (!accepted) { savingRef.current = false; return; }
     }
     setSaving(true);

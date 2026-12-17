@@ -23,6 +23,7 @@ import { useWorkspaceQuery } from '../hooks/useWorkspaceQuery';
 import { workspaceAccessError } from '../services/workspaceQueryPolicy';
 import { formatPhone, displayPhone } from '../utils/format';
 import { technicianDisplayName } from '../utils/technicianDisplayName';
+import { teamCounts } from '../utils/teamCounts';
 
 const companyForm = (company = {}) => ({
   name: company.name || '', description: company.description || '', address: company.address || '', city: company.city || '', state: company.state || '', zipCode: company.zipCode || '',
@@ -431,7 +432,7 @@ const CompanySetupForm = () => {
           <div className="space-y-4">
             <div>
               <h3 className="text-lg font-medium text-gray-900 mb-2">Team Members</h3>
-              <p className="mb-3 text-sm text-gray-600">{teamMembers.length} listed membership records, including the owner when present · {teamMembers.filter(member => member.status === 'pending').length} pending invitations</p>
+              <p className="mb-3 text-sm text-gray-600">{teamCounts(teamMembers, company?.ownerId).staff} staff members · {teamCounts(teamMembers, company?.ownerId).owners} company owner · {teamCounts(teamMembers, company?.ownerId).pending} pending invitations</p>
               <p className="text-sm text-gray-600 mb-4">
                 Invite team members to join your company. They'll be able to access jobs and customers.
               </p>

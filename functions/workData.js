@@ -14,6 +14,7 @@ const { alertsForJob, propertyIdForJob, missingCriticalAcknowledgments } = requi
 const { requireTechnicianOnDuty } = require('./shared/workDuty');
 const { prepareAppointmentLinks, commitAppointmentLinks } = require('./appointmentLinks');
 const { summarizeManagementAttention, billableCompletedJob, activeInvoiceJobIds } = require('./shared/managementAttention');
+const { summarizeCustomerActivity } = require('./shared/customerActivity');
 const { checkCompanyCreation, recordCompanyCreation } = require('./companyRegistration');
 const { BUILTINS, relevantBuiltinTemplates } = require('./serviceForms');
 
@@ -110,6 +111,14 @@ function workDataHandlers(db, config = {}) {
         const rows = await scoped(db, 'customers', scope).select('isActive', 'status', 'deletedAt').get();
         const active = rows.docs.filter(row => row.get('isActive') !== false && !row.get('deletedAt') && !['inactive', 'deleted', 'archived'].includes(row.get('status'))).length;
         return { stats: { totalCustomers: rows.size, activeCustomers: active, inactiveCustomers: rows.size - active } };
+      }
+      if (resource === 'customerActivity') {
+        if (!hasCapability(scope.role, 'customers.read') || scope.role === 'technician') throw new HttpsError('permission-denied', 'Customer activity access is required.');
+        const customerId = documentId(data.customerId, 'customer');
+        const customer = await db.doc(`customers/${customerId}`).get();
+        if (!customer.exists || !customerInScope(customer, scope)) throw new HttpsError('permission-denied', 'Customer unavailable.');
+        const rows = await scoped(db, 'jobs', scope).where('customerId', '==', customerId).select('status', 'date', 'deletedAt').get();
+        return { activity: summarizeCustomerActivity(rows.docs.map(row => row.data())) };
       }
       if (resource === 'managementAttention') {
         if (!hasCapability(scope.role, 'dispatch.manage')) throw new HttpsError('permission-denied', 'Management attention access is required.');

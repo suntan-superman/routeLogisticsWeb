@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { locationState, dutyLabel, nearestOnDuty, distanceMeters } from './workLocations.js';
+import { locationState, dutyLabel, nearestOnDuty, distanceMeters, currentOperationalPositions } from './workLocations.js';
 const now = Date.parse('2026-11-13T20:00:00Z');
 const fix = overrides => ({ lat:35, lng:-119, accuracy:10, capturedAt:new Date(now-60000).toISOString(), sharing:true, state:'live', ...overrides });
 test('GPS freshness follows owner cadence and never implies shift availability', () => {
@@ -28,4 +28,9 @@ test('office-only staff are excluded from assignment recommendations even when o
   const person = { onDuty: true, location: fix() };
   const roster = [{ ...person, memberId: 'office-owner', fieldWorkEnabled: false }, { ...person, memberId: 'office-manager', availability: { fieldWorkEnabled: false } }, { ...person, memberId: 'field-manager', fieldWorkEnabled: true }];
   assert.deepEqual(nearestOnDuty(roster, { lat: 35, lng: -119 }, now).map(row => row.memberId), ['field-manager']);
+});
+test('operational map excludes off-duty and historical fixes while retaining current on-duty technicians', () => {
+  const locations = [{ memberId: 'working', ...fix() }, { memberId: 'off', ...fix() }, { memberId: 'stale', ...fix({ capturedAt: new Date(now - 900000).toISOString() }) }, { memberId: 'office', ...fix() }];
+  const roster = [{ memberId: 'working', dutyStatus: 'on-duty' }, { memberId: 'off', dutyStatus: 'off-duty' }, { memberId: 'stale', dutyStatus: 'on-duty' }, { memberId: 'office', dutyStatus: 'on-duty', fieldWorkEnabled: false }];
+  assert.deepEqual(currentOperationalPositions(locations, roster, now, 300).map(row => row.memberId), ['working']);
 });

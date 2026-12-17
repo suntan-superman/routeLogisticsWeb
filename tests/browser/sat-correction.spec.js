@@ -13,9 +13,13 @@ test('PW-SAT-01 customer detail tabs keep customer and property context visible'
   await expect(tabs.getByRole('tab')).toHaveCount(4);
   await expect(detail.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
   await expect(detail.getByText('Customer address (separate from service properties)')).toBeVisible();
+  await expect(detail.getByText('Recorded appointments')).toBeVisible();
+  await expect(detail.locator('dt', { hasText: 'Recorded appointments' }).locator('xpath=following-sibling::dd')).toHaveText('2');
+  await expect(detail.locator('dt', { hasText: 'Last completed service' }).locator('xpath=following-sibling::dd')).not.toHaveText(/Loading|Unavailable|No completed service/);
 
   await tabs.getByRole('tab', { name: 'Properties' }).click();
   await expect(detail.getByText(/saved service properties/)).toBeVisible();
+  await expect(detail.getByRole('button', { name: /Add service property/i })).toBeVisible();
   const panel = detail.getByRole('tabpanel', { name: 'Properties customer details' });
   await panel.evaluate(element => { element.scrollTop = element.scrollHeight; });
   await expect(detail.locator('h3').first()).toBeVisible();
@@ -26,6 +30,7 @@ test('PW-SAT-01 customer detail tabs keep customer and property context visible'
   await expect(detail.getByText(/Invoice reminder email consent:/)).toBeVisible();
   await tabs.getByRole('tab', { name: 'Administration' }).click();
   await expect(detail.getByText(/Customer lifecycle/)).toBeVisible();
+  await expect(detail.getByRole('button', { name: /Add service property/i, includeHidden: true })).toBeHidden();
   await tabs.getByRole('tab', { name: 'Administration' }).press('ArrowRight');
   await expect(tabs.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
   await detail.getByRole('button', { name: 'Close', exact: true }).last().click();

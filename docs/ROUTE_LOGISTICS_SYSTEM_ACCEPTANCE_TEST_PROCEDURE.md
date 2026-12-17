@@ -1,5 +1,7 @@
 # Route Logistics system acceptance test procedure
 
+**Acceptance update, December 17:** The owner accepted targeted iOS and Android version 1.0.4 (7) corrections and two further completed service visits. See [Correction release 2](ROUTE_LOGISTICS_SAT_CORRECTION_RELEASE_2_2026-12-17.md) and the [execution checklist](ROUTE_LOGISTICS_ACCEPTANCE_TEST_EXECUTION_CHECKLIST.md) for evidence and open formal cases. The procedure and case identifiers below remain unchanged.
+
 **Procedure version:** December 16, 2026. **Purpose:** manual signoff for a controlled pest-control pilot and product demonstration. This is a procedure, not a record of completed tests. Record the installed web commit/deploy and each device's app version/build before execution. Use only authorized synthetic production fixtures; never enter real customer contact details or use real payment methods. See the [execution checklist](ROUTE_LOGISTICS_ACCEPTANCE_TEST_EXECUTION_CHECKLIST.md), [release smoke](ROUTE_LOGISTICS_RELEASE_SMOKE_TEST.md), and [pest-control demonstration](ROUTE_LOGISTICS_PEST_CONTROL_CUSTOMER_DEMO.md).
 
 ## Verified baseline and boundaries

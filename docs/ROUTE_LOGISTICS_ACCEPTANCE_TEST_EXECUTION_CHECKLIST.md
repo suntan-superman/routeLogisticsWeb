@@ -1,5 +1,9 @@
 # Route Logistics acceptance execution checklist
 
+## December 17 correction release 2 acceptance evidence
+
+The owner accepted mobile version **1.0.4 (7)** on iOS and Android for RL-SAT-015 through RL-SAT-020 and completed two additional service appointments on those devices. The production web application showed both completed appointments and their correct customer prices. The eight web follow-ups are tracked in [Correction release 2](ROUTE_LOGISTICS_SAT_CORRECTION_RELEASE_2_2026-12-17.md). These observations cover the exercised scenarios and should be reused during formal signoff; they do not mark an entire case complete where other required steps remain. The case register below remains open for reconciliation.
+
 ## December 17 owner session observations
 
 The owner confirmed residential and commercial workflows across production web, iOS, and Android, including OTP sign-in; customer and multiple-property reads; calendar and dispatch navigation; assignment and rescheduling; web-to-mobile synchronization; off-duty restrictions and shift start/end; technician GPS reporting; checklists, notes, camera and gallery photographs; job completion and mobile-to-web synchronization; invoice preview and draft creation. These are **owner-observed PASS for the exercised scenarios only**. They do not constitute execution of every step or platform in the formal case register below. The 21 presentation and usability findings and targeted regression steps are tracked in [System acceptance correction release 1](ROUTE_LOGISTICS_SAT_CORRECTION_RELEASE_2026-12-17.md). Preserve the blank case cells until each formal case is run and evidenced.

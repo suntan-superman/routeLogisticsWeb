@@ -4,6 +4,7 @@ import SelectControl from './SelectControl';
 import TimeSelect from './TimeSelect';
 import { callWorkspace } from '../services/workspaceApi';
 import { technicianDisplayName } from '../utils/technicianDisplayName';
+import { formatDuration } from '../utils/presentation';
 
 export default function DispatchAppointmentChange({ job, team, companyId, initialMemberId, onClose, onSaved }) {
   const [memberId, setMemberId] = useState(initialMemberId ?? job.assignedTo ?? '');
@@ -59,7 +60,7 @@ export default function DispatchAppointmentChange({ job, team, companyId, initia
       <div className="mt-4 grid gap-2 rounded-lg border bg-gray-50 p-3 text-sm sm:grid-cols-2">
         <div><strong>Current</strong><p>{job.date} at {job.time || 'time not set'}</p><p>{oldName}</p></div>
         <div><strong>Proposed</strong><p>{date || 'Choose date'} at {time || 'choose time'}</p><p>{newName}</p></div>
-        <p className="sm:col-span-2">Duration remains {duration} hour(s). Existing visit evidence and history are retained.</p>
+        <p className="sm:col-span-2">Duration remains {formatDuration(duration)}. Existing visit evidence and history are retained.</p>
       </div>
       {!['service', 'estimate_visit'].includes(job.appointmentKind) && <label className="mt-4 block text-sm font-medium">Appointment kind<SelectControl aria-label="Appointment kind" className="input-field mt-1 w-full" value={kind} disabled={busy} onChange={event => setKind(event.target.value)}><option value="">Choose classification…</option><option value="service">Service job</option><option value="estimate_visit">Estimate visit</option></SelectControl><span className="mt-1 block text-xs text-amber-800">This legacy job has no valid classification. Select its original purpose before saving.</span></label>}
       <div className="mt-4 grid gap-3 sm:grid-cols-2">

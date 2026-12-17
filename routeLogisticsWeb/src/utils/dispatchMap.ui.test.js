@@ -149,6 +149,19 @@ test('job details open immediately in a scrolling drawer, preserve photos and re
   assert.equal(dialogs().length, 0); assert.equal(document.body.style.overflow, 'auto'); assert.deepEqual(focusCalls.at(-1), ['trigger', { preventScroll: true }]);
 });
 
+test('application fullscreen keeps map markers and job details together without a second map', async () => {
+  await render(); await press('Show dispatch map');
+  assert.equal(mapRows.length, 1); assert.equal(mapRows[0].options.fullscreenControl, false);
+  await act(async () => mappedJobs()[0].listeners.get('click')()); await settle();
+  await press('Fullscreen map');
+  assert.equal(dialogs().length, 1); assert.equal(dialogs()[0].props['aria-modal'], 'false');
+  assert.ok(buttons('Exit fullscreen')[0]); assert.match(content(), /First · Inspection/);
+  await act(async () => mappedJobs()[1].listeners.get('click')()); await settle();
+  assert.match(content(), /Second · Inspection/); assert.equal(mapRows.length, 1);
+  await press('× Close'); assert.equal(dialogs().length, 0); assert.ok(buttons('Exit fullscreen')[0]);
+  await press('Exit fullscreen'); assert.equal(buttons('Exit fullscreen').length, 0); assert.equal(mapRows.length, 1);
+});
+
 test('map marker opens the same drawer; backdrop closes it and nested confirmation owns Escape', async () => {
   await render(); await press('Show dispatch map'); const marker = mappedJobs()[0];
   await act(async () => marker.listeners.get('click')()); await settle(); assert.equal(dialogs().length, 1);

@@ -59,6 +59,18 @@ test('manager gets invoice balances but no private job history or company accoun
   assert.equal((await work.read(request('technician', { resource: 'company' }))).company.services[0], 'Service');
   for (const role of ['owner', 'admin']) assert.equal((await work.read(request(role, { resource: 'jobs', id: 'access-job' }))).job.totalCost, 150);
 });
+test('customer activity uses retained tenant jobs across properties and denies other tenants and technicians', async () => {
+  await db.doc('jobs/access-completed-activity').set({ companyId: 'access-co', userId: 'access-owner', customerId: 'access-customer', servicePropertyId: 'second-property', status: 'completed', date: '2026-12-17' });
+  await db.doc('jobs/access-deleted-activity').set({ companyId: 'access-co', customerId: 'access-customer', status: 'completed', date: '2026-12-20', deletedAt: '2026-12-21' });
+  await db.doc('customers/access-empty-customer').set({ companyId: 'access-co', name: 'No visits' });
+  await db.doc('customers/access-other-customer').set({ companyId: 'other-co', name: 'Other tenant' });
+  for (const role of ['owner', 'admin', 'manager']) {
+    assert.deepEqual((await work.read(request(role, { resource: 'customerActivity', customerId: 'access-customer' }))).activity, { appointmentCount: 3, lastServiceDate: '2026-12-17' });
+    assert.deepEqual((await work.read(request(role, { resource: 'customerActivity', customerId: 'access-empty-customer' }))).activity, { appointmentCount: 0, lastServiceDate: '' });
+    await assert.rejects(work.read(request(role, { resource: 'customerActivity', customerId: 'access-other-customer' })), { code: 'permission-denied' });
+  }
+  await assert.rejects(work.read(request('technician', { resource: 'customerActivity', customerId: 'access-customer' })), { code: 'permission-denied' });
+});
 test('pending, removed, inactive, unverified and stale role claims fail closed', async () => {
   for (const status of ['pending', 'removed', 'inactive']) {
     await db.doc('teamMembers/access-technician').update({ status });

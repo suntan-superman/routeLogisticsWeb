@@ -10,18 +10,18 @@ const categories = [['exterior', 'Property exterior'], ['entrance', 'Entrance or
 const button = 'rounded-lg border border-primary-600 px-3 py-2 text-sm text-primary-700 hover:bg-primary-50 disabled:opacity-50';
 const fileBase64 = blob => new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(',')[1]); reader.onerror = reject; reader.readAsDataURL(blob); });
 
-export default function PropertyProfile({ customerId, propertyId, jobId, jobStatus, jobUpdatedAt, active = true, canManage = false, onSectionChange }) {
+export default function PropertyProfile({ customerId, propertyId, jobId, jobStatus, jobUpdatedAt, active = true, canManage = false, onSectionChange, selectionManaged = false }) {
   const [properties, setProperties] = useState([]), [selected, setSelected] = useState(propertyId || ''), [tab, setTab] = useState('Overview');
   const [overview, setOverview] = useState(null), [rows, setRows] = useState([]), [next, setNext] = useState(null), [sourcePhotos, setSourcePhotos] = useState([]);
   const [category, setCategory] = useState('exterior'), [caption, setCaption] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState(''), [status, setStatus] = useState('');
   const requestSequence = useRef(0);
   useEffect(() => { setSelected(propertyId || ''); setProperties([]); setOverview(null); }, [customerId, propertyId]);
   useEffect(() => {
-    if (!customerId || propertyId || !canManage) return;
+    if (!customerId || propertyId || selectionManaged || !canManage) return;
     let live = true;
     manageInquiry('properties', { customerId }).then(result => { if (live) { setProperties(result.properties || []); setSelected(current => current || result.properties?.[0]?.id || ''); } }).catch(failure => { if (live) setError(failure.message); });
     return () => { live = false; };
-  }, [customerId, propertyId, canManage]);
+  }, [customerId, propertyId, canManage, selectionManaged]);
   const request = (action, values = {}) => callWorkspace('rlPropertyProfile', { action, customerId, propertyId: selected, ...(jobId ? { jobId } : {}), ...values });
   const load = async (target = tab, cursor = null) => {
     if (!selected) return;

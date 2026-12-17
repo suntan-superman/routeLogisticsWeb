@@ -48,7 +48,7 @@ Results are recorded from this release source and do not substitute for physical
 
 ## Production and data preservation
 
-Production commit, Netlify deployment ID, and `rlReadWorkspace` revision will be entered after deployment. The only backend source change is the management-attention job projection. No financial records or existing demonstration jobs are modified by this release.
+The correction source commit is `589c3f04466cecc67cf221d04ef77262ab7fac22`. Netlify production deployment `6b244f9b3f924c9644163e5f` reached `ready` with that source commit. The production site and the immutable deploy URL both served `/assets/index-BJmhmGOl.js`; `/`, `/jobs`, `/customers`, `/dispatch`, `/calendar`, and `/login` each returned HTTP 200. Firebase deployed only `routelogistics:rlReadWorkspace` in `us-central1`, from revision `rlreadworkspace-00021-xif` to `rlreadworkspace-00022-big`; Cloud Run routes 100% to the new revision. No rules, indexes, or other Functions were deployed. The only backend source change is the management-attention job projection. No financial records or existing demonstration jobs were modified by this release.
 
 A read-only production query of Bakersfield Pest Control — Demo on December 17 returned **7 customers, 8 saved service properties, 3 active technician memberships, 15 jobs, 6 completed, 9 other jobs, $650 total completed job value, 5 completed jobs absent from non-void invoices, 3 draft invoices, and 0 on-duty members**. These match the brief's expected counts. The query emitted only aggregate numbers, no customer identities or addresses.
 

@@ -1,5 +1,19 @@
 # Route Logistics acceptance execution checklist
 
+## December 17 formal-case reconciliation
+
+The owner confirmed all eight Correction Release 2 web checks and the accepted iOS/Android 1.0.4 (7) scenarios. The [55-case reconciliation](ROUTE_LOGISTICS_SYSTEM_ACCEPTANCE_RECONCILIATION_2026-12-17.md) records each case's criteria, owner and automated evidence, remaining steps, and current status. The [short remaining-owner checklist](ROUTE_LOGISTICS_REMAINING_OWNER_ACCEPTANCE_CHECKLIST.md) groups only unverified steps. This interim status does not fill platform-specific formal result cells below; enter those results with the actual device/build and sanitized evidence when each remaining criterion is run.
+
+| Interim status | IDs | Count |
+| --- | --- | ---: |
+| PASS — owner verified | M04, M06, M07, X04, X06 | 5 |
+| PASS — automated verification sufficient for stated criterion | W22, S03, S04, S05 | 4 |
+| PENDING — no owner case execution | W07, W12, W20, M02, M14, X07, X08 | 7 |
+| PARTIAL — accepted steps retained; named criteria remain | W01–W06, W08–W11, W13–W19, W21, W23–W24; M01, M03, M05, M08–M13, M15; X01–X03, X05, X09–X10; S01–S02, S06 | 39 |
+| BLOCKED / NOT APPLICABLE | None currently justified | 0 |
+
+**Release baseline:** source `fb3e4af` is live on Netlify `6b2468785d1ef604e770d798`; `rlReadWorkspace` is `rlreadworkspace-00023-seq`; both accepted mobile builds are 1.0.4 (7). Documentation-only commit `ea009bf` did not replace the ready application deployment.
+
 ## December 17 correction release 2 acceptance evidence
 
 The owner accepted mobile version **1.0.4 (7)** on iOS and Android for RL-SAT-015 through RL-SAT-020 and completed two additional service appointments on those devices. The production web application showed both completed appointments and their correct customer prices. The eight web follow-ups are tracked in [Correction release 2](ROUTE_LOGISTICS_SAT_CORRECTION_RELEASE_2_2026-12-17.md). These observations cover the exercised scenarios and should be reused during formal signoff; they do not mark an entire case complete where other required steps remain. The case register below remains open for reconciliation.

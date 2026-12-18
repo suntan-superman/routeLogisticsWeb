@@ -45,7 +45,14 @@ export default function LoginScreen({ navigation }) {
         if (!result.success) throw new Error(result.error?.message || 'Unable to sign in.');
         setPassword(''); setCode('');
       }
-    } catch (failure) { setError(failure.code === 'functions/internal' ? 'Sign-in is temporarily unavailable. Please try again.' : failure.message || 'Unable to sign in.'); }
+    } catch (failure) {
+      const connectionFailed = ['functions/deadline-exceeded', 'functions/unavailable', 'auth/network-request-failed'].includes(failure.code);
+      setError(connectionFailed && mode === 'code' && !challenge
+        ? 'The sign-in service did not respond. Check your connection or try Wi-Fi, then request a new code. Use only the newest code emailed to you.'
+        : connectionFailed && mode === 'code'
+          ? 'Sign-in timed out. Check your connection and retry. If the code was used, request a new one.'
+          : failure.code === 'functions/internal' ? 'Sign-in is temporarily unavailable. Please try again.' : failure.message || 'Unable to sign in.');
+    }
     finally { setBusy(false); }
   };
   const remaining = Math.max(0, Math.ceil((resendAt - clock) / 1000));

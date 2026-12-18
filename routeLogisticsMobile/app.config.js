@@ -39,7 +39,7 @@ export default ({ config }) => ({
     }
   },
   android: {
-    versionCode: 8,
+    versionCode: 9,
     config: { ...config.android?.config, ...getNativeMapsConfig().android },
     // Public Firebase client registration for native FCM; no Admin credentials.
     googleServicesFile: "./google-services.json",

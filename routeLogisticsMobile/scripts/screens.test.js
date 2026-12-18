@@ -224,6 +224,20 @@ test('mobile code sign-in calls the existing challenge flow and never saves code
   assert.deepEqual(verified, [['c'.repeat(48), '123456']]); assert.equal(stored.size, 0);
   await unmount(tree);
 });
+test('a timed-out code request gives actionable guidance without claiming a code was issued', async () => {
+  account();
+  currentAuth.requestStaffCode = async () => { throw Object.assign(new Error('deadline-exceeded'), { code: 'functions/deadline-exceeded' }); };
+  const tree = await render('screens/LoginScreen.js');
+  const tab = tree.root.findAll(node => node.type === 'Pressable' && node.props.accessibilityRole === 'tab')[1];
+  await act(async () => tab.props.onPress());
+  const email = tree.root.findAll(node => node.type === 'TextInput' && node.props.accessibilityLabel === 'Email address')[0];
+  await act(async () => email.props.onChangeText('luis@example.com'));
+  await press(tree, 'Email a sign-in code');
+  assert.match(textOf(tree), /did not respond.*Check your connection.*newest code/i);
+  assert.doesNotMatch(textOf(tree), /deadline-exceeded/);
+  assert.equal(tree.root.findAll(node => node.type === 'TextInput' && node.props.accessibilityLabel === 'Six-digit sign-in code').length, 0);
+  await unmount(tree);
+});
 
 test('mobile signup link routes through choices, preserves legal links, and Android Back returns through the signup stack', async () => {
   account(); currentAuth.isAuthenticated = false; currentAuth.permissions = { canAccess: false };

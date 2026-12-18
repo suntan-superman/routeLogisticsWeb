@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /platform-admin
+Disallow: /portal
+Disallow: /login
+Disallow: /signup
+Disallow: /accept-invite
+Sitemap: https://route-logistics.com/sitemap.xml
+Sitemap: https://route-logistics.com/compare/sitemap.xml

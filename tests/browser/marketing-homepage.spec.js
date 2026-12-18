@@ -62,3 +62,24 @@ test('PW-MARKETING-03 small crew guide is discoverable, indexable and linked fro
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
   }
 });
+
+test('PW-MARKETING-04 GorillaDesk comparison is indexable, sourced and usable on mobile', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('navigation', { name: 'Resource links' }).getByRole('link', { name: 'GorillaDesk comparison' })).toHaveAttribute('href', '/compare/gorilladesk-alternative/');
+  const response = await page.goto('/compare/gorilladesk-alternative/');
+  expect(response.status()).toBe(200);
+  await expect(page.getByRole('heading', { level: 1, name: 'Looking for a GorillaDesk alternative?' })).toBeVisible();
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://route-logistics.com/compare/gorilladesk-alternative/');
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /index,follow/);
+  const graph = JSON.parse(await page.locator('script[type="application/ld+json"]').textContent());
+  expect(graph['@graph'].map(item => item['@type'])).toEqual(['BreadcrumbList', 'WebPage']);
+  await expect(page.getByRole('region', { name: 'Product feature comparison' }).locator('table')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Request a Route Logistics demo' }).first()).toHaveAttribute('href', /^mailto:notifications@worksidesoftware\.com/);
+  await expect(page.getByRole('link', { name: 'GorillaDesk official pricing, feature details and migration FAQ' })).toHaveAttribute('href', 'https://gorilladesk.com/pricing/');
+  expect(await (await page.request.get('/compare/sitemap.xml')).text()).toContain('https://route-logistics.com/compare/gorilladesk-alternative/');
+  expect(await (await page.request.get('/robots.txt')).text()).toContain('Sitemap: https://route-logistics.com/compare/sitemap.xml');
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+  }
+});

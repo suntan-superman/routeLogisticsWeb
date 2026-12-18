@@ -18,6 +18,7 @@
     '/articles/reduce-drive-time-between-service-appointments',
     '/articles/reduce-missed-field-service-appointments',
     '/articles/manage-recurring-pest-control-appointments',
+    '/compare/gorilladesk-alternative',
     '/signup',
   ]);
   const PRIVATE_QUERY_KEYS = new Set([
@@ -148,6 +149,14 @@
         page_location: pageLocation(route.pathname),
         page_referrer: lastPageLocation || safeReferrer(),
         cta_location: placement,
+      });
+      return true;
+    }
+    if (name === 'demo_cta_click') {
+      window.gtag('event', name, {
+        page_path: route.pathname,
+        page_location: pageLocation(route.pathname),
+        cta_location: 'content',
       });
       return true;
     }
@@ -304,6 +313,10 @@
     if (!route.eligible || !consent?.analytics) return;
     const anchor = event.target.closest('a[href]');
     if (!anchor) return;
+    if (route.pathname === '/compare/gorilladesk-alternative' && anchor.matches('[data-demo-cta]')) {
+      safeEvent('demo_cta_click');
+      return;
+    }
     let url;
     try { url = new URL(anchor.href, window.location.origin); } catch { return; }
     if (url.origin !== window.location.origin) return;

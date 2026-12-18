@@ -56,7 +56,9 @@
   from = "/robots.txt"
   to = "https://us-central1-mi-factotum-field-service.cloudfunctions.net/rlPublicContent?path=/robots.txt"
   status = 200
-  force = true
+  # A static marketing robots file adds the comparison sitemap; existing CMS
+  # robots behavior remains the fallback if that file is absent.
+  force = false
 
 [[headers]]
   for = "/platform-admin*"

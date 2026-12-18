@@ -18,6 +18,7 @@
     '/articles/reduce-drive-time-between-service-appointments',
     '/articles/reduce-missed-field-service-appointments',
     '/articles/manage-recurring-pest-control-appointments',
+    '/articles/how-to-price-a-pest-control-route',
     '/compare/gorilladesk-alternative',
     '/signup',
   ]);
@@ -398,6 +399,6 @@
   const manualRouting = document.currentScript?.dataset?.manualRoute === 'true';
   if (!manualRouting) {
     const path = normalizePath(window.location.pathname);
-    if (path === '/articles/what-is-field-service-management-software' || path === '/articles/field-service-estimates-how-to-write-a-quote' || path === '/articles/reduce-drive-time-between-service-appointments' || path === '/articles/reduce-missed-field-service-appointments' || path === '/articles/manage-recurring-pest-control-appointments') setRoute(path, window.location.search, { authenticated: false });
+    if (path === '/articles/what-is-field-service-management-software' || path === '/articles/field-service-estimates-how-to-write-a-quote' || path === '/articles/reduce-drive-time-between-service-appointments' || path === '/articles/reduce-missed-field-service-appointments' || path === '/articles/manage-recurring-pest-control-appointments' || path === '/articles/how-to-price-a-pest-control-route') setRoute(path, window.location.search, { authenticated: false });
   }
 })(window, document);

@@ -39,7 +39,9 @@ Focused tests cover login viewport geometry, reassignment acknowledgment, severi
 
 ## Deployment evidence
 
-Pending commit, Netlify publication, and the affected `rlEstimate` Function revision. No Firestore rule or index change is required.
+Application commit: `9a58e58ad9e2af53b01381d7307853dabc567c28` on `main`; `origin/main` matched after push. Netlify production deployment `6b2597c8da5c74a46398e7f5` reached `ready` and published that exact commit at `2026-12-18T20:30:20.788Z`. Read-only production requests to `/`, `/login`, `/estimates`, and `/customers` returned HTTP 200.
+
+The only changed backend Function, `routelogistics:rlEstimate`, deployed successfully as Cloud Run revision `rlestimate-00023-deh` in `us-central1` with 100% traffic. No Firestore rule or index change was required. The initial unprefixed Firebase filter matched no Function and deployed nothing; the successful command used the existing `routelogistics` codebase prefix.
 
 ## Owner regression checklist
 

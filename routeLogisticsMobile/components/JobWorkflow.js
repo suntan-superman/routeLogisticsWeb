@@ -124,21 +124,21 @@ export default function JobWorkflow({ job, visible = true, onClose, onChanged, o
   const contentResized = useCallback((_width, height) => {
     scrollBounds.current.content = height;
     const { viewport } = scrollBounds.current;
-    if (viewport && scrollOffset.current > Math.max(0, height - viewport)) {
+    if (!keyboardOpen && viewport && scrollOffset.current > Math.max(0, height - viewport)) {
       scrollOffset.current = Math.max(0, height - viewport);
       scrollRef.current?.scrollTo?.({ y: scrollOffset.current, animated: false });
     }
     if (pendingScroll.current) scrollToMeasured(pendingScroll.current);
-  }, [scrollToMeasured]);
+  }, [keyboardOpen, scrollToMeasured]);
   const viewportResized = useCallback(event => {
     scrollBounds.current.viewport = event?.nativeEvent?.layout?.height || 0;
     const { content, viewport } = scrollBounds.current;
-    if (content && viewport && scrollOffset.current > Math.max(0, content - viewport)) {
+    if (!keyboardOpen && content && viewport && scrollOffset.current > Math.max(0, content - viewport)) {
       scrollOffset.current = Math.max(0, content - viewport);
       scrollRef.current?.scrollTo?.({ y: scrollOffset.current, animated: false });
     }
     if (pendingScroll.current) scrollToMeasured(pendingScroll.current);
-  }, [scrollToMeasured]);
+  }, [keyboardOpen, scrollToMeasured]);
   const requestScroll = useCallback(target => {
     // A hidden stage can retain an old layout position after another stage or an
     // alert changes height. Wait for its new onLayout instead of using that y.

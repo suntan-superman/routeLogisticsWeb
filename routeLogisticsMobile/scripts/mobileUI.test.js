@@ -109,6 +109,22 @@ test('iOS uses one keyboard-inset strategy and measured focus visibility',async(
  assert.ok(scrolls.some(value=>value.y>0&&value.animated===true));assert.equal(tree.root.findByType('TextInput').props.value,'Several retained lines');
 });
 
+test('iOS completion notes remain scrollable in the native keyboard inset',async()=>{
+ native.Platform.OS='ios';const moves=[];
+ const viewport={scrollTo:options=>moves.push(options),measureInWindow:callback=>callback(0,100,390,600)};
+ const input={measureInWindow:callback=>callback(20,530,350,112)};
+ await render(UI.KeyboardAwareScrollView,{includeKeyboardOverlapPadding:false,keyboardBottomPadding:12,children:React.createElement(Glass.GlassInput,{label:'Completion notes',multiline:true,value:'Notes retained',onChangeText(){}})},{createNodeMock:element=>element.type==='ScrollView'?viewport:element.type==='TextInput'?input:null});
+ let scroll=tree.root.findByType('ScrollView');
+ await act(async()=>{scroll.props.onLayout({nativeEvent:{layout:{height:600}}});scroll.props.onContentSizeChange(390,900);tree.root.findByType('TextInput').props.onFocus({});for(const handler of keyboardHandlers.get('keyboardWillShow')||[])handler({endCoordinates:{screenY:500,height:300}});await new Promise(resolve=>setTimeout(resolve,50));});
+ scroll=tree.root.findByType('ScrollView');
+ assert.equal(scroll.props.automaticallyAdjustKeyboardInsets,true);
+ assert.ok(moves.some(value=>value.animated&&value.y>0),'the focused notes are revealed');
+ const before=moves.length;
+ await act(async()=>{scroll.props.onScroll({nativeEvent:{contentOffset:{y:450}}});scroll.props.onContentSizeChange(390,900);await new Promise(resolve=>setTimeout(resolve,30));});
+ assert.ok(moves.slice(before).every(value=>value.animated!==false),'the visible field is not clamped to the keyboard-hidden 300px limit');
+ assert.equal(tree.root.findByType('TextInput').props.value,'Notes retained');
+});
+
 test('bounded visit workflow omits duplicate keyboard overlap padding while retaining measured focus reveal',async()=>{
  const viewport={scrollTo(){},measureInWindow:callback=>callback(0,100,360,600)};
  const input={measureInWindow:callback=>callback(20,470,320,112)};

@@ -41,9 +41,11 @@ export function useDialogScrollBounds(options) {
 // A retained page can become shorter after a refresh, tab change, or keyboard
 // dismissal. Native ScrollView does not always reset its old offset on iOS;
 // measure both sides and move only when the previous offset is now invalid.
-export function useBoundedScroll(scrollRef, { onLayout, onContentSizeChange, onScroll } = {}) {
+export function useBoundedScroll(scrollRef, { onLayout, onContentSizeChange, onScroll, extraScrollRange = 0 } = {}) {
   const ownRef = useRef(null), activeRef = scrollRef || ownRef;
   const measured = useRef({ viewport: 0, content: 0, offset: 0 });
+  const extraRange = useRef(extraScrollRange);
+  extraRange.current = extraScrollRange;
   const frame = useRef(null);
   const clamp = useCallback(() => {
     const cancel = globalThis.cancelAnimationFrame || clearTimeout;
@@ -53,7 +55,7 @@ export function useBoundedScroll(scrollRef, { onLayout, onContentSizeChange, onS
       frame.current = null;
       const { viewport, content, offset } = measured.current;
       if (!viewport || !content) return;
-      const target = Math.min(Math.max(0, offset), Math.max(0, content - viewport));
+      const target = Math.min(Math.max(0, offset), Math.max(0, content - viewport + extraRange.current));
       if (Math.abs(target - offset) > 1) {
         measured.current.offset = target;
         activeRef.current?.scrollTo?.({ y: target, animated: false });
@@ -63,6 +65,7 @@ export function useBoundedScroll(scrollRef, { onLayout, onContentSizeChange, onS
   useEffect(() => () => {
     if (frame.current !== null) (globalThis.cancelAnimationFrame || clearTimeout)(frame.current);
   }, []);
+  useEffect(() => { clamp(); }, [extraScrollRange, clamp]);
   return {
     ref: activeRef,
     onLayout: event => {
@@ -81,7 +84,7 @@ export function useBoundedScroll(scrollRef, { onLayout, onContentSizeChange, onS
       const { viewport, content, offset } = measured.current;
       // iOS can retain a stale offset after a stage shrinks or the keyboard
       // closes without another content-size event. Keep the visible page bounded.
-      if (viewport && content && (offset < -2 || offset > Math.max(0, content - viewport) + 2)) clamp();
+      if (viewport && content && (offset < -2 || offset > Math.max(0, content - viewport + extraRange.current) + 2)) clamp();
     },
   };
 }
@@ -171,7 +174,9 @@ export function KeyboardAwareScrollView({ children, contentContainerStyle, style
   const handleLayout = event => { onLayout?.(event); if (keyboardFrame.current) scheduleReveal(); };
   const handleScroll = event => { scrollY.current = event?.nativeEvent?.contentOffset?.y || 0; onScroll?.(event); };
   const handleContentSizeChange = (width, height) => { onContentSizeChange?.(width, height); if (focused.current && keyboardFrame.current) scheduleReveal(); };
-  const bounds = useBoundedScroll(activeRef, { onLayout: handleLayout, onContentSizeChange: handleContentSizeChange, onScroll: handleScroll });
+  // iOS adjusts ScrollView's native bottom inset without changing its layout
+  // height. Allow that inset in the scroll bound while the keyboard is open.
+  const bounds = useBoundedScroll(activeRef, { onLayout: handleLayout, onContentSizeChange: handleContentSizeChange, onScroll: handleScroll, extraScrollRange: Platform?.OS === 'ios' ? keyboardInset : 0 });
   const scroll = <KeyboardScrollContext.Provider value={reveal}><ScrollView {...bounds} style={[fillViewport && { flex: 1 }, style]} contentContainerStyle={contentStyle} keyboardShouldPersistTaps="handled" alwaysBounceVertical={false}
     keyboardDismissMode={Platform?.OS === 'ios' ? 'interactive' : 'on-drag'} automaticallyAdjustKeyboardInsets={Platform?.OS === 'ios'} scrollEventThrottle={16}
     {...scrollProps}>{children}</ScrollView></KeyboardScrollContext.Provider>;

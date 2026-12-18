@@ -6,7 +6,7 @@ export default ({ config }) => ({
   owner: "sjroy5",
   name: "Route Logistics",
   slug: "route-logistics",
-  version: "1.0.4",
+  version: config.version,
   orientation: "portrait",
   icon: "./assets/brand/app-icon-ios.png",
   userInterfaceStyle: "automatic",
@@ -29,7 +29,7 @@ export default ({ config }) => ({
   },
   ios: {
     icon: "./assets/brand/app-icon-ios.png",
-    buildNumber: "7",
+    buildNumber: config.ios?.buildNumber,
     supportsTablet: true,
     bundleIdentifier: "com.worksidesoftware.routelogisticsapp",
     appleTeamId: "AXCZ2G99P6",
@@ -39,7 +39,7 @@ export default ({ config }) => ({
     }
   },
   android: {
-    versionCode: 9,
+    versionCode: config.android?.versionCode,
     config: { ...config.android?.config, ...getNativeMapsConfig().android },
     // Public Firebase client registration for native FCM; no Admin credentials.
     googleServicesFile: "./google-services.json",

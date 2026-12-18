@@ -150,6 +150,41 @@ new values automatically.
 
 ### First native iOS build on the Mac mini
 
+For routine physical-device testing, build directly on the Mac mini. EAS and
+App Store Connect are not part of this workflow. `app.json` is the single source
+for the app version, iOS build number, and Android version code;
+`app.config.js` reads those values rather than keeping another copy. The
+`check:local-build` command prints the current Git commit and effective
+versions. `ios:prepare` checks the generated Xcode project after Expo prebuild
+and CocoaPods, and stops if its version is stale.
+
+```bash
+# In the existing Mac mini repository checkout
+git switch main
+git pull --ff-only origin main
+cd routeLogisticsMobile
+npm ci
+npm run check:local-build
+npm run ios -- --device --configuration Release --no-bundler
+```
+
+`npm run ios` automatically runs `ios:prepare`, then builds and installs on the
+selected connected iPhone. Keep the existing bundle identifier and Workside
+Software LLC signing team. Do not uninstall the current app to fix an install
+or signing error; that can remove saved offline work. The About dialog reports
+the **installed native binary**, so a Metro reload or Git pull alone cannot
+change its displayed version. For this source revision, the expected iOS
+version is **1.0.4 (build 7)**. If the native version check fails, resolve it
+before installing; if signing or the existing app blocks an in-place update,
+stop and inspect the signing identity rather than clearing the device.
+
+For Android local testing, run `npx expo prebuild --platform android --no-install`
+and build from `android` with `./gradlew assembleRelease`. The Android test APK
+must use the **same signing certificate** as the app already installed on the
+device for `adb install -r` to preserve its data. The generated native project
+and test signing keys stay outside Git. Do not copy signing keys into the
+repository or uninstall an app solely to work around a certificate mismatch.
+
 In the existing repository checkout (the folder may be named `routeLogisticsWeb`):
 
 ```bash
@@ -192,7 +227,8 @@ customizations on the Mac before regenerating the native project. Xcode's build
 phase bundles the JS client configuration; a separate Firebase native plist
 does not configure this app.
 
-The existing EAS configuration is also retained if a cloud build is preferred:
+The existing EAS configuration remains available for a separately approved
+distribution build; it is unnecessary for local device testing:
 
 ```bash
 npx eas-cli build --platform ios --profile production

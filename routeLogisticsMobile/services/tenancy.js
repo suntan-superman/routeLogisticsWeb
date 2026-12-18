@@ -5,6 +5,7 @@ import NetInfo from '@react-native-community/netinfo';
 import { workspacePermissions } from './workspacePolicy';
 
 let claims = null, workspace = null, sessionUid = null, revision = 0, pending = null;
+const VALIDATION_TIMEOUT_MS = 15000;
 export const getClaims = () => auth.currentUser?.uid === sessionUid ? claims : null;
 export const getWorkspace = () => auth.currentUser?.uid === sessionUid ? workspace : null;
 export const getPermissions = () => workspacePermissions(getWorkspace(), getClaims());
@@ -42,7 +43,20 @@ export function syncTenancy(user = auth.currentUser) {
     claims = nextClaims; workspace = nextWorkspace; sessionUid = user.uid;
     return claims;
   })();
-  const promise = task.finally(() => { if (pending?.promise === promise) pending = null; });
+  // A radio can report connectivity while Firebase is unreachable. Do not let
+  // that request hold startup (or a later Retry) indefinitely. The revision
+  // guard also prevents a late response from publishing stale permissions.
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      if (ticket === revision) revision++;
+      reject(Object.assign(new Error('Could not verify your workspace. Check your connection and retry.'), { code: 'workspace/network-timeout' }));
+    }, VALIDATION_TIMEOUT_MS);
+  });
+  const promise = Promise.race([task, deadline]).finally(() => {
+    clearTimeout(timer);
+    if (pending?.promise === promise) pending = null;
+  });
   pending = { uid: user.uid, promise };
   return promise;
 }

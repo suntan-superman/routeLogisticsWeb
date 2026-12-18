@@ -75,6 +75,42 @@ test('foreground hydration is deduplicated and a temporary validation failure ke
   assert.ok([...f.storage.keys()].some(key => key.endsWith(':queue')));
   await f.unmount();
 });
+test('a stalled workspace request releases Retry and ignores its late response', async () => {
+  const f = fixture(); await f.mount();
+  let finishLateRequest;
+  f.server(() => new Promise(resolve => { finishLateRequest = resolve; }));
+  let first;
+  await act(async () => { first = f.current().refreshUser(); });
+  await act(async () => { await first; });
+  assert.equal(f.current().isLoading, false);
+  assert.equal(f.current().accessStatus, 'unavailable');
+  assert.match(f.current().accessError, /connection|retry/i);
+  assert.equal(f.current().user.id, 'tech');
+  f.server(async () => ({ claims: { companyId: 'acme', membershipId: 'member', role: 'technician' }, workspace: { status: 'company' } }));
+  await act(async () => { await f.current().refreshUser(); });
+  assert.equal(f.current().accessStatus, 'ready');
+  await act(async () => finishLateRequest({ claims: null, workspace: { status: 'unavailable' } }));
+  assert.equal(f.current().accessStatus, 'ready');
+  assert.equal(f.current().user.companyId, 'acme');
+  assert.equal(f.storage.get('local-photo'), 'file:///documents/keep-photo.jpg');
+  await f.unmount();
+});
+test('a stalled initial sign-in leaves the loading screen without discarding the authenticated account', async () => {
+  const f = fixture();
+  f.server(() => new Promise(() => {}));
+  await f.mount();
+  assert.equal(f.current().isLoading, true);
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 15100)); });
+  assert.equal(f.current().isLoading, false);
+  assert.equal(f.current().isAuthenticated, false);
+  assert.match(f.current().sessionError, /retry/i);
+  assert.equal(f.auth.currentUser.uid, 'tech');
+  f.server(async () => ({ claims: { companyId: 'acme', membershipId: 'member', role: 'technician' }, workspace: { status: 'company' } }));
+  await act(async () => { await f.current().refreshUser(); });
+  assert.equal(f.current().accessStatus, 'ready');
+  assert.equal(f.current().user.id, 'tech');
+  await f.unmount();
+});
 test('a successful authoritative check confirms real membership loss and preserves saved work/photos', async () => {
   const f = fixture(); await f.mount();
   f.server(async () => { f.token({}); return { claims: null, workspace: { status: 'unavailable' } }; });

@@ -20,6 +20,7 @@ import { createMobileAccountDeletion, resumeDeletedAccountCleanup } from '../ser
 export const AuthContext = createContext(null);
 export const useAuth = () => useContext(AuthContext);
 const sessionKey = uid => `rl-session-v3:${uid}`;
+const STARTUP_TIMEOUT_MS = 25000;
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null), [isLoading, setIsLoading] = useState(true), [sessionError, setSessionError] = useState('');
   const [accessStatus, setAccessStatus] = useState('loading'), [accessError, setAccessError] = useState('');
@@ -106,13 +107,29 @@ export function AuthProvider({ children }) {
         if (isCurrent()) {
           // A failed network/token refresh is not membership revocation. Retain
           // mounted drafts; work queries remain blocked until validation succeeds.
-          setAccessStatus('unavailable'); setAccessError(error.message || 'Could not verify your workspace.');
-          if (!currentUser.current || currentUser.current.id !== account.uid) { setUser(null); setSessionError(error.message || 'Could not load your account.'); }
+          const message = error.code === 'auth/network-request-failed' ? 'Connection to sign-in services failed. Check your connection and retry.' : error.message || 'Could not verify your workspace.';
+          setAccessStatus('unavailable'); setAccessError(message);
+          if (!currentUser.current || currentUser.current.id !== account.uid) { setUser(null); setSessionError(message); }
         }
         return { success: false, accessStatus: 'unavailable', authoritative: false, error: { message: error.message, code: error.code } };
       } finally { if (ticket === generation.current) setIsLoading(false); }
     })();
-    const promise = task.finally(() => { if (hydration.current?.promise === promise) hydration.current = null; });
+    // Bound the entire startup, including profile and company reads. A timed
+    // out request may still resolve later, so invalidate its generation before
+    // allowing a fresh Retry. Neither timeout signs out nor clears saved work.
+    let timer;
+    const deadline = new Promise(resolve => {
+      timer = setTimeout(() => {
+        if (!isCurrent()) return resolve({ success: false, superseded: true });
+        generation.current++;
+        const message = 'Connection to your workspace is taking too long. Check your connection and retry.';
+        setAccessStatus('unavailable'); setAccessError(message);
+        if (!currentUser.current || currentUser.current.id !== uid) { setUser(null); setSessionError(message); }
+        setIsLoading(false);
+        resolve({ success: false, accessStatus: 'unavailable', authoritative: false, error: { message, code: 'workspace/startup-timeout' } });
+      }, STARTUP_TIMEOUT_MS);
+    });
+    const promise = Promise.race([task, deadline]).finally(() => { clearTimeout(timer); if (hydration.current?.promise === promise) hydration.current = null; });
     hydration.current = { uid, promise };
     return promise;
   }, []);

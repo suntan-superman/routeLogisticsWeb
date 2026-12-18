@@ -41,6 +41,8 @@ For **Bakersfield Pest Control — Demo** (`OI6T23DbGGeGEGS4p849`), a read-only 
 
 Release source commit `fb3e4afabf9b96f52c91865e6243db04aa6ac231` was pushed to `origin/main`. Netlify deploy `6b2468785d1ef604e770d798` reached **ready** and published that commit. Production `/`, `/customers`, `/dispatch`, `/calendar`, `/company-setup`, and `/login` returned HTTP 200. The served customer, dispatch, company settings, and job form bundles returned HTTP 200 and contain the new release controls; the job form bundle no longer contains `hour(s)`.
 
+Later documentation-only deployments `6b24693e971e1f425c41680d` (`ea009bf`) and `6b2473cf1c5c357467a93c01` (`1d59cc1`) were intentionally canceled because no content changed in Netlify's web base directory. The owner confirmed the initialization log states “Canceled build due to no content change” and “No changes detected in base directory. Returning early from build.” These cancellations require no retry or application change. Deploy `6b2468785d1ef604e770d798` remains the accepted serving baseline.
+
 Only `routelogistics:rlReadWorkspace` was deployed on Firebase. Cloud Run revision `rlreadworkspace-00023-seq` is **Ready** and receives **100%** of traffic. An unauthenticated production customer-activity request returned **HTTP 401**. No security rules, indexes, other Functions, or mobile binaries were deployed. Authorized and cross-tenant behavior passed the focused Firestore emulator suite; the owner must still confirm the authenticated customer summary in the web regression.
 
 ## Owner web regression (10–15 minutes)

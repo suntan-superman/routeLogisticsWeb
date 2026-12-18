@@ -101,7 +101,7 @@ The owner observations close their listed steps without requiring repetition. **
 
 ## Documentation-only Netlify follow-up
 
-One bounded public-API check found documentation commit `ea009bf` deploy `6b24693e971e1f425c41680d` in `error` with no diagnostic summary. That commit's GitHub CI completed **successfully**. Netlify build metadata/log access returned **HTTP 401**, and this environment has no configured Netlify credential or CLI. The failure cannot be classified as transient or configuration-related from available evidence. No unauthenticated retry was attempted. The accepted application deploy `6b2468785d1ef604e770d798` for source `fb3e4af` remains **ready**; the production homepage returned **HTTP 200**. No rollback or application change is indicated. An owner with Netlify access may inspect that one build log and retry the documentation-only deploy once if the error is transient. This is not an application pilot blocker.
+**Closed — expected no-content cancellation.** The owner inspected the Netlify initialization log for documentation-only deploy `6b24693e971e1f425c41680d` (`ea009bf`). It explicitly states “Canceled build due to no content change” and “No changes detected in base directory. Returning early from build.” The subsequent documentation-only deploy `6b2473cf1c5c357467a93c01` (`1d59cc1`) was likewise intentionally canceled because the web base directory did not change. The public API's `error` state did not indicate an application build failure. No retry, application or configuration change, or infrastructure action is required. The accepted application deploy `6b2468785d1ef604e770d798` for source `fb3e4af` remains the production baseline and returned HTTP 200.
 
 ## Readiness recommendation
 

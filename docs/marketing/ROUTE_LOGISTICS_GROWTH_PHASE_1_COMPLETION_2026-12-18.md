@@ -1,6 +1,6 @@
 # Route Logistics growth Phase 1 completion
 
-**Result: PASS for the authorized Phase 1 deliverables; publication of the other comparisons and paid activity remains on hold.** Prepared December 17 for the December 18 owner review. No operational application change or pilot acceptance claim is implied.
+**Result: PASS for the authorized Phase 1 deliverables; publication of the other comparisons and paid activity remains on hold.** Prepared December 17 for the December 18 owner review. No operational application change or pilot acceptance claim is implied. Marketing commit GitHub [CI passed](https://github.com/suntan-superman/routeLogisticsWeb/actions/runs/50236241696). The subsequent documentation-only commit `694240c` produced Netlify deploy `6b24ccddef8f5bd643352994` with no web-base content change; Netlify's API labels it `error`, consistent with the owner-confirmed no-content cancellation behavior. It was not retried and did not replace the ready marketing deploy.
 
 ## Competitive intelligence
 
@@ -50,7 +50,7 @@ The existing consent-aware GA4 allowlist now includes the comparison path. A new
 
 ## Recommended sequence
 
-1. **December 18:** review the live comparison page and source facts, manually inspect Search Console URL indexing, confirm GitHub CI; keep public pilot claims bounded to accepted workflows.
+1. **December 18:** review the live comparison page and source facts, manually inspect Search Console URL indexing; GitHub CI for the marketing commit has passed. Keep public pilot claims bounded to accepted workflows.
 2. **Working day 1:** complete remaining formal acceptance gates before recruiting a wider pilot. Identify one carefully matched pest operator for a controlled demo.
 3. **Working day 2:** approve or revise the customer migration offer and basic demo inquiry process; review a real source export schema without importing it.
 4. **Working day 3:** review PestPac, FieldRoutes and Briostack drafts individually; publish only with separate owner authorization and current source recheck.

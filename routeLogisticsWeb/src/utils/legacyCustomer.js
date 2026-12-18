@@ -26,9 +26,22 @@ export function legacyDate(value) {
 }
 export const formatCustomerDate = (value) => legacyDate(value)?.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) || '—';
 export const customerActive = (data) => data.isActive !== false && !data.deletedAt && !['inactive', 'deleted', 'archived'].includes(data.status);
+export function customerPropertySummary(data = {}) {
+  const saved = Array.isArray(data.serviceProperties) ? data.serviceProperties.filter(row => typeof row?.address === 'string' && row.address.trim()) : [];
+  const street = typeof data.address === 'string' ? data.address.trim() : text(data.address?.street || data.address?.line1);
+  const location = [data.city || data.address?.city, data.state || data.address?.state, data.zipCode || data.postalCode || data.address?.zipCode];
+  const legacy = [street, ...location.filter(value => value && !street.toLowerCase().includes(String(value).toLowerCase()))].filter(Boolean).join(', ');
+  const addresses = [...saved.map(row => row.address.trim()), ...(street ? [legacy] : [])];
+  const distinct = new Set(addresses.map(address => address.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()));
+  const preferred = saved.find(row => row.id === data.primaryPropertyId || row.isPrimary) || saved[0];
+  const derived = { count: distinct.size, primaryAddress: data.primaryPropertyId === 'legacy-primary' ? legacy || preferred?.address || '' : preferred?.address || legacy || '' };
+  if (derived.count > (data.propertySummary?.count || 0)) return derived;
+  return data.propertySummary || (saved.length || street ? derived : null);
+}
 export function customerView(id, data) {
   const address = typeof data.address === 'string' ? data.address : text(data.address?.street || data.address?.line1);
   return { ...data, id, name: customerName(data), phone: text(data.phone) || text(data.phoneNumber), address,
+    propertySummary: customerPropertySummary(data),
     city: text(data.city) || text(data.address?.city), state: text(data.state) || text(data.address?.state),
     zipCode: data.zipCode || data.postalCode || data.address?.zipCode || data.address?.postalCode || '',
     isActive: customerActive(data), totalSpent: Number.isFinite(Number(data.totalSpent)) ? Number(data.totalSpent) : 0 };

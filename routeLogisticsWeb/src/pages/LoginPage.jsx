@@ -80,19 +80,19 @@ export default function LoginPage() {
     finally { setBusy(false); }
   };
 
-  return <main className="flex min-h-screen items-center justify-center bg-gray-50 px-4 py-12 sm:px-6">
+  return <main className="flex min-h-screen items-center justify-center bg-gray-50 px-4 py-4 sm:px-6 sm:py-5">
     <Motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }} className="w-full max-w-md">
-      <div className="mb-5 flex justify-end"><ThemeControl /></div>
-      <div className="mb-7 text-center">
-        <Link to="/" aria-label="Route Logistics home" className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-primary-600 text-xl font-bold text-white">RL</Link>
-        <h1 className="mt-5 text-3xl font-bold tracking-tight text-gray-900">{resetMode ? 'Reset your password' : 'Welcome back'}</h1>
-        <p className="mt-2 text-sm text-gray-600">{resetMode ? 'Choose a new password using the link sent to your email.' : 'Sign in to Route Logistics with your existing account.'}</p>
+      <div className="mb-2 flex justify-end"><ThemeControl /></div>
+      <div className="mb-4 text-center">
+        <Link to="/" aria-label="Route Logistics home" className="mx-auto flex h-9 w-9 items-center justify-center rounded-lg bg-primary-600 text-base font-bold text-white">RL</Link>
+        <h1 className="mt-2 text-2xl font-bold tracking-tight text-gray-900">{resetMode ? 'Reset your password' : 'Welcome back'}</h1>
+        <p className="mt-1 text-sm text-gray-600">{resetMode ? 'Choose a new password using the link sent to your email.' : 'Sign in to Route Logistics with your existing account.'}</p>
       </div>
-      <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm sm:p-8">
-        {!resetMode && <div role="group" aria-label="Sign-in method" className="mb-6 flex rounded-lg bg-gray-100 p-1">
+      <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
+        {!resetMode && <div role="group" aria-label="Sign-in method" className="mb-3 flex rounded-lg bg-gray-100 p-1">
           {[['password', 'Password'], ['otp', 'Email code']].map(([value, label]) => <button key={value} type="button" aria-pressed={mode === value} disabled={busy} onClick={() => changeMode(value)} className={`flex-1 rounded-md px-3 py-2 text-sm font-semibold transition-colors ${mode === value ? 'bg-white text-primary-700 shadow-sm' : 'text-gray-600 hover:text-gray-900'}`}>{label}</button>)}
         </div>}
-        <form className="space-y-5" onSubmit={handleSubmit}>
+        <form className="space-y-3" onSubmit={handleSubmit}>
           <div>
             <label htmlFor="email" className="block text-sm font-medium text-gray-700">Email address</label>
             <input id="email" name="email" type="email" autoComplete="username" autoCapitalize="none" spellCheck={false} required disabled={busy || !!challenge} value={email} onChange={event => setEmail(event.target.value)} className={fieldClass} placeholder="you@company.com" />
@@ -113,8 +113,8 @@ export default function LoginPage() {
           {otpMode && challenge && <div>
             <label htmlFor="login-code" className="block text-sm font-medium text-gray-700">Six-digit staff sign-in code</label>
             <input id="login-code" name="code" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required autoFocus disabled={busy} value={code} onChange={event => setCode(event.target.value.replace(/\D/g, ''))} className={`${fieldClass} text-center text-xl tracking-[0.35em]`} placeholder="000000" />
-            <p className="mt-2 text-xs text-gray-500">Use the newest code. It expires in 10 minutes. Delivery may take a minute.</p>
-            <div className="mt-3 flex flex-wrap justify-between gap-3 text-sm">
+            <p className="mt-1 text-xs text-gray-500">Use the newest code. It expires in 10 minutes. Delivery may take a minute.</p>
+            <div className="mt-2 flex flex-wrap justify-between gap-2 text-sm">
               <button type="button" disabled={busy || secondsUntilResend > 0} onClick={resend} className="font-medium text-primary-600 disabled:text-gray-400">{secondsUntilResend > 0 ? `Resend in ${secondsUntilResend}s` : 'Resend code'}</button>
               <button type="button" disabled={busy} onClick={() => changeMode('otp')} className="text-gray-600 underline">Use a different email</button>
             </div>
@@ -124,7 +124,7 @@ export default function LoginPage() {
             <span>Remember me<span className="block text-xs text-gray-500">Save my email on this device.</span></span>
           </label>
           {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-          {notice && <div role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-800">
+          {notice && <div role="status" className="rounded-lg bg-green-50 p-2 text-sm text-green-800">
             <p>{notice}</p>
             {resetMode && <p className="mt-2">After resetting your password, sign in again. If you were invited to a team, reopen that invitation to accept it.</p>}
           </div>}
@@ -134,7 +134,7 @@ export default function LoginPage() {
           {resetMode && <button type="button" disabled={busy} onClick={() => changeMode('password')} className="block w-full text-center text-sm font-medium text-primary-600">Back to sign in</button>}
         </form>
       </div>
-      <p className="mt-6 text-center text-sm text-gray-600">New to Route Logistics?{' '}<Link to={returnPath(location.search) ? `/signup?next=${encodeURIComponent(returnPath(location.search))}` : '/signup?intent=company'} className="font-semibold text-primary-600 hover:text-primary-700">{returnPath(location.search)?.startsWith('/accept-invite') ? 'Create an account' : 'Add Your Company'}</Link></p>
+      <p className="mt-3 text-center text-sm text-gray-600">New to Route Logistics?{' '}<Link to={returnPath(location.search) ? `/signup?next=${encodeURIComponent(returnPath(location.search))}` : '/signup?intent=company'} className="font-semibold text-primary-600 hover:text-primary-700">{returnPath(location.search)?.startsWith('/accept-invite') ? 'Create an account' : 'Add Your Company'}</Link></p>
     </Motion.div>
   </main>;
 }

@@ -221,7 +221,7 @@ async function openSeedEstimate(page, scenario) {
   await page.goto('/estimates');
   await expect(page.getByRole('heading', { name: 'Estimate Management', exact: true })).toBeVisible();
   await estimateCard(page, scenario.estimateTitle).getByRole('button', { name: 'Open estimate', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Estimate Details', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: scenario.estimateTitle, exact: true })).toBeVisible();
   await page.getByRole('tab', { name: /Review & Send/ }).click();
 }
 
@@ -534,14 +534,14 @@ test('PW-OPS-09 owner creates an estimate with server-calculated tax and persist
   annotate('EST-001', 'EST-004');
   await signIn(page, scenario.accounts.owner);
   await page.goto('/estimates');
-  await page.getByRole('button', { name: 'New photo estimate', exact: true }).click();
+  await page.getByRole('button', { name: '+ New Estimate', exact: true }).click();
   const title = `Browser estimate ${scenario.ids.companyId}`;
   await selectValue(page.getByRole('combobox', { name: 'Company customer', exact: true }), scenario.ids.customerId);
   await page.getByLabel('Estimate title', { exact: true }).fill(title);
   await page.getByLabel('Service type', { exact: true }).fill('Synthetic browser maintenance');
-  await checkProperty(page, insideAddress(scenario), 'Property is inside coverage');
+  await expect(page.getByRole('combobox', { name: 'Saved service property', exact: true })).toHaveAttribute('data-selected-value', 'legacy-primary');
   await page.getByRole('tab', { name: /Scope & Pricing/ }).click();
-  await page.getByLabel('Scope of work', { exact: true }).fill('Synthetic emulator-only scope. No actual service or accounting export.');
+  await page.getByLabel('Customer-facing scope', { exact: true }).fill('Synthetic emulator-only scope. No actual service or accounting export.');
   await page.getByLabel('Tax rate (%)', { exact: true }).fill('7.5');
   await page.getByLabel('Description', { exact: true }).nth(0).fill('Synthetic labor');
   await page.getByLabel('Quantity', { exact: true }).nth(0).fill('2');
@@ -549,10 +549,10 @@ test('PW-OPS-09 owner creates an estimate with server-calculated tax and persist
   await page.getByLabel('Description', { exact: true }).nth(1).fill('Synthetic material');
   await page.getByLabel('Quantity', { exact: true }).nth(1).fill('3');
   await page.getByLabel('Unit price ($)', { exact: true }).nth(1).fill('10.10');
-  await page.getByRole('button', { name: 'Save estimate version', exact: true }).click();
+  await page.getByRole('button', { name: 'Save draft', exact: true }).click();
   await expect(page.getByText('Estimate saved. Totals and version were calculated on the server.', { exact: true })).toBeVisible();
   await expect(page.getByText('Saved total: $194.36', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Save estimate version', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toBeDisabled();
   const records = (await scenario.list('estimates')).filter(estimate => estimate.title === title);
   expect(records).toHaveLength(1);
   expect(records[0]).toMatchObject({ companyId: scenario.ids.companyId, status: 'draft', version: 1, subtotalCents: 18080, taxCents: 1356, totalCents: 19436 });

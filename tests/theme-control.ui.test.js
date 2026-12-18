@@ -12,7 +12,7 @@ function useTheme() {
 function load(name) {
   if (cache.has(name)) return cache.get(name);
   const module = { exports: {} };
-  const importer = source => source === 'react' ? React : source.endsWith('/ThemeContext') ? { useTheme } : source === './ThemedSelect' ? load('ThemedSelect') : (() => { throw Error('Unexpected appearance dependency: ' + source); })();
+  const importer = source => source === 'react' ? React : source === 'react-dom' ? { createPortal: node => node } : source.endsWith('/ThemeContext') ? { useTheme } : source === './ThemedSelect' ? load('ThemedSelect') : (() => { throw Error('Unexpected appearance dependency: ' + source); })();
   new Function('React', 'require', 'module', 'exports', transformSync(fs.readFileSync(path.resolve(__dirname, '../routeLogisticsWeb/src/components', name + '.jsx'), 'utf8'), { loader: 'jsx', format: 'cjs' }).code)(React, importer, module, module.exports);
   cache.set(name, module.exports); return module.exports;
 }

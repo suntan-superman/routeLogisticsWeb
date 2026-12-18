@@ -39,6 +39,7 @@ function compile(relative) {
     if (name === 'react-hot-toast') return { __esModule: true, default: { success: message => env.toasts.push(message), error: message => env.toasts.push(message) } };
     if (name.endsWith('/contexts/AuthContext')) return { useAuth: () => ({ currentUser: { uid: 'owner' }, company: env.company ? { id: 'company', serviceCategories: ['Pest Control'] } : null, role: 'owner', can: () => true }) };
     if (name.endsWith('/hooks/useUnsavedChanges')) return { useUnsavedChanges: value => { env.dirty = value; } };
+    if (name.endsWith('/components/ServicePropertyDirectory')) return { __esModule: true, default: () => null };
     if (name.endsWith('/services/customerService')) return { __esModule: true, default: { getCustomers: async () => ({ success: true, customers: [{ id: 'customer-1', name: 'Synthetic customer' }], hasMore: false }) } };
     if (name.endsWith('/services/estimateService')) return { callEstimate: estimateCall, prepareEstimatePhoto: () => { throw Error('No native photo work in this suite.'); }, previewEstimatePdf: async () => {}, downloadEstimatePdf: async () => {} };
     if (name.endsWith('/utils/estimateDraft')) return compile('utils/estimateDraft.js');
@@ -64,16 +65,16 @@ afterEach(async () => { if (tree) await act(async () => tree.unmount()); tree = 
 
 for (const company of [true, false]) test(`a ${company ? 'company' : 'solo'} estimate correction is editable after definite rejection and saves only after explicit retry`, async () => {
   reset({ company }); await open(); await changeProperty('Unconfirmed service property'); env.failures.save = rejection(suggestion);
-  await click('Save estimate version'); assert.ok(button('Use suggested address')); assert.equal(property().props.disabled, false); await tab('Photos'); assert.match(text(), /Estimate work photo 1/); await tab('Details');
+  await click('Save changes'); assert.ok(button('Use suggested address')); assert.equal(property().props.disabled, false); await tab('Photos'); assert.match(text(), /Estimate work photo 1/); await tab('Details');
   const first = env.calls.find(call => call.action === 'save').data;
   await click('Use suggested address'); assert.equal(property().props.value, suggestion.suggestedAddress); assert.equal(env.calls.filter(call => call.action === 'save').length, 1); assert.equal(button('Use suggested address'), undefined);
-  delete env.failures.save; await click('Save estimate version'); const saves = env.calls.filter(call => call.action === 'save');
+  delete env.failures.save; await click('Save changes'); const saves = env.calls.filter(call => call.action === 'save');
   assert.equal(saves.length, 2); assert.notEqual(saves[1].data.operationId, first.operationId); assert.deepEqual(saves[1].data.data.serviceProperty, { address: suggestion.suggestedAddress }); assert.equal(saves[1].data.data.serviceAreaExceptionId, null); assert.equal(env.record.photoIds[0], 'photo-1');
 });
 
 test('an uncertain estimate network outcome retains its exact request and blocks editing', async () => {
   reset(); await open(); await changeProperty('An explicit property awaiting save'); env.failures.save = new Error('Network response unavailable.');
-  await click('Save estimate version'); const first = env.calls.find(call => call.action === 'save').data; assert.ok(button('Retry saved request')); assert.equal(property().props.disabled, true); assert.equal(button('Use suggested address'), undefined);
+  await click('Save changes'); const first = env.calls.find(call => call.action === 'save').data; assert.ok(button('Retry saved request')); assert.equal(property().props.disabled, true); assert.equal(button('Use suggested address'), undefined);
   await changeProperty('Must not replace the uncertain request'); assert.equal(property().props.value, 'An explicit property awaiting save');
   delete env.failures.save; await click('Retry saved request'); const saves = env.calls.filter(call => call.action === 'save'); assert.deepEqual(saves[1].data, first);
 });
@@ -84,7 +85,7 @@ test('management can exclude an attached photo from the next customer-facing est
   assert.ok(include); assert.equal(include.props.checked, true);
   await act(async () => include.props.onChange({ target: { checked: false } }));
   assert.equal(env.dirty, true);
-  await click('Save estimate version');
+  await click('Save changes');
   const saves = env.calls.filter(call => call.action === 'save');
   assert.equal(saves.length, 1);
   assert.deepEqual(saves[0].data.data.photoIds, []);
@@ -94,9 +95,9 @@ test('management can exclude an attached photo from the next customer-facing est
 test('a definite service-area rejection keeps the estimate editable without reusing its rejected operation', async () => {
   reset(); await open(); await changeProperty('Property outside configured coverage');
   env.failures.save = Object.assign(new Error('The service property is outside the configured service area.'), { code: 'functions/failed-precondition', details: { serviceArea: { status: 'outside', reason: 'outside-radius' } } });
-  await click('Save estimate version'); const first = env.calls.find(call => call.action === 'save').data;
-  assert.equal(property().props.disabled, false); assert.ok(button('Save estimate version')); assert.equal(button('Retry saved request'), undefined); assert.equal(button('Use suggested address'), undefined); assert.match(text(), /outside the configured service area/); await tab('Photos'); assert.match(text(), /Estimate work photo 1/); await tab('Details');
-  await changeProperty('Corrected property inside configured coverage'); delete env.failures.save; await click('Save estimate version');
+  await click('Save changes'); const first = env.calls.find(call => call.action === 'save').data;
+  assert.equal(property().props.disabled, false); assert.ok(button('Save changes')); assert.equal(button('Retry saved request'), undefined); assert.equal(button('Use suggested address'), undefined); assert.match(text(), /outside the configured service area/); await tab('Photos'); assert.match(text(), /Estimate work photo 1/); await tab('Details');
+  await changeProperty('Corrected property inside configured coverage'); delete env.failures.save; await click('Save changes');
   const saves = env.calls.filter(call => call.action === 'save'); assert.equal(saves.length, 2); assert.notEqual(saves[1].data.operationId, first.operationId); assert.deepEqual(saves[1].data.data.serviceProperty, { address: 'Corrected property inside configured coverage' }); assert.equal(env.record.photoIds[0], 'photo-1');
 });
 
@@ -111,6 +112,6 @@ for (const company of [true, false]) test(`a corrected ${company ? 'company' : '
 
 test('manual estimate address changes remove stale validation notices without losing other draft input', async () => {
   reset(); await open(); await changeProperty('First draft property'); env.failures.save = rejection({ status: 'unavailable', message: 'Google verification is temporarily unavailable.' });
-  await click('Save estimate version'); assert.match(text(), /Address check unavailable/); assert.equal(property().props.disabled, false);
+  await click('Save changes'); assert.match(text(), /Address check unavailable/); assert.equal(property().props.disabled, false);
   await changeProperty('Another explicit property'); assert.doesNotMatch(text(), /Address check unavailable/); assert.match(text(), /Synthetic property estimate/); assert.equal(env.calls.filter(call => call.action === 'save').length, 1);
 });

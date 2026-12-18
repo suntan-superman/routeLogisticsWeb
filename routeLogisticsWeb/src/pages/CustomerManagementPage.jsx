@@ -572,7 +572,7 @@ const CustomerManagementPage = () => {
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
                       <div className="text-sm text-gray-900">
-                        {customer.propertySummary?.primaryAddress || (customer.address ? `${customer.address}, ${customer.city}, ${customer.state} ${customer.zipCode}` : 'No service property')}
+                        {customer.propertySummary?.primaryAddress || (customer.address ? `${customer.address}, ${customer.city}, ${customer.state} ${customer.zipCode}` : customer.propertySummary?.count === 0 ? 'No service property' : 'Property summary unavailable')}
                       </div>
                       {customer.propertySummary?.count > 1 && <div className="text-xs text-gray-500">{customer.propertySummary.count} service properties</div>}
                     </td>

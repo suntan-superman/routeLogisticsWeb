@@ -28,6 +28,16 @@ test('new estimates calculate totals server-side, version immutably and reject s
   await assert.rejects(f.save(f.draft,{estimateId:estimate.id,expectedVersion:1}),{code:'aborted'});
   await assert.rejects(f.handlers.handle(f.request({action:'pdf',estimateId:estimate.id,expectedVersion:1})),{code:'aborted'});
 });
+test('saved estimate properties stay associated with their customer and can be explicitly cleared for a different address',async()=>{
+  const f=await fixture(),other=await fixture(),address='3401 Mall View Road, Bakersfield, CA 93306';
+  await db.doc(`customers/${f.customerId}`).update({serviceProperties:[{id:'property-default',address,label:'home'}],primaryPropertyId:'property-default'});
+  const {estimate}=await f.save({...f.draft,servicePropertyId:'property-default',serviceProperty:{address},serviceCategory:'Inspection'});
+  assert.equal(estimate.customerId,f.customerId);assert.equal(estimate.servicePropertyId,'property-default');
+  await assert.rejects(f.save({...f.draft,servicePropertyId:'property-other',serviceProperty:{address}}),{code:'failed-precondition'});
+  await assert.rejects(other.save({...other.draft,servicePropertyId:'property-default',serviceProperty:{address}}),{code:'failed-precondition'});
+  const changed=await f.save({...f.draft,servicePropertyId:null,serviceProperty:{address:'400 Different Street, Bakersfield, CA 93306'},serviceCategory:'Inspection'},{estimateId:estimate.id,expectedVersion:1});
+  assert.equal(changed.estimate.servicePropertyId,null);
+});
 test('assigned technicians prepare one visit-linked estimate, submit immutable reviews and cannot cross assignments',async()=>{
   const f=await fixture(),visit=await f.addVisit(),otherCustomer=`${f.id}-other-customer`;
   await db.doc(`customers/${otherCustomer}`).set({companyId:f.id,userId:f.uid,name:'Other customer',email:`other-${f.id}@example.invalid`,isActive:true});

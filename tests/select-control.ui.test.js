@@ -6,7 +6,7 @@ const cache=new Map();
 function load(name){
  if(cache.has(name))return cache.get(name);const module={exports:{}};
  const source=fs.readFileSync(path.resolve(__dirname,'../routeLogisticsWeb/src/components',name+'.jsx'),'utf8');
- new Function('React','require','module','exports',transformSync(source,{loader:'jsx',format:'cjs'}).code)(React,specifier=>specifier==='react'?React:specifier==='./ThemedSelect'?load('ThemedSelect'):(()=>{throw Error('Unexpected dependency '+specifier);})(),module,module.exports);
+ new Function('React','require','module','exports',transformSync(source,{loader:'jsx',format:'cjs'}).code)(React,specifier=>specifier==='react'?React:specifier==='react-dom'?{createPortal:node=>node}:specifier==='./ThemedSelect'?load('ThemedSelect'):(()=>{throw Error('Unexpected dependency '+specifier);})(),module,module.exports);
  cache.set(name,module.exports);return module.exports;
 }
 const Select=load('SelectControl').default;
@@ -69,6 +69,16 @@ test('Escape restores the current choice and Tab closes without trapping focus o
 });
 test('implicit accessible labels remain stable while the menu is open',async()=>{
  await render();assert.equal(combo().props['aria-label'],'Implicit field label');await open();assert.equal(combo().props['aria-label'],'Implicit field label');assert.equal(tree.root.findByProps({role:'listbox'}).props['aria-label'],'Implicit field label options');
+});
+test('a severity menu near a fixed footer flips above the control and keeps Critical keyboard accessible',async()=>{
+ env.options=[option('information','Information'),option('important','Important'),option('critical','Critical')];
+ env.input.getBoundingClientRect=()=>({left:100,width:300,top:700,bottom:740});
+ global.window={innerHeight:768,innerWidth:1366,addEventListener(){},removeEventListener(){}};
+ global.document.body={};
+ await render({id:'severity','aria-label':'Severity'});await open();
+ const menu=tree.root.findByProps({role:'listbox'});assert.ok(menu.props.style.bottom>0);assert.ok(menu.props.style.maxHeight>=80);
+ await key('End');await key('Enter');assert.equal(combo().props['data-selected-value'],'critical');
+ delete global.window;
 });
 test('all application-owned dropdown sources use the shared green control',()=>{
  const root=path.resolve(__dirname,'../routeLogisticsWeb/src');let native=0;const visit=directory=>{for(const row of fs.readdirSync(directory,{withFileTypes:true})){const file=path.join(directory,row.name);if(row.isDirectory())visit(file);else if(/\.(jsx|js)$/.test(file)&&/<select\b/.test(fs.readFileSync(file,'utf8')))native++;}};visit(root);assert.equal(native,0);

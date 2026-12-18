@@ -22,6 +22,7 @@ function compile(relative) {
   const module = { exports: {} };
   const mock = name => {
     if (name === 'react') return React;
+    if (name === 'react-dom') return { createPortal: node => node };
     if (name.endsWith('/ServicePropertyDirectory')) return { __esModule: true, default: directory => { env.propertyDirectory = directory; return null; } };
     if(name.endsWith('/useWorkspaceQuery'))return queryMock;
     if(name.endsWith('/SelectControl'))return{__esModule:true,default:selectControlMock(React)};
@@ -193,6 +194,16 @@ test('edited date, time, duration and technician are checked from the draft and 
   env.allowChange = false; await submit(); assert.equal(writes().length, 0); assert.match(env.confirmations.at(-1).message, /2030-12-15.*Technician One.*2030-12-12.*Technician Two/);
   env.allowChange = true; await submit(); assert.equal(writes().length, 1);
   assert.equal(writes()[0].data.job.date, '2030-12-12'); assert.equal(writes()[0].data.job.time, '10:15'); assert.equal(writes()[0].data.job.estimatedDuration, 2); assert.equal(writes()[0].data.job.assignedTo, 'tech-2');
+});
+test('in-progress reassignment requires visible started-work review and sends the server acknowledgment only after consent', async () => {
+  const job = { id: 'started-visit', customerId: customer.id, customerName: customer.name, appointmentKind: 'service', status: 'in-progress', serviceType: 'Pest Control', date: '2030-12-15', time: '09:00', estimatedDuration: 1, assignedTo: 'tech-1', assignedToName: 'Technician One', address: customer.address, priority: 'medium', notes: '', totalCost: 0, updatedAt: 'original-version' };
+  await render({ job });await chooseCombobox('Assigned technician', 'Technician Two');await submit();
+  assert.equal(writes().length,0);assert.match(text(),/Review the work already recorded and acknowledge it/);
+  await click('Details & Review');assert.match(text(),/Technician One.*Technician Two/s);
+  const acknowledgment=tree.root.findAll(node=>node.type==='input'&&node.props.type==='checkbox'&&node.parent?.children?.some?.(child=>typeof child==='object'&&textOf(child).includes('reviewed the work already started')))[0];
+  assert.ok(acknowledgment);
+  await act(async()=>acknowledgment.props.onChange({target:{checked:true}}));await submit();
+  assert.equal(writes().length,1);assert.equal(writes()[0].data.reviewStartedWork,true);
 });
 test('a seeded legacy service classification is explicitly corrected before an unrelated reschedule', async () => {
   const job = { id: 'bls-demo-job', customerId: customer.id, customerName: customer.name, appointmentKind: 'service_job', serviceType: 'Pest Control', date: '2030-12-15', time: '09:00', estimatedDuration: 1, assignedTo: 'tech-1', address: customer.address, priority: 'medium', notes: '', totalCost: 0, updatedAt: 'original-version' };

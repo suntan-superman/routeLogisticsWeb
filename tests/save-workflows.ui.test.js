@@ -85,7 +85,8 @@ const mock = name => {
   if(name.endsWith('/utils/format'))return utilities('format');
   if(name.endsWith('/AddressValidationNotice'))return compile('components/AddressValidationNotice.jsx',mock);
   if(name.endsWith('/components/ServicePropertyEligibility'))return env.kind==='estimates-geography'?compile('components/ServicePropertyEligibility.jsx',mock):{__esModule:true,default:()=>null};
-  if(name.endsWith('/services/customerService'))return{__esModule:true,default:{getCustomers:async()=>({success:true,customers:[{id:'customer-1',name:'Customer',address:'Customer billing address must not become the service property'}],hasMore:false})}};
+  if(name.endsWith('/components/ServicePropertyDirectory'))return{__esModule:true,default:props=>{env.propertyDirectory=props;React.useEffect(()=>{if(props.autoSelectDefault&&!props.value&&env.defaultProperty)props.onSelect(env.defaultProperty);},[props.autoSelectDefault,props.value,props.customerId]);return null;}};
+  if(name.endsWith('/services/customerService'))return{__esModule:true,default:{getCustomers:async()=>({success:true,customers:[{id:'customer-1',name:'Customer',address:'Customer billing address must not become the service property'},{id:'customer-2',name:'Maya Ellis'}],hasMore:false})}};
   if(name.endsWith('/services/estimateService'))return{callEstimate:estimates,prepareEstimatePhoto:()=>{},previewEstimatePdf:async()=>{env.pdfPreviews++;if(env.previewFailure)throw Error('PDF preview failed.');},downloadEstimatePdf:()=>{}};
   if(name.endsWith('/utils/technicianDisplayName'))return{technicianDisplayName:(row,fallback='Technician')=>row?.name||row?.email||fallback};
   throw Error('Unexpected dependency: '+name);
@@ -227,15 +228,15 @@ test('template publishing requires changed content and cancellation can retain u
 });
 
 test('estimate revert removes dirty state and a successful save is distinguished from a later list failure',async()=>{
-  reset('estimates');await render('pages/EstimatesPage.jsx');await click('Open estimate');assert.equal(button('Save estimate version').props.disabled,true);
+  reset('estimates');await render('pages/EstimatesPage.jsx');await click('Open estimate');assert.equal(button('Save changes').props.disabled,true);
   await act(async()=>inputFor('Estimate title').props.onChange({target:{value:'Changed title'}}));assert.equal(env.dirty,true);
   await act(async()=>inputFor('Estimate title').props.onChange({target:{value:'Inspection estimate'}}));assert.equal(env.dirty,false);
-  await act(async()=>inputFor('Estimate title').props.onChange({target:{value:'Changed title'}}));env.failListAfterSave=true;await click('Save estimate version');
-  assert.ok(env.toasts.some(row=>row.kind==='success'&&row.message==='Estimate saved.'));assert.match(env.toasts.at(-1).message,/Estimate saved, but/);assert.equal(env.dirty,false);assert.equal(button('Save estimate version').props.disabled,true);
+  await act(async()=>inputFor('Estimate title').props.onChange({target:{value:'Changed title'}}));env.failListAfterSave=true;await click('Save changes');
+  assert.ok(env.toasts.some(row=>row.kind==='success'&&row.message==='Estimate saved.'));assert.match(env.toasts.at(-1).message,/Estimate saved, but/);assert.equal(env.dirty,false);assert.equal(button('Save changes').props.disabled,true);
 });
 
 test('estimate transport failures preserve the exact uncertain operation for safe retry',async()=>{
-  reset('estimates');await render('pages/EstimatesPage.jsx');await click('Open estimate');await act(async()=>inputFor('Estimate title').props.onChange({target:{value:'Changed title'}}));env.failSave=true;await click('Save estimate version');
+  reset('estimates');await render('pages/EstimatesPage.jsx');await click('Open estimate');await act(async()=>inputFor('Estimate title').props.onChange({target:{value:'Changed title'}}));env.failSave=true;await click('Save changes');
   const first=env.calls.find(row=>row.name==='save').data;assert.equal(env.dirty,true);assert.equal(env.toasts.at(-1).kind,'error');
   env.failSave=false;await click('Retry saved request');assert.deepEqual(env.calls.filter(row=>row.name==='save')[1].data,first);assert.equal(env.dirty,false);assert.equal(env.toasts.at(-1).kind,'success');assert.doesNotMatch(text(),/Estimate save failed/);
 });
@@ -246,16 +247,16 @@ test('estimate background list refresh never replaces an open dirty estimate or 
   env.estimate={...env.estimate,title:'Changed by another manager',version:2};
   await act(async()=>workspaceHooks.useInvalidateWorkspace()(['estimates','estimate']));
   assert.equal(inputFor('Estimate title').props.value,'Unsaved estimate draft');assert.equal(env.dirty,true);
-  await click('Save estimate version');assert.equal(env.calls.find(row=>row.name==='save').data.expectedVersion,1);
+  await click('Save changes');assert.equal(env.calls.find(row=>row.name==='save').data.expectedVersion,1);
 });
 
 test('estimate tabs keep unsaved input and restore the selected tab for the same estimate',async()=>{
   reset('estimates');await render('pages/EstimatesPage.jsx');await click('Open estimate');
   await act(async()=>inputFor('Estimate title').props.onChange({target:{value:'Unsaved tabbed estimate'}}));
   await tab('Scope & Pricing');assert.match(text(),/Scope of work/);assert.equal(env.dirty,true);
-  await tab('Photos');assert.match(text(),/Work photos/);assert.doesNotMatch(text(),/Scope of work/);
+  await tab('Photos');assert.match(text(),/work photos/i);assert.doesNotMatch(text(),/Scope of work/);
   await tab('Details');assert.equal(inputFor('Estimate title').props.value,'Unsaved tabbed estimate');
-  await click('Save estimate version');await tab('History');assert.match(text(),/Version history/);
+  await click('Save changes');await tab('History');assert.match(text(),/Version history/);
   await click('Back to estimates');await click('Open estimate');assert.match(text(),/Version history/);
   await tab('Details');assert.equal(inputFor('Estimate title').props.value,'Unsaved tabbed estimate');
   assert.equal(env.calls.filter(row=>row.name==='save').length,1);
@@ -265,25 +266,25 @@ test('approved estimate asks for delivery choice before closing without sending 
   reset('estimates');env.estimate={...env.estimate,status:'approved-for-delivery',recipient:{name:'Test customer',email:'customer@example.invalid'}};
   await render('pages/EstimatesPage.jsx');await click('Open estimate');await click('Back to estimates');
   assert.match(text(),/How will you deliver this approved estimate/);assert.equal(button('Email approved version').props.disabled,false);
-  await click('Keep estimate open');assert.equal(button('New photo estimate'),undefined);
+  await click('Keep estimate open');assert.equal(button('+ New Estimate'),undefined);
   await click('Back to estimates');await click('Email approved version');assert.match(text(),/Email saved version 1 as a PDF attachment/);
   assert.equal(env.calls.some(row=>row.name==='deliver'),false);
   await click('Keep estimate open');await click('Back to estimates');await click('Leave for later');
-  assert.ok(button('New photo estimate'));assert.equal(env.calls.some(row=>row.name==='deliver'),false);
+  assert.ok(button('+ New Estimate'));assert.equal(env.calls.some(row=>row.name==='deliver'),false);
 });
 
 test('approved estimate print option opens the saved PDF and never records email or postal delivery',async()=>{
   reset('estimates');env.estimate={...env.estimate,status:'approved-for-delivery',recipient:{name:'Test customer',email:'customer@example.invalid'}};
   await render('pages/EstimatesPage.jsx');await click('Open estimate');await click('Back to estimates');
-  env.previewFailure=true;await click('Open PDF to print');assert.match(text(),/How will you deliver this approved estimate/);assert.equal(button('New photo estimate'),undefined);
-  env.previewFailure=false;await click('Open PDF to print');assert.equal(env.pdfPreviews,2);assert.ok(button('New photo estimate'));
+  env.previewFailure=true;await click('Open PDF to print');assert.match(text(),/How will you deliver this approved estimate/);assert.equal(button('+ New Estimate'),undefined);
+  env.previewFailure=false;await click('Open PDF to print');assert.equal(env.pdfPreviews,2);assert.ok(button('+ New Estimate'));
   assert.equal(env.calls.some(row=>row.name==='deliver'),false);
 });
 
 test('approved estimate with email already queued closes without a redundant delivery prompt',async()=>{
   reset('estimates');env.estimate={...env.estimate,status:'approved-for-delivery',recipient:{name:'Test customer',email:'customer@example.invalid'}};env.delivery={status:'queued',recipient:'customer@example.invalid'};
   await render('pages/EstimatesPage.jsx');await click('Open estimate');await click('Back to estimates');
-  assert.ok(button('New photo estimate'));assert.doesNotMatch(text(),/How will you deliver this approved estimate/);
+  assert.ok(button('+ New Estimate'));assert.doesNotMatch(text(),/How will you deliver this approved estimate/);
 });
 
 test('estimate property selection is explicit and saves only server-checkable property fields',async()=>{
@@ -292,8 +293,8 @@ test('estimate property selection is explicit and saves only server-checkable pr
   assert.equal(property().props.value,'');assert.equal(env.calls.some(row=>row.name==='rlServiceAreas'&&row.data.action==='check'),false);
   await act(async()=>property().props.onChange({target:{value:'100 Actual Service Street, Bakersfield, CA 93312'}}));
   await act(async()=>tree.root.findByProps({'aria-label':'Service property category'}).props.onChange({target:{value:'Pest Control'}}));
-  await click('Check service property');assert.match(text(),/actual property is covered/);await click('Save estimate version');
-  const request=env.calls.find(row=>row.name==='save').data.data;assert.deepEqual(request.serviceProperty,{address:'100 Actual Service Street, Bakersfield, CA 93312'});assert.equal(request.serviceCategory,'Pest Control');assert.equal(request.eligible,undefined);assert.equal(request.confirmed,undefined);assert.equal(env.dirty,false);assert.equal(button('Save estimate version').props.disabled,true);
+  await click('Check service property');assert.match(text(),/actual property is covered/);await click('Save changes');
+  const request=env.calls.find(row=>row.name==='save').data.data;assert.deepEqual(request.serviceProperty,{address:'100 Actual Service Street, Bakersfield, CA 93312'});assert.equal(request.serviceCategory,'Pest Control');assert.equal(request.eligible,undefined);assert.equal(request.confirmed,undefined);assert.equal(env.dirty,false);assert.equal(button('Save changes').props.disabled,true);
 });
 
 test('approved estimate conversion fixes its recorded property but can select a missing category',async()=>{
@@ -308,5 +309,18 @@ test('approved estimate conversion fixes its recorded property but can select a 
 test('a late estimate property response cannot mark an edited property as eligible',async()=>{
   reset('estimates-geography');await render('pages/EstimatesPage.jsx');await click('Open estimate');const property=()=>tree.root.findByProps({'aria-label':'Service property address'});
   await act(async()=>property().props.onChange({target:{value:'First actual property'}}));let release;env.pendingPropertyCheck=new Promise(resolve=>{release=resolve;});await act(async()=>{button('Check service property').props.onClick();});
-  await act(async()=>property().props.onChange({target:{value:'Second actual property'}}));await act(async()=>{release({eligible:true,status:'inside',message:'STALE first-property approval'});await env.pendingPropertyCheck;});assert.doesNotMatch(text(),/STALE first-property approval/);await click('Save estimate version');assert.equal(env.calls.find(row=>row.name==='save').data.data.serviceProperty.address,'Second actual property');
+  await act(async()=>property().props.onChange({target:{value:'Second actual property'}}));await act(async()=>{release({eligible:true,status:'inside',message:'STALE first-property approval'});await env.pendingPropertyCheck;});assert.doesNotMatch(text(),/STALE first-property approval/);await click('Save changes');assert.equal(env.calls.find(row=>row.name==='save').data.data.serviceProperty.address,'Second actual property');
+});
+test('a new estimate selects the customer default, allows another saved property, and clears it on customer change',async()=>{
+  reset('estimates');env.defaultProperty={id:'jordan-home',address:'3401 Mall View Road, Bakersfield, CA 93306',serviceCategory:'Pest Control'};
+  await render('pages/EstimatesPage.jsx');await click('+ New Estimate');
+  const customerSelect=tree.root.findAll(node=>node.type==='select'&&node.findAll(child=>child.type==='option'&&child.children.join('')==='Maya Ellis').length)[0];
+  assert.ok(customerSelect);
+  await act(async()=>customerSelect.props.onChange({target:{value:'customer-1'}}));await act(settle);
+  assert.equal(env.propertyDirectory.value,'jordan-home');assert.match(text(),/3401 Mall View Road/);
+  await act(async()=>env.propertyDirectory.onSelect({id:'maya-office',address:'4201 Second Avenue, Bakersfield, CA 93309'}));
+  assert.equal(env.propertyDirectory.value,'maya-office');
+  env.defaultProperty=null;
+  await act(async()=>customerSelect.props.onChange({target:{value:'customer-2'}}));await act(settle);
+  assert.equal(env.propertyDirectory.customerId,'customer-2');assert.equal(env.propertyDirectory.value,'');assert.doesNotMatch(text(),/4201 Second Avenue/);
 });

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { customerName, legacyDate, formatCustomerDate, customerView, customerAddress } from './legacyCustomer.js';
+import { customerName, legacyDate, formatCustomerDate, customerView, customerAddress, customerPropertySummary } from './legacyCustomer.js';
 test('legacy customers retain legitimate names and resolve first/last names without modifying source', () => {
   const data = { name: '', firstName: 'Jane', lastName: 'Doe', phoneNumber: '555', totalSpent: '12.50' };
   assert.equal(customerName(data), 'Jane Doe');
@@ -26,4 +26,15 @@ test('nested legacy customer addresses retain city, state and postal code withou
 test('fully formatted saved addresses do not repeat their structured locality fields', () => {
   const address = '12 Saved Street, Bakersfield, CA 93312';
   assert.equal(customerAddress({ address, city: 'Bakersfield', state: 'CA', zipCode: '93312' }), address);
+});
+test('saved default property is shown when the customer has no legacy address', () => {
+  const customer = { serviceProperties: [{ id: 'jordan-home', address: '3401 Mall View Road, Bakersfield, CA 93306', isPrimary: true }], primaryPropertyId: 'jordan-home' };
+  assert.deepEqual(customerView('jordan', customer).propertySummary, { count: 1, primaryAddress: '3401 Mall View Road, Bakersfield, CA 93306' });
+  assert.equal(customerPropertySummary({ propertySummary: { count: 0, primaryAddress: '' }, ...customer }).count, 1);
+  assert.equal(customerPropertySummary({ propertySummary: { count: 0, primaryAddress: '' } }).count, 0);
+  assert.equal(customerPropertySummary({}), null);
+});
+test('multiple saved properties retain the selected default and avoid counting matching legacy addresses twice', () => {
+  const customer = { address: '3401 Mall View Road, Bakersfield, CA 93306', serviceProperties: [{ id: 'home', address: '3401 Mall View Road, Bakersfield, CA 93306' }, { id: 'office', address: '4201 Second Avenue, Bakersfield, CA 93309' }], primaryPropertyId: 'office' };
+  assert.deepEqual(customerPropertySummary(customer), { count: 2, primaryAddress: '4201 Second Avenue, Bakersfield, CA 93309' });
 });

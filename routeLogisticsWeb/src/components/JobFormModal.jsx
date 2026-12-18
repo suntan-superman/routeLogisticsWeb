@@ -101,6 +101,7 @@ const JobFormModal = ({ customers, defaults, job: initialJob, onClose, onCreated
   const initialCustomerPending = useRef(!job && !!defaults?.customerId && !initialCustomer && !propertyFor(defaults).address);
   const [serviceAreaPolicy, setServiceAreaPolicy] = useState(null);
   const [reason, setReason] = useState('');
+  const [reviewStartedWork, setReviewStartedWork] = useState(false);
   const [selectedTechnicianName, setSelectedTechnicianName] = useState('');
   const originalTechnicianName = useRef('');
   const [saving, setSaving] = useState(false);
@@ -147,7 +148,7 @@ const JobFormModal = ({ customers, defaults, job: initialJob, onClose, onCreated
   const propertyChanged = propertySnapshot(property) !== savedProperty;
   const locationChanged = propertyChanged || isEdit && form.customerId !== job.customerId;
   const formDirty = formSnapshot(form) !== savedForm || propertyChanged || saveCustomerAddress || repeatSnapshot !== savedRepeat;
-  const warnDirty = formDirty || !!reason.trim();
+  const warnDirty = formDirty || !!reason.trim() || reviewStartedWork;
   const canSubmit = isEdit ? formDirty : !!form.customerId && !!form.serviceType.trim() && !!form.date && !!form.time && (!company?.id || !!serviceAreaPolicy);
   const savedValues = JSON.parse(savedForm);
   const visibleFields = { serviceType: 'Service type', serviceTemplateChoice: 'Service checklist', date: 'Date', time: 'Start time', estimatedDuration: 'Duration', assignedTo: 'Technician', priority: 'Priority', totalCost: 'Price' };
@@ -190,6 +191,7 @@ const JobFormModal = ({ customers, defaults, job: initialJob, onClose, onCreated
     if (field === 'address') setAddressValidation(null);
     if (field === 'appointmentKind') { setRepeatSelection(null); setSchedulingError(null); }
     if (['assignedTo', 'date', 'time', 'estimatedDuration', 'serviceType'].includes(field)) setSchedulingError(null);
+    if (field === 'assignedTo') setReviewStartedWork(false);
     if (field === 'address' && value.trim() === selectedCustomerAddress.trim()) setSaveCustomerAddress(false);
     if (field === 'serviceType') {
       const category = catalogCategory(value, company?.serviceCategories);
@@ -214,6 +216,7 @@ const JobFormModal = ({ customers, defaults, job: initialJob, onClose, onCreated
     propertyPanel.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
   };
 
+  const startedWorkReassignment = isEdit && job.status === 'in-progress' && form.assignedTo !== (job.assignedTo || '');
   const timeChanged = !isEdit || form.date !== job.date || form.time !== job.time;
   const isPast = timeChanged && !!form.date && !!form.time && new Date(`${form.date}T${form.time}`) < new Date();
 
@@ -250,12 +253,13 @@ const JobFormModal = ({ customers, defaults, job: initialJob, onClose, onCreated
       return;
     }
 
+    if (startedWorkReassignment && !reviewStartedWork) return showRequired('Review the work already recorded and acknowledge it before reassigning this in-progress appointment.', 'details');
     savingRef.current = true;
     const scheduleChanged = isEdit && (form.assignedTo !== (job.assignedTo || '') || form.date !== job.date || form.time !== job.time || duration !== Number(job.estimatedDuration ?? job.duration ?? 1));
     if (scheduleChanged) {
       const oldTechnician = originalTechnicianName.current || job.assignedToName || (job.assignedTo ? 'Assigned technician' : 'Unassigned');
       const newTechnician = form.assignedTo ? (form.assignedTo === job.assignedTo ? oldTechnician : selectedTechnicianName || 'Selected technician') : 'Unassigned';
-      const accepted = await confirm({ title: 'Confirm appointment change', tone: 'primary', confirmText: 'Save appointment change', message: `Current: ${job.date} at ${job.time || 'time not set'} · ${oldTechnician}. Proposed: ${form.date} at ${form.time} · ${newTechnician}. Duration: ${formatDuration(duration)}.${reason.trim() ? ` Note: ${reason.trim()}` : ''} Availability and eligibility will be checked again before saving.` });
+      const accepted = await confirm({ title: 'Confirm appointment change', tone: 'primary', confirmText: 'Save appointment change', message: `Current: ${job.date} at ${job.time || 'time not set'} · ${oldTechnician}. Proposed: ${form.date} at ${form.time} · ${newTechnician}. Duration: ${formatDuration(duration)}.${startedWorkReassignment ? ' Previously recorded work and evidence will remain with this job. You acknowledged reviewing it.' : ''}${reason.trim() ? ` Note: ${reason.trim()}` : ''} Availability and eligibility will be checked again before saving.` });
       if (!accepted) { savingRef.current = false; return; }
     }
     setSaving(true);
@@ -281,7 +285,7 @@ const JobFormModal = ({ customers, defaults, job: initialJob, onClose, onCreated
     };
 
     if (!isEdit && !bookingOperation.current) bookingOperation.current = globalThis.crypto.randomUUID();
-    const options = saveCustomerAddress || !isEdit ? { ...(saveCustomerAddress ? { saveCustomerAddress: true, expectedCustomerVersion: addressEditCustomer.current?.version ?? null } : {}), ...(!isEdit ? { operationId: bookingOperation.current } : {}), ...(!isEdit && repeatSelection ? { recurring: { recurrence, preferredTechnicianId: form.assignedTo || null, assignmentFallback } } : {}) } : undefined;
+    const options = { ...(startedWorkReassignment && reviewStartedWork ? { reviewStartedWork: true } : {}), ...(saveCustomerAddress ? { saveCustomerAddress: true, expectedCustomerVersion: addressEditCustomer.current?.version ?? null } : {}), ...(!isEdit ? { operationId: bookingOperation.current } : {}), ...(!isEdit && repeatSelection ? { recurring: { recurrence, preferredTechnicianId: form.assignedTo || null, assignmentFallback } } : {}) };
     const requestedSchedule = schedulingFingerprint({ companyId: company?.id, memberId: form.assignedTo, date: form.date, time: form.time, estimatedDuration: duration, jobId: job?.id, serviceCategory: property.serviceCategory, serviceType: form.serviceType });
     setSchedulingError(null);
     if (saveCustomerAddress && (!addressEditing || addressEditCustomer.current?.id !== customer.id || !canSaveCustomerAddress)) { savingRef.current = false; setSaving(false); return showRequired('Review the customer address before saving it permanently.', 'property'); }
@@ -424,6 +428,13 @@ const JobFormModal = ({ customers, defaults, job: initialJob, onClose, onCreated
                 <div><dt className="text-gray-500">Appointment</dt><dd className="font-medium">{repeatSelection ? 'Recurring' : 'One-time'}</dd></div>
               </dl>
             </section>
+
+            {startedWorkReassignment && <section aria-label="Started work reassignment review" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+              <h4 className="font-semibold">Review work before reassigning</h4>
+              <p className="mt-1">Current: {originalTechnicianName.current || job.assignedToName || 'Assigned technician'}. Proposed: {form.assignedTo ? selectedTechnicianName || 'Selected technician' : 'Unassigned'}.</p>
+              <p className="mt-1">This appointment is in progress. Review the recorded visit, work and photographs in Job Details before saving. Existing evidence and history remain attached to the job.</p>
+              <label className="mt-2 flex items-start gap-2"><input type="checkbox" checked={reviewStartedWork} disabled={saving} onChange={event => setReviewStartedWork(event.target.checked)} /><span>I reviewed the work already started and acknowledge this reassignment.</span></label>
+            </section>}
 
           {!compactInquirySchedule && <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>

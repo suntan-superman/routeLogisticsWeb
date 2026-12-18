@@ -26,12 +26,37 @@ function estimateInput(draft) {
   return { customerId: draft.customerId || null, prospect: draft.customerId ? null : Object.fromEntries(['name', 'email', 'phone', 'address'].map(key => [key, String(draft.prospect?.[key] || '').trim()])), title: draft.title.trim(), serviceType: draft.serviceType.trim(), scopeOfWork: draft.scopeOfWork.trim(), notes: draft.notes?.trim() || '', technicianNotes: draft.technicianNotes?.trim() || '', internalReviewNotes: draft.internalReviewNotes?.trim() || '', validDays, taxRate, lineItems: cleaned, photoIds: draft.photoIds || [], ...['sourceVisitId','inquiryId','servicePropertyId'].reduce((result, key) => Object.hasOwn(draft, key) ? { ...result, [key]: draft[key] } : result, {}), ...propertyInput(draft) };
 }
 const money = cents => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(Number(cents || 0) / 100);
+function draftTotalPreview(draft) {
+  const lines = (draft.lineItems || []).filter(line => line.description?.trim() || String(line.unitPrice || '').trim());
+  if (!lines.length) return null;
+  let subtotal = 0n, grossSubtotal = 0n, discounts = 0n;
+  const scaled = (value, places) => {
+    const [whole, fraction = ''] = value.split('.');
+    return BigInt(whole) * 10n ** BigInt(places) + BigInt(fraction.padEnd(places, '0'));
+  };
+  for (const line of lines) {
+    const quantity = String(line.quantity || '').trim(), price = String(line.unitPrice || '').trim(), discount = String(line.discount || 0).trim();
+    if (!/^\d+(\.\d{1,3})?$/.test(quantity) || !/^\d+(\.\d{1,2})?$/.test(price) || !/^\d+(\.\d{1,2})?$/.test(discount)) return null;
+    const gross = (scaled(quantity, 3) * scaled(price, 2) + 500n) / 1000n, reduction = scaled(discount, 2);
+    if (!line.description?.trim() || reduction > gross) return null;
+    subtotal += gross - reduction;
+    grossSubtotal += gross;
+    discounts += reduction;
+  }
+  const rate = String(draft.taxRate || 0).trim();
+  if (!/^\d+(\.\d{1,2})?$/.test(rate) || Number(rate) > 100) return null;
+  const tax = (subtotal * scaled(rate, 2) + 5000n) / 10000n;
+  const values = [grossSubtotal, discounts, subtotal, tax, subtotal + tax].map(Number);
+  if (values.some(value => !Number.isSafeInteger(value))) return null;
+  const [grossSubtotalCents, discountCents, subtotalCents, taxCents, totalCents] = values;
+  return { grossSubtotalCents, discountCents, subtotalCents, taxCents, totalCents };
+}
 function conversionInput(schedule, { customerId, createCustomer = false } = {}) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(schedule.date || '') || !Number.isFinite(Date.parse(`${schedule.date}T12:00:00Z`)) || new Date(`${schedule.date}T12:00:00Z`).toISOString().slice(0, 10) !== schedule.date || !/^([01]\d|2[0-3]):[0-5]\d$/.test(schedule.time || '')) throw new Error('Choose a valid service date and time before converting.');
   if (customerId && createCustomer) throw new Error('Select an existing customer or create one from the approved prospect.');
   return { schedule: { date: schedule.date, time: schedule.time, ...propertyInput(schedule) }, ...(customerId ? { customerId } : createCustomer ? { createCustomer: true } : {}) };
 }
-export { blankLine, blankEstimate, draftFromEstimate, estimateInput, money, conversionInput };
+export { blankLine, blankEstimate, draftFromEstimate, estimateInput, money, conversionInput, draftTotalPreview };
 export function approvalCredentials(fragment) {
   const values = new URLSearchParams(String(fragment || '').replace(/^#/, '')), estimateId = values.get('id'), token = values.get('token');
   if (!estimateId || !/^[A-Za-z0-9_-]{1,200}$/.test(estimateId) || !/^[a-f0-9]{64}$/.test(token || '')) throw new Error('Open the complete estimate approval link from your provider’s email.');

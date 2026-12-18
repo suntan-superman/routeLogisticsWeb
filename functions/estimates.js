@@ -30,7 +30,7 @@ const { serviceAreaWorkflow, storedGeometry, propertyAddress } = require('./serv
 const { serviceAreaHandlers } = require('./serviceAreas');
 const { validatedCustomerAddress } = require('./customerAddresses');
 const { approvedBillingSnapshot } = require('./shared/invoiceMath');
-const { lifecycleFor } = require('./shared/customerLifecycle');
+const { lifecycleFor, propertyFor, normalized } = require('./shared/customerLifecycle');
 const { allocateDocumentNumber } = require('./shared/documentNumbers');
 const PHOTO_LIMIT = 1572864,
   PDF_LIMIT = 10 * 1024 * 1024;
@@ -529,6 +529,10 @@ function estimateHandlers(db, config = {}) {
         if (!initialOperation.exists && data.data.customerId) {
           const customer = await ref('customers', documentId(data.data.customerId, 'customer')).get();
           if (!customer.exists || !scoped(scope, customer.data()) || customer.get('isActive') === false) fail('permission-denied', 'Choose an active customer from your company.');
+          if (data.data.servicePropertyId && !sourceVisitId && (!initial.exists || initial.get('servicePropertyId') !== data.data.servicePropertyId)) {
+            const property = propertyFor(customer.data(), documentId(data.data.servicePropertyId, 'service property'));
+            if (!property || normalized(property.address) !== normalized(data.data.serviceProperty?.address)) fail('failed-precondition', 'Choose a saved service property for this customer and keep its recorded address.');
+          }
         }
         // An assigned estimate visit already carries the company-approved service
         // property. Technicians may quote that visit, but they may not replace or
@@ -580,7 +584,7 @@ function estimateHandlers(db, config = {}) {
             rlManaged: true,
             sourceVisitId: sourceVisitId || old.get('sourceVisitId') || null,
             inquiryId: inquiryId || old.get('inquiryId') || null,
-            servicePropertyId: data.data.servicePropertyId || old.get('servicePropertyId') || visit?.get('servicePropertyId') || null,
+            servicePropertyId: Object.hasOwn(data.data, 'servicePropertyId') ? data.data.servicePropertyId || null : old.get('servicePropertyId') || visit?.get('servicePropertyId') || null,
             preparedByUid: old.get('preparedByUid') || scope.uid,
             preparedByMemberId: old.get('preparedByMemberId') || scope.memberId || null,
             preparedByName: old.get('preparedByName') || scope.name || scope.email || '',

@@ -21,6 +21,7 @@
     '/articles/how-to-price-a-pest-control-route',
     '/articles/pest-control-profit-per-service-stop',
     '/articles/reduce-unbilled-field-service-work',
+    '/articles/reduce-lawn-care-appointment-no-shows',
     '/compare/gorilladesk-alternative',
     '/signup',
   ]);
@@ -401,6 +402,6 @@
   const manualRouting = document.currentScript?.dataset?.manualRoute === 'true';
   if (!manualRouting) {
     const path = normalizePath(window.location.pathname);
-    if (path === '/articles/what-is-field-service-management-software' || path === '/articles/field-service-estimates-how-to-write-a-quote' || path === '/articles/reduce-drive-time-between-service-appointments' || path === '/articles/reduce-missed-field-service-appointments' || path === '/articles/manage-recurring-pest-control-appointments' || path === '/articles/how-to-price-a-pest-control-route' || path === '/articles/pest-control-profit-per-service-stop' || path === '/articles/reduce-unbilled-field-service-work') setRoute(path, window.location.search, { authenticated: false });
+    if (path === '/articles/what-is-field-service-management-software' || path === '/articles/field-service-estimates-how-to-write-a-quote' || path === '/articles/reduce-drive-time-between-service-appointments' || path === '/articles/reduce-missed-field-service-appointments' || path === '/articles/manage-recurring-pest-control-appointments' || path === '/articles/how-to-price-a-pest-control-route' || path === '/articles/pest-control-profit-per-service-stop' || path === '/articles/reduce-unbilled-field-service-work' || path === '/articles/reduce-lawn-care-appointment-no-shows') setRoute(path, window.location.search, { authenticated: false });
   }
 })(window, document);

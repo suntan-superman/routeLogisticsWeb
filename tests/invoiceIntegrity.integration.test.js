@@ -241,12 +241,15 @@ test('ordinary create retry never replaces a void invoice; explicit concurrent r
 });
 
 test('draft metadata updates are revisioned and audited; stale or monetary changes do not overwrite it', async () => {
-  const f = await fixture(), created = await f.create(), payload = { action: 'update', invoiceId: created.id, operationId: f.op('metadata'), expectedRevision: 1, changes: { notes: 'Reviewed invoice note', dueDate: '2026-12-20' } };
+  const f = await fixture(), created = await f.create();
+  const issueDate = (await f.stored(created)).issueDate;
+  const dueDate = new Date(Date.parse(`${issueDate}T00:00:00Z`) + 7 * 86400000).toISOString().slice(0, 10);
+  const payload = { action: 'update', invoiceId: created.id, operationId: f.op('metadata'), expectedRevision: 1, changes: { notes: 'Reviewed invoice note', dueDate } };
   const updated = await f.call(payload); assert.equal(updated.invoice.revision, 2); assert.equal(updated.invoice.notes, 'Reviewed invoice note');
   const replay = await f.call(payload); assert.equal(replay.invoice.revision, 2);
   await assert.rejects(f.call({ ...payload, operationId: f.op('stale'), changes: { notes: 'Stale overwriting note' } }), { code: 'aborted' });
   await assert.rejects(f.call({ ...payload, operationId: f.op('price'), expectedRevision: 2, changes: { total: 1, lineItems: [] } }), { code: 'invalid-argument' });
-  const stored = await f.stored(created); assert.equal(stored.revision, 2); assert.equal(stored.total, 100);
+  const stored = await f.stored(created); assert.equal(stored.revision, 2); assert.equal(stored.total, 100); assert.equal(stored.dueDate, dueDate);
   assert.equal((await db.collection('rlInvoiceAudit').where('companyId', '==', f.id).get()).size, 2);
 });
 

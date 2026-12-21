@@ -1,6 +1,6 @@
 # Route Logistics — SAT Correction Release 4
 
-**Date:** December 21, 2026. **Scope:** Web usability, estimate conversion, invoice delivery and ledger presentation. **Previous serving baseline:** `f2157d913f6d2139106eeb665e5ce10d5c683922`, Netlify `6b29263b9b0fafc61e267f17` (the later marketing release is preserved). iOS remains 1.0.4 (7); Android remains 1.0.4 (9).
+**Date:** December 21, 2026. **Scope:** Web usability, estimate conversion, invoice delivery and ledger presentation. **Previous serving baseline:** `f2157d913f6d2139106eeb665e5ce10d5c683922`, Netlify `6b29263b9b0fafc61e267f17` (the later marketing release is preserved). **Application release commit:** `07dc738e616b79e07239c3491742fe840913b87b`. **Published Netlify deployment:** `6b2998127e8c22d29d0c5d78`. iOS remains 1.0.4 (7); Android remains 1.0.4 (9).
 
 ## Findings register
 
@@ -35,6 +35,13 @@ The owner-designated Jordan Vale synthetic estimate `20261221-E001` version 2 an
 
 Invoice `Invalid Date` came from returning Firestore Timestamp objects through the callable API without a stable ISO representation. The ledger now returns ISO audit timestamps while preserving the authoritative stored time. The invoice mail worker previously required the queued recipient to equal the customer contact address; it now compares the saved contact snapshot to the current contact while allowing the separately authorized delivery address.
 
+## Changed components
+
+- Backend: `functions/estimates.js`, `invoiceLedger.js`, `invoiceEmail.js`, `invoicePdf.js`, and `mail.js`.
+- Web workspace: `EstimatesPage.jsx`, `InvoicesPage.jsx`, `DispatchPage.jsx`, `JobManagementPage.jsx`, `Layout.jsx`, `AuthContext.jsx`, and the assistant, invoice-ledger, job-history, job-form, Dispatch change, provider-confirmation, PDF-preview, and property-alert components. `QuickStartNavigation.jsx` is new.
+- Web helpers: `estimateDraft.js`, `dispatch.js`, and their focused tests.
+- Regression and acceptance evidence: relevant UI and emulator tests under `tests/`, browser cases under `tests/browser/`, this release report, the acceptance checklist, and the reconciliation report. No mobile source, rules, indexes, or unrelated screenshots were committed.
+
 ## Validation and deployment
 
 | Check | Result |
@@ -48,7 +55,14 @@ Invoice `Invalid Date` came from returning Firestore Timestamp objects through t
 | Browser estimate conversion | PASS — approval to scheduled job, authorized tenant scope, and idempotency |
 | Browser Dispatch reassignment | PASS — cancel, reassign, reschedule, past-time acknowledgment, and cross-tenant preservation |
 | Browser estimate draft | PASS — compact form saves authoritative tax, line prices, and reloads the draft |
-| Production deployment | Pending |
+| Production web | PASS — Netlify `6b2998127e8c22d29d0c5d78` published commit `07dc738`; `/`, `/jobs`, `/estimates`, and `/invoices` returned HTTP 200; served bundle includes Quick Start and Help & Support |
+| Production Functions | PASS — `rlEstimate` `rlestimate-00024-rup`; `rlInvoiceLedger` `rlinvoiceledger-00003-loh`; `emailInvoice` `emailinvoice-00022-siz`; `rlInvoicePdf` `rlinvoicepdf-00005-qop`; `rlDeliverEmail` `rldeliveremail-00025-zil`. Each revision receives 100% traffic. |
+| Production callable denial | PASS — unauthenticated requests to estimate, invoice ledger, invoice email, and invoice PDF callables returned HTTP 401. |
+| Firestore rules CI follow-up | The full local suite found one date-sensitive test with a hardcoded December 20 due date, now before the current draft issue date. The server correctly denied it. Only the test was changed to derive a seven-day due date from the created draft; its focused emulator file then passed 29/29. Financial authorization code and rules were unchanged. |
+
+The broader non-smoke browser run encountered outdated selectors and test timeouts after the interface redesign. Its Release 4 failures were corrected and rerun as focused passing cases above; the full non-smoke suite was not rerun after those corrections. The production mail queue contained zero queued and zero sending records immediately before worker deployment. No customer email was sent by validation.
+
+GitHub web and browser smoke jobs passed on the application commit. The rules and Functions job passed the Functions step but failed the date-sensitive invoice test described above; a test-only correction follows the application commit. The mobile CI job failed in an unchanged mobile test mock that rejects `react-dom`; local `routeLogisticsMobile` tests reproduced the failure, and the immediately preceding production baseline also had a failed mobile CI job. No mobile source or native binary was changed for this release.
 
 No automated test sends production customer mail or creates production financial transactions. The single synthetic job repair above is the only production data mutation in this release.
 

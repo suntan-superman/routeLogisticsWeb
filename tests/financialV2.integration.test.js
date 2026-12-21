@@ -85,11 +85,15 @@ test('ledger supports split payments, credits, reversal, retry protection, and o
   const f = await fixture(), first = await f.fromJob(); await f.issue(first.invoiceId);
   const second = await f.call({ action: 'createManual', customerId: f.customerId, lineItems: [{ description: 'Second charge', quantity: 1, unitPrice: 50 }], taxRate: 0, operationId: `${f.id}-second-invoice` });
   await f.issue(second.invoiceId);
-  const payload = { action: 'record', operationId: `${f.id}-split-payment`, method: 'check', allocations: [{ invoiceId: first.invoiceId, amountCents: 3000 }, { invoiceId: second.invoiceId, amountCents: 2000 }] };
+  const payload = { action: 'record', operationId: `${f.id}-split-payment`, method: 'check', paymentDate: '2026-11-20', memo: 'Synthetic check reference', allocations: [{ invoiceId: first.invoiceId, amountCents: 3000 }, { invoiceId: second.invoiceId, amountCents: 2000 }] };
   const receipt = await f.ledger(payload, 'manager');
   assert.equal((await f.ledger(payload, 'manager')).receiptId, receipt.receiptId);
   assert.equal((await f.stored(first.invoiceId)).balanceCents, 7000);
   assert.equal((await f.stored(second.invoiceId)).balanceCents, 3000);
+  const activity = await f.ledger({ action: 'history', invoiceId: first.invoiceId }, 'manager');
+  assert.match(activity.entries[0].recordedAt, /^\d{4}-\d{2}-\d{2}T/);
+  assert.equal(activity.entries[0].paymentDate, '2026-11-20');
+  assert.equal(activity.entries[0].memo, 'Synthetic check reference');
   await assert.rejects(f.ledger({ ...payload, allocations: [{ invoiceId: first.invoiceId, amountCents: 4000 }] }, 'manager'), { code: 'already-exists' });
   await assert.rejects(f.ledger({ action: 'record', operationId: `${f.id}-overpay`, method: 'cash', allocations: [{ invoiceId: first.invoiceId, amountCents: 7001 }] }), { code: 'failed-precondition' });
   const credit = await f.ledger({ action: 'credit', operationId: `${f.id}-credit`, reason: 'Approved service adjustment', allocations: [{ invoiceId: first.invoiceId, amountCents: 7000 }] });
@@ -159,6 +163,24 @@ test('invoice email reports delivery and cancels stale customer addresses before
   assert.equal(after.delivery.status, 'sent');
   assert.equal((await handlers.emailInvoice(correctedRequest)).status, 'sent');
   await assert.rejects(handlers.emailInvoice({ ...request, auth: f.auth('technician'), data: { action: 'status', invoiceId: created.invoiceId } }), { code: 'permission-denied' });
+});
+
+test('authorized invoice recipient override is delivery-only and survives worker validation', async () => {
+  const f = await fixture(), created = await f.fromJob(); await f.issue(created.invoiceId);
+  const before = (await db.doc(`customers/${f.customerId}`).get()).data();
+  const saved = `${f.customerId}@example.invalid`, alternate = `alternate-${f.customerId}@example.invalid`;
+  const handlers = invoiceEmailHandlers(db, () => 'https://route-logistics.com', () => true);
+  const invoice = await f.stored(created.invoiceId);
+  const sent = await handlers.emailInvoice({auth:f.auth('manager'),data:{invoiceId:created.invoiceId,expectedRevision:invoice.revision,expectedRecipient:saved,recipientEmail:alternate}});
+  assert.equal(sent.recipient,alternate);
+  assert.deepEqual((await db.doc(`customers/${f.customerId}`).get()).data(),before);
+  const status=await handlers.emailInvoice({auth:f.auth('manager'),data:{action:'status',invoiceId:created.invoiceId}});
+  assert.equal(status.recipient,saved);assert.equal(status.delivery.recipient,alternate);
+  const id=invoiceMailId(created.invoiceId,Math.floor(Date.now()/86400_000),alternate);
+  const recipients=[];
+  await deliverMail(db,db.doc(`rlMail/${id}`),{sendMail:async message=>{recipients.push(message.to);return {accepted:[message.to]};}},'notifications@example.invalid');
+  assert.deepEqual(recipients,[alternate]);
+  assert.equal((await db.doc(`rlMail/${id}`).get()).get('status'),'sent');
 });
 
 test('issued invoice resends the same PDF only on explicit, bounded and idempotent request', async () => {

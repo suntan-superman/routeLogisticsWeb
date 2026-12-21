@@ -22,6 +22,7 @@ function load() {
     if (name.endsWith('/workspaceApi')) return { callWorkspace: async (operation, data) => { calls.push({ operation, data }); if (pending) await pending; if (failure) throw failure; return { id: data.id }; } };
     if (name.endsWith('/technicianDisplayName')) return { technicianDisplayName: (row, fallback) => row?.name || row?.assignedToName || row?.email || fallback };
     if (name.endsWith('/presentation')) return { formatDuration: hours => hours === 1 ? '1 hour' : `${hours} hours` };
+    if (name.endsWith('/dispatch')) return { isPastAppointment: date => date < '2026-12-21' };
     throw Error(`Unexpected dependency ${name}`);
   };
   new Function('React', 'require', 'module', 'exports', compiled)(React, mocked, module, module.exports);
@@ -74,4 +75,16 @@ test('missing legacy classification requires explicit selection before reschedul
   await act(submit); assert.equal(calls.length, 0);
   await act(async () => select('Appointment kind').props.onChange({ target: { value: 'service' } }));
   await act(submit); assert.equal(calls[0].data.job.appointmentKind, 'service');
+});
+test('a past appointment change requires acknowledgment and records its reason', async () => {
+  await mount({ date: '2026-12-18', time: '09:00' });
+  await act(async () => select('Assigned technician').props.onChange({ target: { value: 'tech-two' } }));
+  assert.match(JSON.stringify(tree.toJSON()), /proposed appointment is in the past/);
+  await act(submit);
+  assert.equal(calls.length, 0);
+  const acknowledgment = tree.root.findAll(node => node.type === 'input' && node.props.type === 'checkbox')[0];
+  await act(async () => acknowledgment.props.onChange({ target: { checked: true } }));
+  await act(submit);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].data.job.revisions[0].reason, /Past appointment intentionally confirmed/);
 });

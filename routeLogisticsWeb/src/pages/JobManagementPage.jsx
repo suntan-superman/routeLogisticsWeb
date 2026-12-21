@@ -790,7 +790,7 @@ const JobManagementPage = () => {
               </div>
               <div className={detailTab === 'Service' ? 'space-y-5' : 'hidden'}><JobWorkDetails key={`work-${selectedJob.id}`} job={selectedJob} allowInquiryLink={can('customers.manage')} /><ServiceChecklist key={`checklist-${selectedJob.id}`} job={selectedJob} active={detailTab === 'Service'} /><JobApplicationLog job={selectedJob} /></div>
               <div className={detailTab === 'Photos' ? 'space-y-4' : 'hidden'}><JobPhotos job={selectedJob} /></div>
-              <div className={detailTab === 'History' ? 'space-y-4' : 'hidden'}><JobChangeHistory job={selectedJob} />{!selectedJob.isModified && <p className="text-sm text-gray-600">No job changes recorded.</p>}</div>
+              <div className={detailTab === 'History' ? 'space-y-4' : 'hidden'}><JobChangeHistory job={selectedJob} timeZone={company?.timeZone} technicianName={id => id ? technicianDisplayName(rosterById.get(id) || (id === selectedJob.assignedTo ? { assignedToName: selectedJob.assignedToName } : null), 'Technician record unavailable') : 'Unassigned'} />{!selectedJob.isModified && <p className="text-sm text-gray-600">No job changes recorded.</p>}</div>
             </div>
             <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-gray-200 bg-white px-4 py-3 sm:px-6">
                 {canManage() && ['scheduled', 'en-route'].includes(selectedJob.status) && <button onClick={() => openEditModal(selectedJob)} className="rounded-md border border-primary-600 px-4 py-2 font-medium text-primary-700 hover:bg-primary-50">Reschedule appointment</button>}

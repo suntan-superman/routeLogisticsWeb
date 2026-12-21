@@ -34,6 +34,7 @@ const { lifecycleFor, propertyFor, normalized } = require('./shared/customerLife
 const { allocateDocumentNumber } = require('./shared/documentNumbers');
 const PHOTO_LIMIT = 1572864,
   PDF_LIMIT = 10 * 1024 * 1024;
+const estimateFileName = estimate => estimate.estimateNumber ? `${estimate.estimateNumber}-v${estimate.version}.pdf` : `Estimate-Draft-${String(estimate.customerName || estimate.recipient?.name || 'Customer').normalize('NFKD').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'Customer'}-v${estimate.version}.pdf`;
 const timestamp = value => value?.toMillis ? value.toMillis() : value instanceof Date ? value.getTime() : Date.parse(value || '');
 const dateString = value => Number.isFinite(timestamp(value)) ? new Date(timestamp(value)).toISOString() : null;
 const fail = (code, message) => {
@@ -780,7 +781,7 @@ function estimateHandlers(db, config = {}) {
         if (!manages(scope)) fail('permission-denied', 'Management permission is required to generate the formal customer estimate PDF.');
         return {
           dataUri: `data:application/pdf;base64,${(await buildPdf(scope, id, estimate)).toString('base64')}`,
-          filename: `${estimate.estimateNumber || `estimate-${id}`}-v${estimate.version}.pdf`
+          filename: estimateFileName(estimate)
         };
       }
       if (action === 'deliver') {
@@ -900,6 +901,8 @@ function estimateHandlers(db, config = {}) {
         const schedule = data.schedule || {};
         const serviceDate = Date.parse(`${schedule.date}T00:00:00Z`);
         if (!/^\d{4}-\d{2}-\d{2}$/.test(schedule.date || '') || !Number.isFinite(serviceDate) || new Date(serviceDate).toISOString().slice(0, 10) !== schedule.date || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(schedule.time || '')) fail('invalid-argument', 'Choose a valid service date and time.');
+        const duration = Number(schedule.estimatedDuration ?? 1);
+        if (!Number.isFinite(duration) || duration < 0.25 || duration > 24 || Math.round(duration * 4) !== duration * 4) fail('invalid-argument', 'Choose a duration in 15-minute steps, from 15 minutes to 24 hours.');
         if (data.createCustomer === true && data.customerId) fail('invalid-argument', 'Choose an existing customer or explicitly create one, not both.');
         const jobId = `rl_estimate_${id}`,
           jobRef = ref('jobs', jobId);
@@ -946,6 +949,12 @@ function estimateHandlers(db, config = {}) {
             newCustomer = {userId:current.get('userId'),...(scope.companyId ? {companyId:scope.companyId} : {}),name:source.recipient.name,email:source.recipient.email,emailNormalized:source.recipient.email,phone:source.recipient.phone,address:source.recipient.address,city:'',state:'',zipCode:'',...(newCustomerAddress || {}),isActive:true,lifecycle:'active',totalSpent:0,totalJobs:0,lastServiceDate:null,source:'rl-approved-estimate',createdFromEstimateId:id,createdAt:new Date(now()).toISOString(),updatedAt:new Date(now()).toISOString()};
             customer = {id:newId,ref:destination,get:key=>newCustomer[key]};
           } else fail('failed-precondition', 'Select a matching company customer or explicitly create one from this approved prospect.');
+          const savedPropertyId = source.servicePropertyId || null;
+          if (savedPropertyId) {
+            if (!source.customerId || source.customerId !== customer.id || newCustomer) fail('failed-precondition', 'The approved property must belong to the approved customer.');
+            const savedProperty = propertyFor(customer.data(), savedPropertyId);
+            if (!savedProperty) fail('failed-precondition', 'The approved service property is no longer available for this customer.');
+          }
           const billingSnapshot = approvedBillingSnapshot(source, { estimateId: id, estimateVersion: source.version, customerId: customer.id });
           const assignedTo = schedule.assignedTo || null;
           await serviceAreas.assertCurrent(tx, area);
@@ -960,13 +969,14 @@ function estimateHandlers(db, config = {}) {
             address: source.serviceProperty?.address || source.recipient.address,
             ...storedGeometry(source),
             ...(area?.patch || {}),
+            ...(savedPropertyId ? { servicePropertyId: savedPropertyId, serviceProperty: { ...(area?.patch?.serviceProperty || source.serviceProperty || {}), propertyId: savedPropertyId } } : {}),
             serviceType: source.serviceType,
             title: source.title,
             scopeOfWork: source.scopeOfWork,
-            notes: String(schedule.notes || source.notes || '').slice(0, 3000),
+            notes: [source.scopeOfWork, source.technicianNotes, schedule.notes].map(value => String(value || '').trim()).filter(Boolean).join('\n\n').slice(0, 8000),
             date: schedule.date,
             time: schedule.time,
-            estimatedDuration: Number(schedule.estimatedDuration ?? 1),
+            estimatedDuration: duration,
             assignedTo,
             status: 'scheduled',
             estimatedCost: source.total,
@@ -992,6 +1002,9 @@ function estimateHandlers(db, config = {}) {
             status: 'converted',
             convertedJobId: jobId,
             convertedCustomerId: customer.id,
+            convertedJobDate: schedule.date,
+            convertedJobTime: schedule.time,
+            convertedJobDuration: duration,
             convertedAt: new Date(now()).toISOString()
           });
           if (inquiry?.exists && scoped(scope, inquiry.data()) && !['closed', 'converted'].includes(inquiry.get('status'))) tx.update(inquiry.ref, { status: 'converted', convertedJobId: jobId, estimateId: id, estimateVersion: source.version, revision: (inquiry.get('revision') || 0) + 1, updatedAt: new Date(now()) });
@@ -1051,7 +1064,7 @@ function estimateHandlers(db, config = {}) {
             companyId: value.companyId || null,
             uid: value.userId
           };
-        if (data.action === 'pdf') return { dataUri: `data:application/pdf;base64,${(await buildPdf(scope, id, value)).toString('base64')}`, filename: `${value.estimateNumber || `estimate-${id}`}-v${value.version}.pdf` };
+        if (data.action === 'pdf') return { dataUri: `data:application/pdf;base64,${(await buildPdf(scope, id, value)).toString('base64')}`, filename: estimateFileName(value) };
         const
           company = scope.companyId ? await ref('companies', scope.companyId).get() : await ref('users', scope.uid).get(),
           photos = await photosFor(scope, id, value.photoIds || []);

@@ -278,7 +278,7 @@ export const AuthProvider = ({ children }) => {
 
   return (
     <AuthContext.Provider value={value}>
-      {!loading && children}
+      {loading ? <div role="status" aria-live="polite" className="flex min-h-screen flex-col items-center justify-center gap-4 bg-gray-50 px-6 text-gray-900"><img src="/logos/route-logistics-approved-circular-logo.png" alt="" className="h-14 w-14" /><strong className="text-xl">Route Logistics</strong><p>Loading your workspace…</p><div aria-hidden="true" className="h-1 w-48 overflow-hidden rounded-full bg-gray-200"><div className="h-full w-1/3 animate-pulse rounded-full bg-primary-600" /></div></div> : children}
     </AuthContext.Provider>
   );
 };

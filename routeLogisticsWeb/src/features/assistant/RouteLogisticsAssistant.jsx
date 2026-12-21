@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { ChatBubbleLeftRightIcon, XMarkIcon, ArrowPathIcon, LifebuoyIcon, ExclamationTriangleIcon } from '@heroicons/react/24/outline';
+import { XMarkIcon, ArrowPathIcon, LifebuoyIcon, ExclamationTriangleIcon } from '@heroicons/react/24/outline';
 import { useAuth } from '../../contexts/AuthContext';
 import {
   ROUTE_LOGISTICS_KNOWLEDGE_VERSION,
@@ -105,7 +105,7 @@ function SupportForm({ mode, currentEmail, defaultName, pathname, busy, onCancel
   );
 }
 
-export default function RouteLogisticsAssistant() {
+export default function RouteLogisticsAssistant({ openRequest = 0 }) {
   const { currentUser, userProfile, company, workspace, role, can } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
@@ -113,6 +113,7 @@ export default function RouteLogisticsAssistant() {
   const key = useMemo(() => storageKey(currentUser.uid, workspaceReference), [currentUser.uid, workspaceReference]);
   const initial = useMemo(() => readSavedConversation(key), [key]);
   const [open, setOpen] = useState(false);
+  useEffect(() => { if (openRequest > 0) setOpen(true); }, [openRequest]);
   const [mode, setMode] = useState('chat');
   const [sessionId, setSessionId] = useState(initial.sessionId);
   const [messages, setMessages] = useState(initial.messages);
@@ -292,10 +293,7 @@ export default function RouteLogisticsAssistant() {
   };
 
   return <>
-    <button type="button" onClick={() => setOpen(value => !value)} className="fixed bottom-5 right-5 z-[65] flex h-14 items-center gap-2 rounded-full bg-primary-600 px-5 text-sm font-semibold text-white shadow-xl hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2" aria-label={open ? 'Close Route Logistics Assistant' : 'Open Route Logistics Assistant'} aria-expanded={open}>
-      <ChatBubbleLeftRightIcon className="h-6 w-6" /><span className="hidden sm:inline">Help</span>
-    </button>
-    {open && <section ref={panelRef} role="dialog" aria-label="Route Logistics Assistant" className="fixed inset-x-2 bottom-20 top-2 z-[64] flex flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-2xl sm:inset-auto sm:bottom-20 sm:right-5 sm:top-auto sm:h-[min(720px,calc(100vh-7rem))] sm:w-[430px]">
+    {open && <section ref={panelRef} role="dialog" aria-label="Route Logistics Assistant" className="fixed inset-x-2 bottom-2 top-2 z-[64] flex flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-2xl sm:inset-auto sm:bottom-4 sm:right-4 sm:top-auto sm:h-[min(720px,calc(100vh-2rem))] sm:w-[430px]">
       <header className="flex shrink-0 items-center justify-between border-b border-gray-200 px-4 py-3">
         <div><h2 className="font-semibold text-gray-900">Route Logistics Assistant</h2><p className="text-xs text-gray-500">Read-only guidance and verified navigation</p></div>
         <div className="flex items-center gap-1">

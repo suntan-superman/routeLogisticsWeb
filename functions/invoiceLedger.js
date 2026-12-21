@@ -14,6 +14,7 @@ const cents = value => {
 };
 const sameScope = (scope, invoice) => invoice.companyId === (scope.companyId || null) && (scope.companyId || invoice.userId === scope.uid);
 const receiptId = (scope, operationId) => hash(`${scope.companyId || `solo:${scope.uid}`}:${scope.uid}:${documentId(operationId, 'payment operation')}`);
+const auditTime = value => value?.toDate?.()?.toISOString() || (value instanceof Date && Number.isFinite(value.getTime()) ? value.toISOString() : typeof value === 'string' && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : null);
 
 function invoiceLedgerHandlers(db, { now = () => Date.now() } = {}) {
   const receipt = id => db.doc(`rlFinancialReceipts/${id}`);
@@ -39,9 +40,10 @@ function invoiceLedgerHandlers(db, { now = () => Date.now() } = {}) {
         const portal = request.auth.token.portal === true;
         return { entries: rows.docs.filter(row => row.get('companyId') === (invoice.get('companyId') || null)).map(row => ({
           id: row.id, kind: row.get('kind'), amountCents: row.get('amountCents'), balanceAfterCents: row.get('balanceAfterCents'),
-          recordedAt: row.get('recordedAt'),
-          ...(!portal ? { receiptId: row.get('receiptId'), reversesReceiptId: row.get('reversesReceiptId') || null } : {}),
-        })).sort((a, b) => b.recordedAt.toMillis() - a.recordedAt.toMillis()), truncated: rows.size === 200 };
+          recordedAt: auditTime(row.get('recordedAt')),
+          paymentDate: row.get('paymentDate') || null,
+          ...(!portal ? { receiptId: row.get('receiptId'), reversesReceiptId: row.get('reversesReceiptId') || null, actorId: row.get('actorId') || null, method: row.get('method') || null, reason: row.get('reason') || null, memo: row.get('memo') || null, reversesKind: row.get('reversesKind') || null } : {}),
+        })).sort((a, b) => (Date.parse(b.recordedAt || '') || 0) - (Date.parse(a.recordedAt || '') || 0)), truncated: rows.size === 200 };
       }
       const scope = await requireCapability(db, request, 'invoices.manage');
       if (!['record', 'credit', 'reverse'].includes(action)) fail('invalid-argument', 'Choose a supported payment action.');
@@ -49,10 +51,15 @@ function invoiceLedgerHandlers(db, { now = () => Date.now() } = {}) {
       const operationId = documentId(data.operationId, 'payment operation');
       if (!/^[A-Za-z0-9_-]{16,100}$/.test(operationId)) fail('invalid-argument', 'Use a stable payment operation ID.');
       const ref = receipt(receiptId(scope, operationId)), operationFingerprint = fingerprint(data);
-      let allocations, method, reason, originalId;
+      let allocations, method, reason, originalId, paymentDate, memo;
       if (action === 'record') {
         method = data.method;
         if (!methods.has(method)) fail('invalid-argument', 'Choose cash, check, external card, or bank transfer.');
+        paymentDate = data.paymentDate || new Date(now()).toISOString().slice(0, 10);
+        const parsedPaymentDate = Date.parse(`${paymentDate}T12:00:00Z`);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(paymentDate) || !Number.isFinite(parsedPaymentDate) || new Date(parsedPaymentDate).toISOString().slice(0, 10) !== paymentDate) fail('invalid-argument', 'Choose a valid payment date.');
+        memo = typeof data.memo === 'string' ? data.memo.trim() : '';
+        if (memo.length > 300) fail('invalid-argument', 'Payment reference must be 300 characters or fewer.');
       }
       if (action === 'record' || action === 'credit') {
         allocations = data.allocations;
@@ -90,7 +97,7 @@ function invoiceLedgerHandlers(db, { now = () => Date.now() } = {}) {
         const timestamp = new Date(now());
         const result = { receiptId: ref.id, kind: action, allocations: chosen.map(item => ({ invoiceId: item.invoiceId, amountCents: item.amountCents })) };
         tx.create(ref, { kind: action, companyId: scope.companyId || null, scopeId: scope.companyId || scope.uid, actorId: scope.uid, customerId: rows[0].get('customerId'), allocations: result.allocations,
-          ...(method ? { method } : {}), ...(reason ? { reason } : {}), ...(original ? { originalReceiptId: originalId } : {}),
+          ...(method ? { method } : {}), ...(reason ? { reason } : {}), ...(paymentDate ? { paymentDate } : {}), ...(memo ? { memo } : {}), ...(original ? { originalReceiptId: originalId } : {}),
           fingerprint: operationFingerprint, result, recordedAt: timestamp });
         if (original) tx.update(original.ref, { reversedBy: ref.id, reversedAt: timestamp });
         changes.forEach(({ row, amount, next }, index) => {
@@ -100,6 +107,7 @@ function invoiceLedgerHandlers(db, { now = () => Date.now() } = {}) {
             companyId: scope.companyId || null, scopeId: scope.companyId || scope.uid, customerId: row.get('customerId'), invoiceId: row.id, receiptId: ref.id,
             kind: action, amountCents: action === 'reverse' ? -amount : amount, allocationIndex: index,
             balanceAfterCents: next.balanceCents, actorId: scope.uid, recordedAt: timestamp,
+            ...(method ? { method } : {}), ...(reason ? { reason } : {}), ...(paymentDate ? { paymentDate } : {}), ...(memo ? { memo } : {}),
             ...(original ? { reversesReceiptId: originalId, reversesKind: original.get('kind') } : {}),
           });
         });

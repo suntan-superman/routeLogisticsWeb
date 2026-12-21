@@ -124,12 +124,12 @@ async function chooseCustomer(scope, name) {
   const customer = scope.getByRole('combobox', { name: 'Customer', exact: true });
   await customer.click();
   await customer.fill(name);
-  await scope.getByRole('listbox').getByRole('option', { name, exact: true }).click();
+  await (scope.page?.() || scope).getByRole('listbox').getByRole('option', { name, exact: true }).click();
 }
 
 async function chooseTime(scope, label, value) {
   await scope.getByRole('combobox', { name: label, exact: true }).click();
-  await scope.getByRole('listbox').getByRole('option', { name: timeOptionLabel(value), exact: true }).click();
+  await (scope.page?.() || scope).getByRole('listbox').getByRole('option', { name: timeOptionLabel(value), exact: true }).click();
 }
 
 async function chooseTechnician(scope, name = 'Synthetic technician') {
@@ -137,7 +137,7 @@ async function chooseTechnician(scope, name = 'Synthetic technician') {
   await expect(picker).toBeEnabled();
   await picker.click();
   await picker.fill(name);
-  const option = scope.getByRole('listbox').getByRole('option', { name });
+  const option = (scope.page?.() || scope).getByRole('listbox').getByRole('option', { name });
   await expect(option).toHaveCount(1);
   await option.click();
 }
@@ -184,7 +184,7 @@ test('PW-UI-01 @smoke dropdowns use green searchable options and preserve keyboa
   const priority=form.getByRole('combobox',{name:'Priority',exact:true});await selectValue(priority,'high');await expectSelectValue(priority,'high');await expect(priority).toHaveValue('High');
   await form.getByRole('tab',{name:'Schedule'}).click();
   const repeat=form.getByRole('combobox',{name:'Appointment type',exact:true});await selectValue(repeat,'recurring');await expectSelectValue(repeat,'recurring');
-  await expect(form.getByRole('listbox')).toHaveCount(0);await expect(form.getByRole('combobox',{name:'Repeat frequency',exact:true})).toBeVisible();
+  await expect(page.getByRole('listbox')).toHaveCount(0);await expect(form.getByRole('combobox',{name:'Repeat frequency',exact:true})).toBeVisible();
 });
 
 test('PW-SYNC-01 @smoke an authorized field completion refreshes Jobs counts without reload or losing a scheduling draft',async({page,browser,scenario})=>{
@@ -292,7 +292,7 @@ test('PW-OPS-02 @smoke company owner sees operational data without inheriting pl
   await page.goto('/customers');
   await expect(page.getByRole('heading', { name: 'Customer Management', exact: true })).toBeVisible();
   await expect(customerRow(page, scenario.customerName)).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Dispatch Board', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation').getByRole('link', { name: 'Dispatch Board', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add Customer', exact: true })).toBeEnabled();
   await page.goto('/platform-admin');
   await expect(page.getByRole('heading', { name: 'Platform access required', exact: true })).toBeVisible();
@@ -425,18 +425,20 @@ test('PW-OPS-06 manager schedules an eligible property and the job appears on di
   await chooseTime(form, 'Start time', '14:30');
   await form.getByRole('button', { name: 'Schedule Job', exact: true }).click();
   const savedMessage = page.getByText('Job scheduled', { exact: true });
-  const pastDateConfirmation = form.getByRole('button', { name: 'Schedule anyway', exact: true });
+  const pastDateConfirmation = page.getByRole('dialog', { name: 'Confirm past appointment' });
   let submissionState;
   await expect.poll(async () => {
     submissionState = await pastDateConfirmation.isVisible() ? 'confirm-past-date'
       : await savedMessage.isVisible() ? 'saved' : 'waiting';
     return submissionState;
   }).toMatch(/^(confirm-past-date|saved)$/);
-  // The fixed regression date becomes historical. Acknowledge it through the
-  // existing form rather than bypassing the application's past-date guard.
+  // The fixed regression date becomes historical. Confirm that the separate
+  // warning requires an intentional choice before the job can be saved.
   if (submissionState === 'confirm-past-date') {
-    await expect(form.getByText('This date and time is in the past.', { exact: true })).toBeVisible();
-    await pastDateConfirmation.click();
+    await expect(pastDateConfirmation.getByText(/appointment time has already passed/)).toBeVisible();
+    await expect(pastDateConfirmation.getByRole('button', { name: 'Save past appointment' })).toBeDisabled();
+    await pastDateConfirmation.getByRole('checkbox', { name: /intentionally being recorded in the past/ }).check();
+    await pastDateConfirmation.getByRole('button', { name: 'Save past appointment' }).click();
   }
   await expect(page.getByRole('heading', { name: 'Schedule New Job', exact: true })).toHaveCount(0);
   const row = page.getByRole('row').filter({ has: page.getByText(service, { exact: true }) });
@@ -444,7 +446,7 @@ test('PW-OPS-06 manager schedules an eligible property and the job appears on di
   const jobs = (await scenario.list('jobs')).filter(job => job.serviceType === service);
   expect(jobs).toHaveLength(1);
   expect(jobs[0]).toMatchObject({ companyId: scenario.ids.companyId, customerId: scenario.ids.customerId, date, time: '14:30', status: 'scheduled' });
-  await row.getByRole('button', { name: 'View Job', exact: true }).click();
+  await row.getByRole('button', { name: `View job: ${service}`, exact: true }).click();
   const details = page.getByRole('dialog', { name: 'Job Details', exact: true });
   await expect(details.getByRole('heading', { name: 'Date & Time', exact: true }).locator('..').locator('p')).toHaveText(`${displayedDate} at 2:30 PM`);
   await details.getByRole('button', { name: 'Close Job Details' }).click();
@@ -453,11 +455,28 @@ test('PW-OPS-06 manager schedules an eligible property and the job appears on di
   for (const field of ['date', 'time', 'startTime', 'endTime', 'scheduledStartTime', 'scheduledEndTime', 'estimatedDuration', 'assignedTo', 'customerId', 'companyId', 'serviceProperty', 'createdAt']) {
     expect(afterDisplay[field], `Viewing the date changed stored ${field}`).toEqual(jobs[0][field]);
   }
+  if (submissionState === 'confirm-past-date') {
+    await row.getByRole('button', { name: 'Edit Job', exact: true }).click();
+    const edit = page.locator('form').filter({ has: page.getByRole('heading', { name: 'Edit Job', exact: true }) });
+    await edit.getByRole('tab', { name: 'Schedule', exact: true }).click();
+    await chooseTechnician(edit);
+    await edit.getByRole('button', { name: 'Save Changes', exact: true }).click();
+    const confirmation = page.getByRole('dialog', { name: 'Confirm past appointment' });
+    await expect(confirmation).toContainText('The proposed appointment time has already passed');
+    await expect(confirmation).toContainText(`Current: ${date} at 14:30`);
+    await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click();
+    expect((await scenario.read('jobs', jobs[0].id)).assignedTo).toEqual(jobs[0].assignedTo);
+    await edit.getByRole('button', { name: 'Save Changes', exact: true }).click();
+    await confirmation.getByRole('checkbox', { name: /intentionally being recorded in the past/ }).check();
+    await confirmation.getByRole('button', { name: 'Save past appointment' }).click();
+    await expect(edit).toHaveCount(0);
+    expect((await scenario.read('jobs', jobs[0].id)).assignedTo).toBe(scenario.accounts.technician.membershipId);
+  }
   await page.goto('/dispatch');
   await page.getByLabel('Service date', { exact: true }).fill(date);
-  const card = page.locator('article').filter({ has: page.getByRole('button', { name: `${scenario.customerName} · ${service}`, exact: true }) });
-  await expect(card).toBeVisible();
-  await expectSelectValue(card.getByLabel(`Assign ${scenario.customerName}`, { exact: true }), '');
+  const dispatchRow = page.getByRole('row').filter({ hasText: scenario.customerName }).filter({ hasText: service });
+  await expect(dispatchRow).toBeVisible();
+  await expect(dispatchRow).toContainText(submissionState === 'confirm-past-date' ? 'Synthetic technician' : 'Unassigned');
   expect((await scenario.read('jobs', jobs[0].id)).date).toBe(date);
 });
 });
@@ -469,39 +488,44 @@ test('PW-OPS-07 dispatch assignment persists and details reopen without changing
   await page.goto('/dispatch');
   await page.getByLabel('Service date', { exact: true }).fill(scenario.jobDate);
   const title = `${scenario.customerName} · ${scenario.jobTitle}`;
-  const card = page.locator('article').filter({ has: page.getByRole('button', { name: title, exact: true }) });
-  const assignment = card.getByLabel(`Assign ${scenario.customerName}`, { exact: true });
-  await expectSelectValue(assignment, scenario.accounts.technician.membershipId);
-  await selectValue(assignment, '');
+  const row = page.getByRole('row').filter({ hasText: scenario.customerName }).filter({ hasText: scenario.jobTitle });
+  await expect(row).toContainText('Synthetic technician');
+  await row.getByRole('button', { name: 'Reassign / Reschedule', exact: true }).click();
   const change = page.getByRole('dialog', { name: 'Reassign / Reschedule', exact: true });
+  const assignment = change.getByRole('combobox', { name: 'Assigned technician', exact: true });
   await expect(change).toBeVisible();
+  await selectValue(assignment, '');
   expect((await scenario.read('jobs', scenario.ids.jobId)).assignedTo).toBe(scenario.accounts.technician.membershipId);
   await change.getByRole('button', { name: 'Cancel', exact: true }).click();
   expect((await scenario.read('jobs', scenario.ids.jobId)).assignedTo).toBe(scenario.accounts.technician.membershipId);
+  await row.getByRole('button', { name: 'Reassign / Reschedule', exact: true }).click();
   await selectValue(assignment, '');
+  await expect(change.getByRole('checkbox', { name: /past appointment change is intentional/ })).toBeVisible(); await change.getByRole('checkbox', { name: /past appointment change is intentional/ }).check();
   await change.getByRole('button', { name: 'Confirm changes', exact: true }).click();
   await expect(change).toHaveCount(0, { timeout: 30000 });
   await expect.poll(async () => (await scenario.read('jobs', scenario.ids.jobId)).assignedTo).toBeFalsy();
-  await expect(assignment).toBeEnabled();
+  await row.getByRole('button', { name: 'Reassign / Reschedule', exact: true }).click();
   await selectValue(assignment, scenario.accounts.technician.membershipId);
+  await expect(change.getByRole('checkbox', { name: /past appointment change is intentional/ })).toBeVisible(); await change.getByRole('checkbox', { name: /past appointment change is intentional/ }).check();
   await change.getByRole('button', { name: 'Confirm changes', exact: true }).click();
   await expect(change).toHaveCount(0, { timeout: 30000 });
   await expect.poll(async () => (await scenario.read('jobs', scenario.ids.jobId)).assignedTo).toBe(scenario.accounts.technician.membershipId);
   await page.reload();
   await page.getByLabel('Service date', { exact: true }).fill(scenario.jobDate);
-  await expectSelectValue(assignment, scenario.accounts.technician.membershipId);
-  await card.getByRole('button', { name: title, exact: true }).click();
+  await expect(row).toContainText('Synthetic technician');
+  await row.getByRole('button', { name: 'Details', exact: true }).click();
   await expect(page.getByRole('dialog', { name: title, exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Close details', exact: true }).click();
   await expect(page.getByRole('dialog', { name: title, exact: true })).toHaveCount(0);
-  await card.getByRole('button', { name: title, exact: true }).click();
+  await row.getByRole('button', { name: 'Details', exact: true }).click();
   await expect(page.getByRole('dialog', { name: title, exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('job-details-backdrop')).toHaveCount(0);
-  await expect(card.getByRole('button', { name: title, exact: true })).toBeFocused();
-  await card.getByRole('button', { name: 'Reassign / Reschedule', exact: true }).click();
+  await expect(row.getByRole('button', { name: 'Details', exact: true })).toBeFocused();
+  await row.getByRole('button', { name: 'Reassign / Reschedule', exact: true }).click();
   await chooseTime(change, 'Appointment time', '11:30');
   expect((await scenario.read('jobs', scenario.ids.jobId)).time).toBe('10:00');
+  await expect(change.getByRole('checkbox', { name: /past appointment change is intentional/ })).toBeVisible(); await change.getByRole('checkbox', { name: /past appointment change is intentional/ }).check();
   await change.getByRole('button', { name: 'Confirm changes', exact: true }).click();
   await expect(change).toHaveCount(0, { timeout: 30000 });
   await expect.poll(async () => (await scenario.read('jobs', scenario.ids.jobId)).time).toBe('11:30');
@@ -536,19 +560,19 @@ test('PW-OPS-09 owner creates an estimate with server-calculated tax and persist
   await page.goto('/estimates');
   await page.getByRole('button', { name: '+ New Estimate', exact: true }).click();
   const title = `Browser estimate ${scenario.ids.companyId}`;
-  await selectValue(page.getByRole('combobox', { name: 'Company customer', exact: true }), scenario.ids.customerId);
-  await page.getByLabel('Estimate title', { exact: true }).fill(title);
-  await page.getByLabel('Service type', { exact: true }).fill('Synthetic browser maintenance');
+  await selectValue(page.getByRole('combobox', { name: 'Customer', exact: true }), scenario.ids.customerId);
+  await page.getByLabel('Title', { exact: true }).fill(title);
+  await page.getByLabel('Type', { exact: true }).fill('Synthetic browser maintenance');
   await expect(page.getByRole('combobox', { name: 'Saved service property', exact: true })).toHaveAttribute('data-selected-value', 'legacy-primary');
   await page.getByRole('tab', { name: /Scope & Pricing/ }).click();
   await page.getByLabel('Customer-facing scope', { exact: true }).fill('Synthetic emulator-only scope. No actual service or accounting export.');
   await page.getByLabel('Tax rate (%)', { exact: true }).fill('7.5');
-  await page.getByLabel('Description', { exact: true }).nth(0).fill('Synthetic labor');
-  await page.getByLabel('Quantity', { exact: true }).nth(0).fill('2');
-  await page.getByLabel('Unit price ($)', { exact: true }).nth(0).fill('75.25');
-  await page.getByLabel('Description', { exact: true }).nth(1).fill('Synthetic material');
-  await page.getByLabel('Quantity', { exact: true }).nth(1).fill('3');
-  await page.getByLabel('Unit price ($)', { exact: true }).nth(1).fill('10.10');
+  await page.getByLabel('Description for line 1', { exact: true }).fill('Synthetic labor');
+  await page.getByLabel('Quantity for line 1', { exact: true }).fill('2');
+  await page.getByLabel('Unit price ($) for line 1', { exact: true }).fill('75.25');
+  await page.getByLabel('Description for line 2', { exact: true }).fill('Synthetic material');
+  await page.getByLabel('Quantity for line 2', { exact: true }).fill('3');
+  await page.getByLabel('Unit price ($) for line 2', { exact: true }).fill('10.10');
   await page.getByRole('button', { name: 'Save draft', exact: true }).click();
   await expect(page.getByText('Estimate saved. Totals and version were calculated on the server.', { exact: true })).toBeVisible();
   await expect(page.getByText('Saved total: $194.36', { exact: true })).toBeVisible();
@@ -588,19 +612,20 @@ test('PW-OPS-11 recipient approval converts once to a tenant-scoped scheduled jo
   expect((await scenario.read('estimates', scenario.ids.estimateId)).status).toBe('approved');
   await signIn(page, scenario.accounts.owner);
   await openSeedEstimate(page, scenario);
-  await page.getByLabel('Service date', { exact: true }).fill(laterDate());
+  await page.getByLabel('Date', { exact: true }).fill(laterDate());
   await chooseTime(page, 'Time', '11:15');
   await page.getByRole('button', { name: 'Convert approved estimate to job', exact: true }).click();
   await page.getByRole('dialog', { name: 'Confirm estimate action', exact: true }).getByRole('button', { name: 'Confirm job conversion', exact: true }).click();
   await page.getByRole('tab', { name: /Review & Send/ }).click();
-  await expect(page.getByText(/^Converted job: .*Conversion is recorded once\.$/)).toBeVisible();
+  await expect(page.getByText('Successfully converted to job', { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'View Job', exact: true })).toBeVisible();
   const jobs = (await scenario.list('jobs')).filter(job => job.estimateId === scenario.ids.estimateId);
   expect(jobs).toHaveLength(1);
   expect(jobs[0]).toMatchObject({ companyId: scenario.ids.companyId, customerId: scenario.ids.customerId, status: 'scheduled', time: '11:15', estimateVersion: 1 });
   await page.reload();
   await estimateCard(page, scenario.estimateTitle).getByRole('button', { name: 'Open estimate', exact: true }).click();
   await page.getByRole('tab', { name: /Review & Send/ }).click();
-  await expect(page.getByText(/^Converted job: .*Conversion is recorded once\.$/)).toBeVisible();
+  await expect(page.getByText('Successfully converted to job', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Convert approved estimate to job', exact: true })).toHaveCount(0);
   expect((await scenario.list('jobs')).filter(job => job.estimateId === scenario.ids.estimateId)).toHaveLength(1);
 });
@@ -681,7 +706,7 @@ test('PW-OPS-13 saved job addresses are locked and an explicitly edited one-off 
   await expect(form.getByText(/Using the customer's saved address/)).toBeVisible();
   const customer = form.getByRole('combobox', { name: 'Customer', exact: true });
   await customer.click();
-  const selected = form.getByRole('listbox').getByRole('option', { name: scenario.customerName, exact: true });
+  const selected = page.getByRole('listbox').getByRole('option', { name: scenario.customerName, exact: true });
   await expect(selected).toHaveAttribute('aria-selected', 'true');
   await selected.hover();
   await expect.poll(() => selected.evaluate(node => {
@@ -689,36 +714,36 @@ test('PW-OPS-13 saved job addresses are locked and an explicitly edited one-off 
     return green > red && green > blue;
   })).toBe(true);
   await customer.press('Escape');
-  await expect(form.getByRole('listbox')).toHaveCount(0);
+  await expect(page.getByRole('listbox')).toHaveCount(0);
   await expect(form).toBeVisible();
   await customer.click();
   await customer.fill('zz-no-customer-match-zz');
-  await expect(form.getByRole('listbox').getByRole('option')).toHaveCount(0);
+  await expect(page.getByRole('listbox').getByRole('option')).toHaveCount(0);
   await customer.press('Escape');
   await expect(customer).toHaveValue(scenario.customerName);
   await expect(savedProperty).toHaveValue(new RegExp(outsideAddress(scenario).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   await customer.click();
   await customer.fill(scenario.customerName);
-  const targetId = await form.getByRole('listbox').getByRole('option', { name: scenario.customerName, exact: true }).getAttribute('id');
+  const targetId = await page.getByRole('listbox').getByRole('option', { name: scenario.customerName, exact: true }).getAttribute('id');
   await customer.press('Home');
   for (let attempts = 0; attempts < 20 && await customer.getAttribute('aria-activedescendant') !== targetId; attempts++) await customer.press('ArrowDown');
   await expect(customer).toHaveAttribute('aria-activedescendant', targetId);
   await customer.press('Enter');
   await expect(customer).toHaveValue(scenario.customerName);
-  await expect(form.getByRole('listbox')).toHaveCount(0);
+  await expect(page.getByRole('listbox')).toHaveCount(0);
   await customer.click(); await customer.press('Tab');
-  await expect(form.getByRole('listbox')).toHaveCount(0);
+  await expect(page.getByRole('listbox')).toHaveCount(0);
   await expect(customer).not.toBeFocused();
   await customer.click();
   await form.getByRole('heading', { name: 'Schedule New Job', exact: true }).click();
-  await expect(form.getByRole('listbox')).toHaveCount(0);
+  await expect(page.getByRole('listbox')).toHaveCount(0);
   await form.getByRole('tab', { name: 'Schedule', exact: true }).click();
   const startTime = form.getByRole('combobox', { name: 'Start time', exact: true });
   await startTime.click();
-  const times = form.getByRole('listbox').getByRole('option');
+  const times = page.getByRole('listbox').getByRole('option');
   await expect(times).toHaveCount(96);
   for (const option of await times.locator('span:first-child').allTextContents()) expect(option.trim()).toMatch(/^\d{1,2}:(00|15|30|45) (AM|PM)$/);
-  await form.getByRole('listbox').getByRole('option', { name: '9:15 AM', exact: true }).click();
+  await page.getByRole('listbox').getByRole('option', { name: '9:15 AM', exact: true }).click();
   await expect(startTime).toHaveValue('9:15 AM');
   await expect(form.getByRole('checkbox', { name: "Update customer's saved address", exact: true })).toHaveCount(0);
   await form.getByRole('tab', { name: 'Job & Property', exact: true }).click();
@@ -888,7 +913,7 @@ test('PW-OPS-19 scheduling resolves profile names and distinguishes same-name st
   await expect(picker).toBeEnabled();
   await picker.click();
   await picker.fill(sharedName);
-  const choices = form.getByRole('listbox');
+  const choices = page.getByRole('listbox');
   const firstLabel = `${sharedName} · Technician`, selectedLabel = `${sharedName} · Manager`;
   await expect(choices.getByRole('option')).toHaveCount(2);
   await expect(choices.getByRole('option', { name: firstLabel, exact: true })).toBeVisible();
@@ -965,8 +990,8 @@ test('PW-OPS-20 owner marks staff office-only without changing existing work and
   await expect(picker).toBeEnabled();
   await picker.click();
   await picker.fill(staff.email);
-  await expect(emptyForm.getByRole('listbox').getByRole('option')).toHaveCount(0);
-  await expect(emptyForm.getByRole('listbox').getByText('No matches found.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('listbox').getByRole('option')).toHaveCount(0);
+  await expect(page.getByRole('listbox').getByText('No matches found.', { exact: true })).toBeVisible();
   await picker.press('Escape');
   // Searching an unselected option does not dirty the appointment.
   await emptyForm.getByRole('button', { name: 'Cancel', exact: true }).click();

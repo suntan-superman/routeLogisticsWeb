@@ -8,6 +8,7 @@ import { disablePush } from '../services/push';
 import EmailVerificationBanner from './EmailVerificationBanner';
 import ConnectionStatus from './ConnectionStatus';
 import RouteLogisticsAssistant from '../features/assistant/RouteLogisticsAssistant';
+import QuickStartNavigation from './QuickStartNavigation';
 import { useConfirmUnsavedChanges } from '../hooks/useUnsavedChanges';
 import { useWorkspaceQuery } from '../hooks/useWorkspaceQuery';
 import { readWorkspace } from '../services/workspaceApi';
@@ -28,7 +29,7 @@ import {
 } from '@heroicons/react/24/outline';
 
 const Layout = ({ children }) => {
-  const { userProfile, company, can, role, logout: signOut } = useAuth();
+  const { currentUser, userProfile, company, can, role, logout: signOut } = useAuth();
   const confirmDiscard = useConfirmUnsavedChanges();
   // Unregister this device's push token while still signed in so the next user on it isn't notified.
   const logout = async () => {
@@ -38,6 +39,7 @@ const Layout = ({ children }) => {
   };
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [helpRequest, setHelpRequest] = useState(0);
   const wideWorkspace = ['/dispatch', '/calendar', '/customers', '/jobs', '/routes', '/estimates', '/invoices', '/team-locations'].includes(location.pathname);
   const operationsAttention=useWorkspaceQuery(['management-attention'],()=>readWorkspace('managementAttention'),{enabled:can('dispatch.manage')});
   const estimateAttention=useWorkspaceQuery(['estimates','management-attention'],()=>callEstimate('list'),{enabled:can('estimates.manage')});
@@ -85,13 +87,14 @@ const Layout = ({ children }) => {
             </div>
             <button
               type="button"
+              aria-label="Close navigation"
               className="text-gray-400 hover:text-gray-600"
               onClick={() => setSidebarOpen(false)}
             >
               <XMarkIcon className="h-6 w-6" />
             </button>
           </div>
-          <nav className="min-h-0 flex-1 overflow-y-auto px-4 py-4 space-y-1">
+          <div className="min-h-0 flex-1 overflow-y-auto"><QuickStartNavigation items={navigation} role={role} userId={currentUser?.uid} companyId={company?.id} onNavigate={() => setSidebarOpen(false)} /><nav className="px-4 py-4 space-y-1">
             {navigation.map((item) => {
               const Icon = item.icon;
               return (
@@ -110,8 +113,9 @@ const Layout = ({ children }) => {
                 </Link>
               );
             })}
-          </nav>
+          </nav></div>
           <div className="shrink-0 border-t border-gray-200 p-4">
+            <button type="button" className="mb-3 w-full rounded-md px-3 py-2 text-left text-sm font-medium text-primary-700 hover:bg-primary-50" onClick={() => { setSidebarOpen(false); setHelpRequest(value => value + 1); }}>Help &amp; Support</button>
             <div className="flex items-center">
               <div className="flex-shrink-0">
                 <div className="h-8 w-8 bg-gray-300 rounded-full flex items-center justify-center">
@@ -148,7 +152,7 @@ const Layout = ({ children }) => {
               </div>
             </div>
           </div>
-          <nav className="min-h-0 flex-1 overflow-y-auto px-4 py-4 space-y-1">
+          <div className="min-h-0 flex-1 overflow-y-auto"><QuickStartNavigation items={navigation} role={role} userId={currentUser?.uid} companyId={company?.id} /><nav className="px-4 py-4 space-y-1">
             {navigation.map((item) => {
               const Icon = item.icon;
               return (
@@ -166,8 +170,9 @@ const Layout = ({ children }) => {
                 </Link>
               );
             })}
-          </nav>
+          </nav></div>
           <div className="shrink-0 border-t border-gray-200 p-4">
+            <button type="button" className="mb-3 w-full rounded-md px-3 py-2 text-left text-sm font-medium text-primary-700 hover:bg-primary-50" onClick={() => setHelpRequest(value => value + 1)}>Help &amp; Support</button>
             <div className="flex items-center">
               <div className="flex-shrink-0">
                 <div className="h-8 w-8 bg-gray-300 rounded-full flex items-center justify-center">
@@ -197,6 +202,7 @@ const Layout = ({ children }) => {
         <div className="sticky top-0 z-40 flex h-16 shrink-0 items-center gap-x-4 border-b border-gray-200 bg-white px-4 shadow-sm sm:gap-x-6 sm:px-6 lg:px-8">
           <button
             type="button"
+            aria-label="Open navigation"
             className="-m-2.5 p-2.5 text-gray-700 lg:hidden"
             onClick={() => setSidebarOpen(true)}
           >
@@ -228,7 +234,7 @@ const Layout = ({ children }) => {
           </div>
         </main>
       </div>
-      <RouteLogisticsAssistant />
+      <RouteLogisticsAssistant openRequest={helpRequest} />
     </div>
   );
 };

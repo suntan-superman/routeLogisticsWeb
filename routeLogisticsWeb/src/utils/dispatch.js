@@ -1,4 +1,9 @@
 export const STATUS_COLORS = { scheduled: '#2563eb', 'en-route': '#7c3aed', 'in-progress': '#d97706', completed: '#059669', cancelled: '#6b7280' };
+export function isPastAppointment(date, time, timeZone, now = new Date()) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '') || !/^\d{2}:\d{2}$/.test(time || '')) return false;
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { ...(timeZone ? { timeZone } : {}), year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(now).map(part => [part.type, part.value]));
+  return `${date}T${time}` < `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+}
 export function scheduleWarning(job, now = new Date(), timeZone) {
   if (['completed', 'cancelled'].includes(job.status) || !/^\d{4}-\d{2}-\d{2}$/.test(job.date || '')) return '';
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { ...(timeZone ? { timeZone } : {}), year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(now).map(p => [p.type, p.value]));

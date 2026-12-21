@@ -141,7 +141,7 @@ test('invoice email reviews the recipient and includes current revision and reci
   env.invoices = [invoice({ financialVersion: 2, status: 'issued', issuedSnapshot: { invoiceNumber: 'INV-ONE' } })];
   await mount(Page, {}); await click('Email PDF'); assert.deepEqual(env.email, [{ name: 'emailInvoice', data: { action: 'status', invoiceId: 'invoice-one' } }]);
   assert.match(content(), /customer@example.invalid/); assert.equal(env.toasts.length, 0);
-  await click('Send invoice PDF'); assert.deepEqual(env.email[1], { name: 'emailInvoice', data: { invoiceId: 'invoice-one', expectedRevision: 1, expectedRecipient: 'customer@example.invalid' } });
+  await click('Send invoice PDF'); assert.deepEqual(env.email[1], { name: 'emailInvoice', data: { invoiceId: 'invoice-one', expectedRevision: 1, expectedRecipient: 'customer@example.invalid', recipientEmail: 'customer@example.invalid' } });
   assert.match(content(), /Delivery is in progress/);
 });
 

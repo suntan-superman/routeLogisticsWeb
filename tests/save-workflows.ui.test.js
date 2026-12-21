@@ -229,36 +229,36 @@ test('template publishing requires changed content and cancellation can retain u
 
 test('estimate revert removes dirty state and a successful save is distinguished from a later list failure',async()=>{
   reset('estimates');await render('pages/EstimatesPage.jsx');await click('Open estimate');assert.equal(button('Save changes').props.disabled,true);
-  await act(async()=>inputFor('Estimate title').props.onChange({target:{value:'Changed title'}}));assert.equal(env.dirty,true);
-  await act(async()=>inputFor('Estimate title').props.onChange({target:{value:'Inspection estimate'}}));assert.equal(env.dirty,false);
-  await act(async()=>inputFor('Estimate title').props.onChange({target:{value:'Changed title'}}));env.failListAfterSave=true;await click('Save changes');
+  await act(async()=>inputFor('Title').props.onChange({target:{value:'Changed title'}}));assert.equal(env.dirty,true);
+  await act(async()=>inputFor('Title').props.onChange({target:{value:'Inspection estimate'}}));assert.equal(env.dirty,false);
+  await act(async()=>inputFor('Title').props.onChange({target:{value:'Changed title'}}));env.failListAfterSave=true;await click('Save changes');
   assert.ok(env.toasts.some(row=>row.kind==='success'&&row.message==='Estimate saved.'));assert.match(env.toasts.at(-1).message,/Estimate saved, but/);assert.equal(env.dirty,false);assert.equal(button('Save changes').props.disabled,true);
 });
 
 test('estimate transport failures preserve the exact uncertain operation for safe retry',async()=>{
-  reset('estimates');await render('pages/EstimatesPage.jsx');await click('Open estimate');await act(async()=>inputFor('Estimate title').props.onChange({target:{value:'Changed title'}}));env.failSave=true;await click('Save changes');
+  reset('estimates');await render('pages/EstimatesPage.jsx');await click('Open estimate');await act(async()=>inputFor('Title').props.onChange({target:{value:'Changed title'}}));env.failSave=true;await click('Save changes');
   const first=env.calls.find(row=>row.name==='save').data;assert.equal(env.dirty,true);assert.equal(env.toasts.at(-1).kind,'error');
   env.failSave=false;await click('Retry saved request');assert.deepEqual(env.calls.filter(row=>row.name==='save')[1].data,first);assert.equal(env.dirty,false);assert.equal(env.toasts.at(-1).kind,'success');assert.doesNotMatch(text(),/Estimate save failed/);
 });
 
 test('estimate background list refresh never replaces an open dirty estimate or its captured version',async()=>{
   reset('estimates');await render('pages/EstimatesPage.jsx');await click('Open estimate');
-  await act(async()=>inputFor('Estimate title').props.onChange({target:{value:'Unsaved estimate draft'}}));
+  await act(async()=>inputFor('Title').props.onChange({target:{value:'Unsaved estimate draft'}}));
   env.estimate={...env.estimate,title:'Changed by another manager',version:2};
   await act(async()=>workspaceHooks.useInvalidateWorkspace()(['estimates','estimate']));
-  assert.equal(inputFor('Estimate title').props.value,'Unsaved estimate draft');assert.equal(env.dirty,true);
+  assert.equal(inputFor('Title').props.value,'Unsaved estimate draft');assert.equal(env.dirty,true);
   await click('Save changes');assert.equal(env.calls.find(row=>row.name==='save').data.expectedVersion,1);
 });
 
 test('estimate tabs keep unsaved input and restore the selected tab for the same estimate',async()=>{
   reset('estimates');await render('pages/EstimatesPage.jsx');await click('Open estimate');
-  await act(async()=>inputFor('Estimate title').props.onChange({target:{value:'Unsaved tabbed estimate'}}));
+  await act(async()=>inputFor('Title').props.onChange({target:{value:'Unsaved tabbed estimate'}}));
   await tab('Scope & Pricing');assert.match(text(),/Scope of work/);assert.equal(env.dirty,true);
   await tab('Photos');assert.match(text(),/work photos/i);assert.doesNotMatch(text(),/Scope of work/);
-  await tab('Details');assert.equal(inputFor('Estimate title').props.value,'Unsaved tabbed estimate');
+  await tab('Details');assert.equal(inputFor('Title').props.value,'Unsaved tabbed estimate');
   await click('Save changes');await tab('History');assert.match(text(),/Version history/);
   await click('Back to estimates');await click('Open estimate');assert.match(text(),/Version history/);
-  await tab('Details');assert.equal(inputFor('Estimate title').props.value,'Unsaved tabbed estimate');
+  await tab('Details');assert.equal(inputFor('Title').props.value,'Unsaved tabbed estimate');
   assert.equal(env.calls.filter(row=>row.name==='save').length,1);
 });
 
@@ -302,8 +302,8 @@ test('approved estimate conversion fixes its recorded property but can select a 
   const property=tree.root.findByProps({'aria-label':'Service property address'}),category=tree.root.findByProps({'aria-label':'Service property category'});
   assert.equal(property.props.value,env.estimate.serviceProperty.address);assert.equal(property.props.disabled,true);assert.equal(category.props.disabled,false);assert.equal(button('Use this as the service property'),undefined);
   await act(async()=>category.props.onChange({target:{value:'Pest Control'}}));await click('Check service property');const checked=env.calls.find(row=>row.name==='rlServiceAreas'&&row.data.action==='check').data;assert.equal(checked.purpose,'scheduling');assert.equal(checked.propertyAddress,env.estimate.serviceProperty.address);assert.equal(checked.serviceCategory,'Pest Control');
-  await act(async()=>inputFor('Service date').props.onChange({target:{value:'2030-01-02'}}));await click('Convert approved estimate to job');await click('Confirm job conversion');
-  const request=env.calls.find(row=>row.name==='convert').data;assert.deepEqual(request.schedule.serviceProperty,{address:'Approved property, Bakersfield, CA 93312'});assert.equal(request.schedule.serviceCategory,'Pest Control');assert.equal(request.schedule.eligible,undefined);assert.match(text(),/controlled-converted-job/);
+  await act(async()=>inputFor('Date').props.onChange({target:{value:'2030-01-02'}}));await click('Convert approved estimate to job');await click('Confirm job conversion');
+  const request=env.calls.find(row=>row.name==='convert').data;assert.deepEqual(request.schedule.serviceProperty,{address:'Approved property, Bakersfield, CA 93312'});assert.equal(request.schedule.serviceCategory,'Pest Control');assert.equal(request.schedule.estimatedDuration,1);assert.equal(request.schedule.eligible,undefined);assert.match(text(),/Successfully converted to job/);assert.match(text(),/View Job/);
 });
 
 test('a late estimate property response cannot mark an edited property as eligible',async()=>{

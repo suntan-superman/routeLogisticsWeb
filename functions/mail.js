@@ -29,7 +29,7 @@ async function deliverMail(db, ref, transport, from, now = Date.now(), options =
         || invoice.get('balanceCents') < 0 || data.invoiceBalanceCents === undefined && invoice.get('balanceCents') === 0
         || data.subject?.startsWith('Payment reminder:') && invoice.get('balanceCents') === 0
         || Number.isSafeInteger(data.invoiceBalanceCents) && (invoice.get('balanceCents') !== data.invoiceBalanceCents || (invoice.get('paidCents') || 0) !== data.invoicePaidCents || (invoice.get('creditCents') || 0) !== data.invoiceCreditCents)
-        || !sameTenant || customer.get('isActive') === false || customer.get('deletedAt') || currentRecipient !== data.to) {
+        || !sameTenant || customer.get('isActive') === false || customer.get('deletedAt') || currentRecipient !== (data.invoiceSavedRecipient || data.to) || !validEmail(data.to)) {
         tx.update(ref, { status: 'cancelled', failureCode: 'invoice-or-recipient-changed' }); return null;
       }
     }

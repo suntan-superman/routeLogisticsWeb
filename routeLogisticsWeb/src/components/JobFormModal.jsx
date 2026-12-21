@@ -21,6 +21,7 @@ import NoteVisibilityBadge from './NoteVisibilityBadge';
 import { useConfirm } from './ConfirmProvider';
 import { callWorkspace } from '../services/workspaceApi';
 import { useWorkspaceQuery } from '../hooks/useWorkspaceQuery';
+import { isPastAppointment } from '../utils/dispatch';
 import { formatDuration } from '../utils/presentation';
 
 const todayStr = () => {
@@ -107,7 +108,6 @@ const JobFormModal = ({ customers, defaults, job: initialJob, onClose, onCreated
   const [saving, setSaving] = useState(false);
   const [addressEditing, setAddressEditing] = useState(false), [saveCustomerAddress, setSaveCustomerAddress] = useState(false);
   const [addressValidation, setAddressValidation] = useState(null);
-  const [pastAck, setPastAck] = useState(false);
   const [repeatSelection, setRepeatSelection] = useState(null), [assignmentFallback, setAssignmentFallback] = useState('unassigned');
   const [savedRepeat, setSavedRepeat] = useState('null'), [schedulingError, setSchedulingError] = useState(null);
   const bookingOperation = useRef(defaults?.operationId || null);
@@ -201,7 +201,6 @@ const JobFormModal = ({ customers, defaults, job: initialJob, onClose, onCreated
         setForm(previous => ({ ...previous, serviceTemplateChoice: choice ? JSON.stringify(choice) : '' }));
       }
     }
-    setPastAck(false);
     setForm((f) => ({ ...f, [field]: value, ...(field === 'appointmentKind' && value === 'estimate_visit' ? { totalCost: '0' } : {}), ...(field === 'address' ? { servicePropertyId: '' } : {}) }));
   };
 
@@ -216,9 +215,9 @@ const JobFormModal = ({ customers, defaults, job: initialJob, onClose, onCreated
     propertyPanel.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
   };
 
+  const scheduleChanged = isEdit && (form.assignedTo !== (job.assignedTo || '') || form.date !== job.date || form.time !== job.time || Number(form.estimatedDuration) !== Number(job.estimatedDuration ?? job.duration ?? 1));
   const startedWorkReassignment = isEdit && job.status === 'in-progress' && form.assignedTo !== (job.assignedTo || '');
-  const timeChanged = !isEdit || form.date !== job.date || form.time !== job.time;
-  const isPast = timeChanged && !!form.date && !!form.time && new Date(`${form.date}T${form.time}`) < new Date();
+  const isPast = (!isEdit || scheduleChanged) && isPastAppointment(form.date, form.time, company?.timeZone);
 
   const pickCustomer = (id) => {
     if(savingRef.current)return;
@@ -248,18 +247,14 @@ const JobFormModal = ({ customers, defaults, job: initialJob, onClose, onCreated
     const duration = Number(form.estimatedDuration);
     if (!(duration > 0)) return showRequired('Duration must be greater than zero.', 'schedule');
     if (!(cost >= 0)) return showRequired('Price must be zero or greater.', 'details');
-    if (isPast && !pastAck) {
-      setPastAck(true);
-      return;
-    }
-
     if (startedWorkReassignment && !reviewStartedWork) return showRequired('Review the work already recorded and acknowledge it before reassigning this in-progress appointment.', 'details');
     savingRef.current = true;
-    const scheduleChanged = isEdit && (form.assignedTo !== (job.assignedTo || '') || form.date !== job.date || form.time !== job.time || duration !== Number(job.estimatedDuration ?? job.duration ?? 1));
-    if (scheduleChanged) {
-      const oldTechnician = originalTechnicianName.current || job.assignedToName || (job.assignedTo ? 'Assigned technician' : 'Unassigned');
-      const newTechnician = form.assignedTo ? (form.assignedTo === job.assignedTo ? oldTechnician : selectedTechnicianName || 'Selected technician') : 'Unassigned';
-      const accepted = await confirm({ title: 'Confirm appointment change', tone: 'primary', confirmText: 'Save appointment change', message: `Current: ${job.date} at ${job.time || 'time not set'} · ${oldTechnician}. Proposed: ${form.date} at ${form.time} · ${newTechnician}. Duration: ${formatDuration(duration)}.${startedWorkReassignment ? ' Previously recorded work and evidence will remain with this job. You acknowledged reviewing it.' : ''}${reason.trim() ? ` Note: ${reason.trim()}` : ''} Availability and eligibility will be checked again before saving.` });
+    if (scheduleChanged || isPast) {
+      const oldTechnician = isEdit ? originalTechnicianName.current || job.assignedToName || (job.assignedTo ? 'Assigned technician' : 'Unassigned') : 'Unassigned';
+      const newTechnician = form.assignedTo ? (isEdit && form.assignedTo === job.assignedTo ? oldTechnician : selectedTechnicianName || 'Selected technician') : 'Unassigned';
+      const pastWarning = isPast ? 'The proposed appointment time has already passed in the company time zone. Confirm only if this is an intentional after-the-fact record; saving does not mark work complete. ' : '';
+      const comparison = isEdit ? `Current: ${job.date} at ${job.time || 'time not set'} · ${oldTechnician}. ` : '';
+      const accepted = await confirm({ title: isPast ? 'Confirm past appointment' : 'Confirm appointment change', tone: isPast ? 'danger' : 'primary', confirmText: isPast ? 'Save past appointment' : 'Save appointment change', autoFocusConfirm: !isPast, acknowledgement: isPast ? 'I confirm this appointment is intentionally being recorded in the past.' : undefined, message: `${pastWarning}${comparison}Proposed: ${form.date} at ${form.time} · ${newTechnician}. Duration: ${formatDuration(duration)}.${startedWorkReassignment ? ' Previously recorded work and evidence will remain with this job. You acknowledged reviewing it.' : ''}${reason.trim() ? ` Note: ${reason.trim()}` : ''} Availability and eligibility will be checked again before saving.` });
       if (!accepted) { savingRef.current = false; return; }
     }
     setSaving(true);
@@ -293,7 +288,7 @@ const JobFormModal = ({ customers, defaults, job: initialJob, onClose, onCreated
     let saved, savedCustomer, customerAddressUpdated = false, addressWarning = '';
     try { if (isEdit) {
       const by = auth.currentUser?.displayName || auth.currentUser?.email || 'Unknown';
-      const edit = buildJobEdit(job, details, { by, reason });
+      const edit = buildJobEdit(job, details, { by, reason: isPast ? [reason.trim(), 'Past appointment intentionally confirmed'].filter(Boolean).join(' · ') : reason });
       if (!edit && !saveCustomerAddress) {
         toast('No changes to save');
         return onClose();
@@ -321,7 +316,7 @@ const JobFormModal = ({ customers, defaults, job: initialJob, onClose, onCreated
     const keepOpen = !!addressWarning && !!saved?.id;
     saveSucceeded.current = true;
     if (saved?.id) setPersistedJob(saved);
-    setPastAck(false); setAddressEditing(false); addressEditCustomer.current = null;
+    setAddressEditing(false); addressEditCustomer.current = null;
     setSavedWarning(keepOpen ? addressWarning : ''); setFormError('');
     // Refresh the list immediately, while leaving a warned save open for review.
     try { await onCreated(saved, { customerAddressUpdated, ...(savedCustomer ? { customer: customerView(savedCustomer.id, savedCustomer) } : {}), ...(keepOpen ? { keepOpen: true } : {}) }); } catch { if(alive.current)toast.error('The job was saved, but the job list could not refresh. Retry refreshing the job list.'); }
@@ -410,7 +405,7 @@ const JobFormModal = ({ customers, defaults, job: initialJob, onClose, onCreated
               <TimeSelect label="Start time" value={form.time} disabled={saving} onChange={value => set('time', value)} />
               <label className={label}>Duration (hrs)<input aria-label="Duration (hrs)" type="number" min="0.25" step="0.25" value={form.estimatedDuration} disabled={saving} onChange={event => set('estimatedDuration', event.target.value)} className={input} /></label>
             </div>
-            <TechnicianAvailability companyId={company?.id} memberId={form.assignedTo} memberName={job?.assignedToName} date={form.date} time={form.time} estimatedDuration={form.estimatedDuration} jobId={job?.id} serviceCategory={property.serviceCategory} serviceType={form.serviceType} disabled={saving} allowedWeekdays={allowedWeekdays} isAlternativeAllowed={allowAlternative} schedulingError={schedulingError} onMemberChange={(value, name) => { set('assignedTo', value); setSelectedTechnicianName(name || ''); }} onMemberResolved={name => { setSelectedTechnicianName(name); if (job?.assignedTo === form.assignedTo) originalTechnicianName.current = name; }} onSelectAlternative={slot => { if (savingRef.current) return; setForm(previous => ({ ...previous, date: slot.date, time: slot.time })); setSchedulingError(null); setPastAck(false); }} />
+            <TechnicianAvailability companyId={company?.id} memberId={form.assignedTo} memberName={job?.assignedToName} date={form.date} time={form.time} estimatedDuration={form.estimatedDuration} jobId={job?.id} serviceCategory={property.serviceCategory} serviceType={form.serviceType} disabled={saving} allowedWeekdays={allowedWeekdays} isAlternativeAllowed={allowAlternative} schedulingError={schedulingError} onMemberChange={(value, name) => { set('assignedTo', value); setSelectedTechnicianName(name || ''); }} onMemberResolved={name => { setSelectedTechnicianName(name); if (job?.assignedTo === form.assignedTo) originalTechnicianName.current = name; }} onSelectAlternative={slot => { if (savingRef.current) return; setForm(previous => ({ ...previous, date: slot.date, time: slot.time })); setSchedulingError(null); }} />
             {!isEdit && !estimateVisit && <AppointmentRepeatOptions value={repeatSelection} onChange={value => { if (!savingRef.current) { setRepeatSelection(value); setSchedulingError(null); } }} date={form.date} assignmentFallback={assignmentFallback} onFallbackChange={setAssignmentFallback} disabled={saving} company={!!company?.id} />}
             {isEdit && job?.servicePlanId && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Changes to this appointment do not change its recurring service plan or other visits.</p>}
           </div>
@@ -490,14 +485,7 @@ const JobFormModal = ({ customers, defaults, job: initialJob, onClose, onCreated
 
         <div className="shrink-0 space-y-2 border-t border-gray-200 bg-gray-50 px-4 py-3 sm:px-6">
         {formError && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">{formError}</p>}
-        {isPast && (
-          <div className={`rounded-lg border p-2 text-sm ${pastAck ? 'border-amber-400 bg-amber-100 text-amber-900' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>
-            <strong>This date and time is in the past.</strong>{' '}
-            {pastAck
-              ? 'Click "Schedule anyway" to confirm (e.g. an emergency call-out or after-the-fact entry).'
-              : 'You can still save it for an emergency call-out or after-the-fact entry, but you will be asked to confirm.'}
-          </div>
-        )}
+        {isPast && <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-2 text-sm text-amber-950">This appointment time has passed in the company time zone. Saving requires explicit confirmation.</p>}
 
         <div className="space-y-2">
           {savedWarning && <section ref={warningPanel} tabIndex={-1} role="status" aria-label="Saved job address warning" className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950 focus:outline-none focus:ring-2 focus:ring-amber-400">
@@ -517,7 +505,7 @@ const JobFormModal = ({ customers, defaults, job: initialJob, onClose, onCreated
             type="submit" disabled={saving || !canSubmit || !!company?.id && (!isEdit || locationChanged) && !serviceAreaPolicy}
             className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700 disabled:opacity-50"
           >
-            {saving ? 'Saving…' : pastAck ? 'Schedule anyway' : isEdit ? 'Save Changes' : compactInquirySchedule ? 'Schedule Estimate Visit' : 'Schedule Job'}
+            {saving ? 'Saving…' : isEdit ? 'Save Changes' : compactInquirySchedule ? 'Schedule Estimate Visit' : 'Schedule Job'}
           </button>
           </div>
         </div>

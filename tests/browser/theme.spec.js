@@ -83,7 +83,7 @@ test('PW-THEME-02 authenticated Jobs and inquiry dialogs remain readable without
     await expectReadable(options.and(page.locator('[data-option-value="low"]')), `${mode} remaining priority option`);
     await page.screenshot({ path: test.info().outputPath(`job-dialog-${mode}.png`), fullPage: true });
     await priority.press('Escape'); await form.getByRole('button', { name: 'Close', exact: true }).click(); await expect(form).toHaveCount(0);
-    await page.getByRole('link', { name: 'Customers', exact: true }).filter({ visible: true }).click();
+    await page.getByRole('navigation').getByRole('link', { name: 'Customers', exact: true }).click();
     const newInquiry = page.getByRole('button', { name: 'New Inquiry', exact: true });
     if (!await newInquiry.isVisible()) await page.getByText(/Inquiries and estimate follow-ups/).click();
     await newInquiry.click();

@@ -22,6 +22,8 @@ async function fixture({enabled=true,email=true}={}){
 }
 test('new estimates calculate totals server-side, version immutably and reject stale writes or other companies',async()=>{
   const f=await fixture(),other=await fixture();const {estimate}=await f.save({...f.draft,total:0,totalCents:1});assert.equal(estimate.totalCents,21500);assert.equal(estimate.version,1);
+  const pdf=await f.handlers.handle(f.request({action:'pdf',estimateId:estimate.id,expectedVersion:1}));
+  assert.equal(pdf.filename,'Estimate-Draft-Controlled-customer-v1.pdf');
   await assert.rejects(f.handlers.handle(f.request({action:'get',estimateId:estimate.id},f.tech)),{code:'permission-denied'});await assert.rejects(other.handlers.handle(other.request({action:'get',estimateId:estimate.id})),{code:'permission-denied'});
   const updated=await f.save({...f.draft,notes:'Version two'},{estimateId:estimate.id,expectedVersion:1});assert.equal(updated.estimate.version,2);
   assert.equal((await db.doc(`rlEstimateVersions/${hash(`${estimate.id}:1`)}`).get()).get('notes'),'');
@@ -37,6 +39,19 @@ test('saved estimate properties stay associated with their customer and can be e
   await assert.rejects(other.save({...other.draft,servicePropertyId:'property-default',serviceProperty:{address}}),{code:'failed-precondition'});
   const changed=await f.save({...f.draft,servicePropertyId:null,serviceProperty:{address:'400 Different Street, Bakersfield, CA 93306'},serviceCategory:'Inspection'},{estimateId:estimate.id,expectedVersion:1});
   assert.equal(changed.estimate.servicePropertyId,null);
+});
+test('approved conversion preserves the chosen property, scope, internal technician notes and duration',async()=>{
+  const f=await fixture(),address='3401 Mall View Road, Bakersfield, CA 93306';
+  await db.doc(`customers/${f.customerId}`).update({serviceProperties:[{id:'property-west',address,label:'west'},{id:'property-east',address:'900 Other Street, Bakersfield, CA 93306',label:'east'}]});
+  const {estimate}=await f.save({...f.draft,servicePropertyId:'property-west',serviceProperty:{address},serviceCategory:'Inspection',scopeOfWork:'Approved work scope',notes:'Estimate valid for 30 days',technicianNotes:'Check access gate',internalReviewNotes:'PRIVATE MANAGEMENT REVIEW'});
+  const {token}=await f.send(estimate);await f.approve(estimate,token);
+  const request=f.request({action:'convert',estimateId:estimate.id,expectedVersion:1,schedule:{date:'2026-12-01',time:'10:00',estimatedDuration:1.5}});
+  const first=await f.handlers.handle(request),retry=await f.handlers.handle(request);
+  assert.equal(retry.existing,true);assert.equal(retry.jobId,first.jobId);
+  const job=(await db.doc(`jobs/${first.jobId}`).get()).data();
+  assert.equal(job.servicePropertyId,'property-west');assert.equal(job.serviceProperty.propertyId,'property-west');assert.equal(job.estimatedDuration,1.5);
+  assert.match(job.notes,/Approved work scope/);assert.match(job.notes,/Check access gate/);assert.doesNotMatch(job.notes,/Estimate valid for 30 days|PRIVATE MANAGEMENT REVIEW/);
+  assert.equal(job.estimateVersion,1);assert.equal(job.total,215);
 });
 test('assigned technicians prepare one visit-linked estimate, submit immutable reviews and cannot cross assignments',async()=>{
   const f=await fixture(),visit=await f.addVisit(),otherCustomer=`${f.id}-other-customer`;

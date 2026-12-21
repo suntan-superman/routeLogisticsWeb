@@ -121,15 +121,17 @@ const InvoicesPage = () => {
     setEmailReview({ invoiceId: invoice.id, scopeId: submittedScope, loading: true });
     try {
       const result = await emailStatus(invoice.id);
-      if (scope.current === submittedScope) setEmailReview({ invoiceId: invoice.id, scopeId: submittedScope, resendOperationId: crypto.randomUUID(), ...result });
+      if (scope.current === submittedScope) setEmailReview({ invoiceId: invoice.id, scopeId: submittedScope, resendOperationId: crypto.randomUUID(), ...result, delivery: result.delivery ? { ...result.delivery, recipient: result.delivery.recipient || result.recipient } : null, deliveryRecipient: result.recipient });
     } catch (error) {
       if (scope.current === submittedScope) setEmailReview({ invoiceId: invoice.id, scopeId: submittedScope, error: error.message || 'Delivery details are unavailable.' });
     }
   };
   const email = async invoice => {
     if (!invoice) { setEmailReview(null); return; }
-    const resend = ['sent', 'failed', 'cancelled'].includes(emailReview.delivery?.status);
-    const result = await act(invoice, resend ? 'email-resend' : 'email', async options => ({ success: true, ...(await callWorkspace('emailInvoice', { ...(resend ? { action: 'resend', operationId: emailReview.resendOperationId } : {}), invoiceId: invoice.id, expectedRevision: options.expectedRevision, expectedRecipient: emailReview.recipient })) }), resend ? 'Invoice resend requested' : 'Invoice email request recorded');
+    const deliveryRecipient = String(emailReview.deliveryRecipient || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(deliveryRecipient)) { setEmailReview(previous => ({ ...previous, error: 'Enter a valid delivery email.' })); return; }
+    const resend = emailReview.delivery?.recipient === deliveryRecipient && ['sent', 'failed', 'cancelled'].includes(emailReview.delivery?.status);
+    const result = await act(invoice, resend ? 'email-resend' : 'email', async options => ({ success: true, ...(await callWorkspace('emailInvoice', { ...(resend ? { action: 'resend', operationId: emailReview.resendOperationId } : {}), invoiceId: invoice.id, expectedRevision: options.expectedRevision, expectedRecipient: emailReview.recipient, recipientEmail: deliveryRecipient })) }), resend ? 'Invoice resend requested' : 'Invoice email request recorded');
     if (result?.success && scope.current === emailReview?.scopeId) await openEmailReview(invoice);
     else if (result?.error && scope.current === emailReview?.scopeId) setEmailReview(previous => ({ ...previous, error: result.error }));
   };
@@ -226,8 +228,8 @@ const InvoicesPage = () => {
                     <td className="px-4 py-3 font-medium">{inv.invoiceNumber || 'Draft — unnumbered'}{inv.financialVersion !== 2 && <p className="mt-1 text-xs font-normal text-amber-800">Legacy test record</p>}</td>
                     <td className="px-4 py-3">{inv.customerName || '—'}</td>
                     <td className="px-4 py-3">{inv.dueDate}</td>
-                    <td className="px-4 py-3"><span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${BADGE[status]}`}>{STATUS_LABELS[status] || status}</span></td>
-                    <td className="px-4 py-3 text-right">{money(inv.total)}{inv.financialVersion === 2 && inv.issuedSnapshot && <p className="text-xs">Due {money((inv.balanceCents || 0) / 100)}</p>}</td>
+                    <td className="px-4 py-3"><span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${BADGE[status]}`}>{status === 'partially_paid' && (inv.paidCents || 0) === 0 && (inv.creditCents || 0) > 0 ? 'Partially credited' : STATUS_LABELS[status] || status}</span></td>
+                    <td className="px-4 py-3 text-right">{money(inv.total)}{inv.financialVersion === 2 && inv.issuedSnapshot && <p className="text-xs">Paid {money((inv.paidCents || 0) / 100)} · Credits {money((inv.creditCents || 0) / 100)}<br />Due {money((inv.balanceCents || 0) / 100)}</p>}</td>
                     <td className="px-4 py-3"><div className="flex min-w-[12rem] flex-wrap items-center gap-x-3 gap-y-2">
                       {inv.financialVersion === 2 && <button className="font-medium text-primary-700 underline" onClick={() => showPdf(inv, !inv.issuedSnapshot)}>View invoice</button>}
                       <details className="relative"><summary className="cursor-pointer rounded border px-2 py-1 text-primary-700">Actions</summary><div className="mt-2 flex min-w-52 flex-col gap-2 rounded border bg-white p-3 shadow-sm">
@@ -265,10 +267,12 @@ const InvoicesPage = () => {
       {pdf && <PdfPreviewDialog pdf={pdf} title="Invoice PDF" onClose={() => setPdf(null)} />}
       {emailReview && emailReview.scopeId === invoiceQuery.scopeId && <div role="dialog" aria-modal="true" aria-label="Invoice email delivery" className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4"><div className="w-full max-w-md rounded-xl bg-white p-6 space-y-4 text-gray-900">
         <div className="flex items-start justify-between gap-3"><h2 className="text-lg font-semibold">Email approved invoice PDF</h2><button type="button" onClick={() => setEmailReview(null)} className="underline">Close</button></div>
-        {emailReview.loading ? <p role="status">Checking customer email and delivery status…</p> : emailReview.error ? <p role="alert" className="text-red-700">{emailReview.error}</p> : <>
-          <p>The issued PDF will be attached and sent to <strong>{emailReview.recipient}</strong>. Change the customer email in Customers first if this address is incorrect.</p>
-          <p role="status">{emailReview.delivery?.status === 'sent' ? `Accepted by the email provider${emailReview.delivery.sentAt ? ` ${new Date(emailReview.delivery.sentAt).toLocaleString()}` : ''}. Inbox delivery is not confirmed.` : emailReview.delivery?.status === 'queued' || emailReview.delivery?.status === 'sending' ? 'Delivery is in progress.' : emailReview.delivery?.status === 'failed' || emailReview.delivery?.status === 'cancelled' ? 'The previous delivery failed or was cancelled. Review the recipient and resend only if appropriate.' : 'No recent delivery to this address.'}</p>
-          <div className="flex justify-end gap-2"><button type="button" className="btn-secondary" onClick={() => openEmailReview(invoices.find(row => row.id === emailReview.invoiceId))}>Refresh status</button><button type="button" className="btn-primary" disabled={busyIds.includes(emailReview.invoiceId) || ['queued','sending'].includes(emailReview.delivery?.status)} onClick={() => email(invoices.find(row => row.id === emailReview.invoiceId))}>{['sent','failed','cancelled'].includes(emailReview.delivery?.status) ? 'Resend invoice PDF' : 'Send invoice PDF'}</button></div>
+        {emailReview.loading ? <p role="status">Checking customer email and delivery status…</p> : <>
+          {emailReview.error && <p role="alert" className="text-red-700">{emailReview.error}</p>}
+          <label className="block text-sm font-medium">Delivery email<input type="email" className="mt-1 w-full rounded border p-2" value={emailReview.deliveryRecipient || ''} onChange={event => setEmailReview(previous => ({ ...previous, deliveryRecipient: event.target.value, error: '' }))} /></label><p className="text-sm text-gray-600">Prefilled from the customer record. Changes here apply only to this delivery and do not change the saved customer email.</p>
+          <p>The issued PDF will be attached and sent to <strong>{emailReview.deliveryRecipient}</strong> after confirmation.</p>
+          <p role="status">{emailReview.delivery?.status === 'sent' ? `Accepted by the email provider for ${emailReview.delivery.recipient}${emailReview.delivery.sentAt ? ` ${new Date(emailReview.delivery.sentAt).toLocaleString()}` : ''}. Inbox delivery is not confirmed.` : emailReview.delivery?.status === 'queued' || emailReview.delivery?.status === 'sending' ? `Delivery is in progress for ${emailReview.delivery.recipient}.` : emailReview.delivery?.status === 'failed' || emailReview.delivery?.status === 'cancelled' ? 'The previous delivery failed or was cancelled. Review the recipient and resend only if appropriate.' : 'No recent delivery recorded.'}</p>
+          <div className="flex justify-end gap-2"><button type="button" className="btn-secondary" onClick={() => openEmailReview(invoices.find(row => row.id === emailReview.invoiceId))}>Refresh status</button><button type="button" className="btn-primary" disabled={busyIds.includes(emailReview.invoiceId) || (emailReview.delivery?.recipient === emailReview.deliveryRecipient?.trim().toLowerCase() && ['queued','sending'].includes(emailReview.delivery?.status))} onClick={() => email(invoices.find(row => row.id === emailReview.invoiceId))}>{emailReview.delivery?.recipient === emailReview.deliveryRecipient?.trim().toLowerCase() && ['sent','failed','cancelled'].includes(emailReview.delivery?.status) ? 'Resend invoice PDF' : 'Send invoice PDF'}</button></div>
         </>}
       </div></div>}
       {replacementInvoice && replacementInvoice.scopeId === invoiceQuery.scopeId && <InvoiceCreationDialog key={`${replacementInvoice.scopeId}:${replacementInvoice.invoiceId}`} jobId={replacementInvoice.jobId} replacementOf={replacementInvoice.invoiceId} expectedRevision={replacementInvoice.revision}

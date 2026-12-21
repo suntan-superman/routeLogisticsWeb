@@ -4,7 +4,7 @@ test('PW-AI-01 @smoke authenticated assistant opens, provides page help and navi
   test.info().annotations.push({ type: 'acceptance', description: 'AI-001, AI-002, SEC-002' });
   await signIn(page, scenario.accounts.manager);
   await page.goto('/dispatch');
-  await page.getByRole('button', { name: 'Open Route Logistics Assistant', exact: true }).click();
+  await page.getByRole('button', { name: 'Help & Support', exact: true }).click();
   const assistant = page.getByRole('dialog', { name: 'Route Logistics Assistant', exact: true });
   await expect(assistant).toBeVisible();
   await assistant.getByRole('button', { name: 'Help with this page', exact: true }).click();
@@ -17,7 +17,8 @@ test('PW-AI-02 mobile assistant is keyboard-dismissible and preserves the curren
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page, scenario.accounts.technician);
   await page.goto('/my-work');
-  await page.getByRole('button', { name: 'Open Route Logistics Assistant', exact: true }).click();
+  await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
+  await page.getByRole('button', { name: 'Help & Support', exact: true }).click();
   const assistant = page.getByRole('dialog', { name: 'Route Logistics Assistant', exact: true });
   await expect(assistant).toBeVisible();
   await page.keyboard.press('Escape');

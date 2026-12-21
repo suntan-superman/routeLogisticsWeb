@@ -10,7 +10,7 @@ export default function PdfPreviewDialog({ pdf, title = 'Document PDF', onClose 
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
   if (!pdf) return null;
-  const framedUrl = `${pdf.url}#view=FitH&navpanes=0&toolbar=1`;
+  const framedUrl = `${pdf.url}#view=Fit&navpanes=0&toolbar=1`;
   return <div role="presentation" className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-2 sm:p-4">
     <section ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} className={`flex flex-col rounded-xl bg-white text-gray-900 shadow-2xl ${fullScreen ? 'h-full w-full' : 'h-[90vh] w-[90vw] max-w-none'}`}>
       <header className="flex flex-wrap items-center justify-between gap-2 border-b p-3">

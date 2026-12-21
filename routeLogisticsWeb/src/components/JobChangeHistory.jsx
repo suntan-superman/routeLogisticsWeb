@@ -1,47 +1,34 @@
-import React from 'react';
 import { PencilSquareIcon } from '@heroicons/react/24/outline';
 
-const fmt = (key, v) => (key === 'totalCost' ? `$${Number(v || 0).toFixed(2)}` : v === '' || v == null ? '—' : String(v));
-
-export const ModifiedBadge = ({ job }) =>
-  job?.isModified ? (
-    <span
-      className="ml-2 inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800"
-      title="Changed from the original scheduled details"
-    >
-      Modified
-    </span>
-  ) : null;
-
-const JobChangeHistory = ({ job }) => {
-  if (!job?.isModified || !job.revisions?.length) return null;
-  const revisions = [...job.revisions].reverse();
-  return (
-    <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
-      <div className="mb-3 flex items-center text-sm font-semibold text-amber-900">
-        <PencilSquareIcon className="mr-2 h-4 w-4" />
-        Changed from original ({job.revisions.length} {job.revisions.length === 1 ? 'edit' : 'edits'})
-      </div>
-      <ul className="space-y-3">
-        {revisions.map((r, i) => (
-          <li key={r.at + i} className="text-sm text-amber-900">
-            <div className="text-xs text-amber-700">
-              {new Date(r.at).toLocaleString()} · {r.by}
-              {r.reason ? ` · “${r.reason}”` : ''}
-            </div>
-            <ul className="mt-1 space-y-0.5">
-              {r.changes.map((c) => (
-                <li key={c.field}>
-                  <span className="font-medium">{c.label}:</span>{' '}
-                  <span className="text-gray-500 line-through">{fmt(c.field, c.from)}</span> → {fmt(c.field, c.to)}
-                </li>
-              ))}
-            </ul>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
+const labels = { customerId: 'Customer changed', customerName: 'Customer updated', appointmentKind: 'Appointment type changed', estimateOutcome: 'Estimate outcome changed', inquiryId: 'Inquiry link changed', servicePropertyId: 'Service property changed', serviceType: 'Service changed', serviceTemplateSelection: 'Service checklist changed', date: 'Appointment date changed', time: 'Appointment time changed', estimatedDuration: 'Duration changed', assignedTo: 'Technician reassigned', assignedToDisplay: 'Technician reassigned', address: 'Address changed', serviceProperty: 'Service property changed', serviceCategory: 'Service category changed', serviceAreaExceptionId: 'Coverage approval changed', totalCost: 'Customer price changed', priority: 'Priority changed', notes: 'Job instructions changed' };
+const readable = (field, value, technicianName) => {
+  if (value == null || value === '') return 'None';
+  if (field === 'assignedTo') return technicianName(value);
+  if (field === 'assignedToDisplay') return String(value);
+  if (field === 'totalCost') return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(Number(value) || 0);
+  if (field === 'estimatedDuration') return `${value} hours`;
+  if (field === 'serviceProperty') return typeof value === 'object' ? value.address || 'Property record' : String(value);
+  if (field === 'serviceTemplateSelection') {
+    const item = typeof value === 'string' ? (() => { try { return JSON.parse(value); } catch { return null; } })() : value;
+    return item?.name ? `${item.name}${item.version ? ` v${item.version}` : ''}` : item?.version ? `Checklist template v${item.version}` : 'Checklist template';
+  }
+  if (field === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(String(value))) return new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(`${value}T12:00:00Z`));
+  if (typeof value === 'object') return 'Updated';
+  return String(value);
 };
 
-export default JobChangeHistory;
+export const ModifiedBadge = ({ job }) => job?.isModified ? <span className="ml-2 inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800" title="Changed from the original scheduled details">Modified</span> : null;
+
+export default function JobChangeHistory({ job, timeZone = 'America/Los_Angeles', technicianName = () => 'Technician record unavailable' }) {
+  if (!job?.isModified || !job.revisions?.length) return null;
+  return <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-amber-950"><div className="mb-3 flex items-center gap-2 text-sm font-semibold"><PencilSquareIcon className="h-4 w-4" />Job changes ({job.revisions.length})</div><ul className="space-y-3">{[...job.revisions].reverse().map((revision, index) => {
+    const original = revision.changes || [];
+    const changes = original.filter(change => !['assignedTo', 'assignedToUid', 'assignedToName'].includes(change.field));
+    const assignment = original.find(change => change.field === 'assignedTo') || original.find(change => change.field === 'assignedToUid');
+    const historicalName = original.find(change => change.field === 'assignedToName');
+    if (assignment || historicalName) changes.unshift({ field: 'assignedToDisplay', from: historicalName?.from || (assignment?.from ? technicianName(assignment.from) : 'Unassigned'), to: historicalName?.to || (assignment?.to ? technicianName(assignment.to) : 'Unassigned') });
+    const date = new Date(revision.at);
+    const when = Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(date) : 'Date unavailable';
+    return <li key={`${revision.at || 'unknown'}-${index}`} className="rounded border border-amber-200 bg-white p-3 text-sm"><p className="font-semibold">{changes.length === 1 ? labels[changes[0].field] || 'Job updated' : changes.some(change => change.field === 'assignedToDisplay') ? 'Appointment and technician updated' : 'Job updated'}</p><p className="text-xs text-gray-700">{when} · {revision.by || 'User unavailable'}</p>{revision.reason && <p className="mt-1">Reason: {revision.reason}</p>}<ul className="mt-2 space-y-1">{changes.map(change => <li key={change.field}><span className="font-medium">{labels[change.field] || change.label || 'Detail changed'}:</span> {readable(change.field, change.from, technicianName)} → {readable(change.field, change.to, technicianName)}</li>)}</ul></li>;
+  })}</ul></div>;
+}

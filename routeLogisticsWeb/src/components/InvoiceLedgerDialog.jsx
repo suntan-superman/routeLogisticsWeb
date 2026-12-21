@@ -3,14 +3,21 @@ import toast from 'react-hot-toast';
 import { callWorkspace } from '../services/workspaceApi';
 import SelectControl from './SelectControl';
 import { useConfirm } from './ConfirmProvider';
+import { useAuth } from '../contexts/AuthContext';
 
 const toCents = value => /^\d+(?:\.\d{1,2})?$/.test(value.trim()) ? Number(value.trim().replace('.', '')) * (value.includes('.') ? 10 ** (2 - value.split('.')[1].length) : 100) : NaN;
 const money = cents => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(cents / 100);
+const companyDay = timeZone => {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: timeZone || 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+  const part = type => parts.find(item => item.type === type)?.value;
+  return `${part('year')}-${part('month')}-${part('day')}`;
+};
 
 export default function InvoiceLedgerDialog({ invoice, invoices = [], onClose, onChanged }) {
+  const { company } = useAuth();
   const confirm = useConfirm();
   const [mode, setMode] = useState('record'), [amount, setAmount] = useState(() => ((invoice.balanceCents || 0) / 100).toFixed(2));
-  const [method, setMethod] = useState('cash'), [reason, setReason] = useState('');
+  const [method, setMethod] = useState('cash'), [reason, setReason] = useState(''), [paymentDate, setPaymentDate] = useState(() => companyDay(company?.timeZone)), [memo, setMemo] = useState('');
   const [otherAllocations, setOtherAllocations] = useState({});
   const [history, setHistory] = useState([]), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const lock = useRef(false), operation = useRef(null), reversalOperations = useRef(new Map());
@@ -36,7 +43,7 @@ export default function InvoiceLedgerDialog({ invoice, invoices = [], onClose, o
     lock.current = true; setBusy(true); setError('');
     operation.current ||= crypto.randomUUID();
     try {
-      await callWorkspace('rlInvoiceLedger', { action: mode, operationId: operation.current, allocations, ...(mode === 'record' ? { method } : { reason: reason.trim() }) });
+      await callWorkspace('rlInvoiceLedger', { action: mode, operationId: operation.current, allocations, ...(mode === 'record' ? { method, paymentDate, memo: memo.trim() } : { reason: reason.trim() }) });
       toast.success(mode === 'record' ? 'Payment recorded' : 'Credit recorded'); await onChanged(); onClose();
     } catch (failure) { setError(failure.message || 'The ledger entry could not be confirmed. Retry with the same operation.'); }
     finally { lock.current = false; setBusy(false); }
@@ -61,11 +68,18 @@ export default function InvoiceLedgerDialog({ invoice, invoices = [], onClose, o
         {!!eligible.length && <details className="rounded border p-3"><summary className="cursor-pointer font-medium">Allocate the same payment across this customer’s other invoices</summary><p className="my-2 text-sm text-gray-600">Leave an amount blank to exclude an invoice. The payment is recorded once with separate audited allocations.</p>{eligible.map(row => <label key={row.id} className="mt-2 block text-sm">{row.invoiceNumber} · {money(row.balanceCents)} outstanding<input aria-label={`Allocation for ${row.invoiceNumber}`} className="mt-1 w-full rounded border p-2" inputMode="decimal" placeholder="0.00" value={otherAllocations[row.id] || ''} onChange={event => { setOtherAllocations(previous => ({ ...previous, [row.id]: event.target.value })); operation.current = null; }}/></label>)}</details>}
         {mode === 'record' ? <label className="block">Method<SelectControl className="mt-1 w-full rounded border p-2" value={method} onChange={event => { setMethod(event.target.value); operation.current = null; }}><option value="cash">Cash</option><option value="check">Check</option><option value="external_card">External card</option><option value="bank_transfer">Bank transfer</option></SelectControl></label>
           : <label className="block">Reason<input className="mt-1 w-full rounded border p-2" value={reason} onChange={event => { setReason(event.target.value); operation.current = null; }} required /></label>}
+        {mode === 'record' && <div className="grid gap-3 sm:grid-cols-2"><label className="block">Payment date<input type="date" className="mt-1 w-full rounded border p-2" value={paymentDate} onChange={event => { setPaymentDate(event.target.value); operation.current = null; }} required /></label><label className="block">Reference or memo (optional)<input className="mt-1 w-full rounded border p-2" maxLength={300} value={memo} onChange={event => { setMemo(event.target.value); operation.current = null; }} /></label></div>}
         <button type="submit" disabled={busy} className="btn-primary">{busy ? 'Recording…' : mode === 'record' ? 'Record payment' : 'Apply credit'}</button>
       </form>}
       {error && <p role="alert" className="mt-3 rounded bg-red-50 p-3 text-red-800">{error}</p>}
       <h3 className="mt-6 font-semibold">Audited activity</h3>
-      {history.length ? <ul className="mt-2 space-y-2">{history.map(entry => <li key={entry.id} className="flex items-center justify-between rounded border p-2"><span>{entry.kind} · {money(entry.amountCents)} · {new Date(entry.recordedAt?.seconds ? entry.recordedAt.seconds * 1000 : entry.recordedAt).toLocaleString()}</span>{entry.kind !== 'reverse' && !reversed.has(entry.receiptId) && <button type="button" disabled={busy} onClick={() => reverse(entry)} className="text-red-700 underline">Reverse</button>}</li>)}</ul> : <p className="mt-2 text-sm text-gray-600">No payments or credits recorded.</p>}
+      {history.length ? <ul className="mt-2 space-y-2">{history.map(entry => {
+        const value = entry.recordedAt?.seconds ? entry.recordedAt.seconds * 1000 : entry.recordedAt?._seconds ? entry.recordedAt._seconds * 1000 : entry.recordedAt;
+        const date = new Date(value);
+        const recorded = Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: company?.timeZone || 'America/Los_Angeles' }).format(date) : 'Date unavailable';
+        const label = entry.kind === 'record' ? 'Payment' : entry.kind === 'credit' ? 'Credit' : `Reversal${entry.reversesKind ? ` of ${entry.reversesKind === 'credit' ? 'credit' : 'payment'}` : ''}`;
+        return <li key={entry.id} className="flex items-start justify-between gap-3 rounded border p-2 text-sm"><div><strong>{label} · {money(entry.amountCents)}</strong><p>{recorded}{entry.actorId ? ` · Recorded by ${entry.actorId}` : ''}</p>{entry.paymentDate && <p>Payment date: {entry.paymentDate}</p>}{entry.method && <p>Method: {entry.method.replaceAll('_', ' ')}</p>}{entry.reason && <p>Reason: {entry.reason}</p>}{entry.memo && <p>Reference: {entry.memo}</p>}</div>{entry.kind !== 'reverse' && !reversed.has(entry.receiptId) && <button type="button" disabled={busy} onClick={() => reverse(entry)} className="shrink-0 text-red-700 underline">Reverse</button>}</li>;
+      })}</ul> : <p className="mt-2 text-sm text-gray-600">No payments or credits recorded.</p>}
     </div>
   </div>;
 }

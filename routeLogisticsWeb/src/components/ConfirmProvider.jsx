@@ -8,6 +8,7 @@ export const useConfirm = () => useContext(ConfirmContext);
 
 export const ConfirmProvider = ({ children }) => {
   const [dialog, setDialog] = useState(null);
+  const [acknowledged, setAcknowledged] = useState(false);
   const resolver = useRef(null);
 
   const close = useCallback((result) => {
@@ -32,6 +33,7 @@ export const ConfirmProvider = ({ children }) => {
       pending.cleanup = () => options.signal.removeEventListener('abort', abort);
     }
     setDialog(options);
+    setAcknowledged(false);
   }), [close]);
 
   useEffect(() => () => {
@@ -72,6 +74,7 @@ export const ConfirmProvider = ({ children }) => {
               <div>
                 <h3 className="text-lg font-semibold text-gray-900">{dialog.title || 'Are you sure?'}</h3>
                 {dialog.message && <p className="mt-2 text-sm text-gray-600">{dialog.message}</p>}
+                {dialog.acknowledgement && <label className="mt-4 flex items-start gap-2 text-sm font-medium text-gray-900"><input type="checkbox" className="mt-0.5" checked={acknowledged} onChange={event => setAcknowledged(event.target.checked)} /><span>{dialog.acknowledgement}</span></label>}
               </div>
             </div>
             <div className="mt-6 flex justify-end gap-3">
@@ -84,8 +87,9 @@ export const ConfirmProvider = ({ children }) => {
               </button>
               <button
                 autoFocus={dialog.autoFocusConfirm !== false}
+                disabled={!!dialog.acknowledgement && !acknowledged}
                 onClick={() => close(true)}
-                className={`rounded-lg px-4 py-2 text-sm font-medium text-white ${danger ? 'bg-red-600 hover:bg-red-700' : 'bg-primary-600 hover:bg-primary-700'}`}
+                className={`rounded-lg px-4 py-2 text-sm font-medium text-white disabled:opacity-50 ${danger ? 'bg-red-600 hover:bg-red-700' : 'bg-primary-600 hover:bg-primary-700'}`}
               >
                 {dialog.confirmText || 'Confirm'}
               </button>

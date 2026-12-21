@@ -1,5 +1,9 @@
 # Route Logistics acceptance execution checklist
 
+## December 21 SAT findings register
+
+The 17 Release 4 findings (RL-SAT-033, 035–039, 041–051) and the property-alert dark-theme correction are tracked individually in [Correction Release 4](ROUTE_LOGISTICS_SAT_CORRECTION_RELEASE_4_2026-12-21.md#findings-register). Their implementation disposition is **Corrected — awaiting owner verification**. Previously accepted owner evidence remains PASS for the scenarios listed there; a source fix or automated pass does not assign owner PASS to the new correction. Invoice-delivery inbox receipt and the corrected estimate-to-job path require controlled owner checks. The formal 55-case register below remains partial where its other criteria have not been exercised.
+
 ## December 17 formal-case reconciliation
 
 The owner confirmed all eight Correction Release 2 web checks and the accepted iOS/Android 1.0.4 (7) scenarios. The [55-case reconciliation](ROUTE_LOGISTICS_SYSTEM_ACCEPTANCE_RECONCILIATION_2026-12-17.md) records each case's criteria, owner and automated evidence, remaining steps, and current status. The [short remaining-owner checklist](ROUTE_LOGISTICS_REMAINING_OWNER_ACCEPTANCE_CHECKLIST.md) groups only unverified steps. This interim status does not fill platform-specific formal result cells below; enter those results with the actual device/build and sanitized evidence when each remaining criterion is run.

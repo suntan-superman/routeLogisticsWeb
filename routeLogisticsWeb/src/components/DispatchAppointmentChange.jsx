@@ -5,8 +5,9 @@ import TimeSelect from './TimeSelect';
 import { callWorkspace } from '../services/workspaceApi';
 import { technicianDisplayName } from '../utils/technicianDisplayName';
 import { formatDuration } from '../utils/presentation';
+import { isPastAppointment } from '../utils/dispatch';
 
-export default function DispatchAppointmentChange({ job, team, companyId, initialMemberId, onClose, onSaved }) {
+export default function DispatchAppointmentChange({ job, team, companyId, timeZone, initialMemberId, onClose, onSaved }) {
   const [memberId, setMemberId] = useState(initialMemberId ?? job.assignedTo ?? '');
   const [date, setDate] = useState(job.date || '');
   const [time, setTime] = useState(job.time || '09:00');
@@ -14,6 +15,7 @@ export default function DispatchAppointmentChange({ job, team, companyId, initia
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [pastAcknowledged, setPastAcknowledged] = useState(false);
   const lock = useRef(false);
   const panel = useRef(null);
   useEffect(() => {
@@ -24,6 +26,7 @@ export default function DispatchAppointmentChange({ job, team, companyId, initia
   }, []);
   const duration = Number(job.estimatedDuration ?? job.duration ?? 1);
   const changed = memberId !== (job.assignedTo || '') || date !== job.date || time !== job.time || kind !== job.appointmentKind;
+  const pastChange = changed && isPastAppointment(date, time, timeZone);
   const member = team.find(row => row.id === memberId);
   const prior = team.find(row => row.id === job.assignedTo);
   const oldName = job.assignedTo ? technicianDisplayName(prior || { assignedToName: job.assignedToName }, 'Assigned technician') : 'Unassigned';
@@ -33,13 +36,14 @@ export default function DispatchAppointmentChange({ job, team, companyId, initia
     if (lock.current || !changed) return;
     if (!['service', 'estimate_visit'].includes(kind)) { setError('Choose Service job or Estimate visit for this legacy appointment.'); return; }
     if (!date || !time) { setError('Choose an appointment date and time.'); return; }
+    if (pastChange && !pastAcknowledged) { setError('Confirm that this past appointment change is intentional.'); return; }
     lock.current = true; setBusy(true); setError('');
     try {
       const appointmentChanged = date !== job.date || time !== job.time;
       const action = appointmentChanged || memberId === (job.assignedTo || '') || !['service', 'estimate_visit'].includes(job.appointmentKind) ? 'update' : 'assign';
       const patch = { ...(action === 'update' ? { assignedTo: memberId || null, date, time } : {}),
         ...(!['service', 'estimate_visit'].includes(job.appointmentKind) ? { appointmentKind: kind } : {}),
-        ...(note.trim() ? { revisions: [{ reason: note.trim() }] } : {}) };
+        ...((note.trim() || pastChange) ? { revisions: [{ reason: [note.trim(), pastChange ? 'Past appointment intentionally confirmed' : ''].filter(Boolean).join(' · ') }] } : {}) };
       await callWorkspace('rlManageJob', { action, id: job.id, ...(action === 'assign' ? { memberId: memberId || null } : {}), job: patch, expectedVersion: job.updatedAt || null,
         ...(job.status === 'in-progress' && memberId !== (job.assignedTo || '') ? { reviewStartedWork: true } : {}) });
       await onSaved();
@@ -62,14 +66,15 @@ export default function DispatchAppointmentChange({ job, team, companyId, initia
         <div><strong>Proposed</strong><p>{date || 'Choose date'} at {time || 'choose time'}</p><p>{newName}</p></div>
         <p className="sm:col-span-2">Duration remains {formatDuration(duration)}. Existing visit evidence and history are retained.</p>
       </div>
-      {!['service', 'estimate_visit'].includes(job.appointmentKind) && <label className="mt-4 block text-sm font-medium">Appointment kind<SelectControl aria-label="Appointment kind" className="input-field mt-1 w-full" value={kind} disabled={busy} onChange={event => setKind(event.target.value)}><option value="">Choose classification…</option><option value="service">Service job</option><option value="estimate_visit">Estimate visit</option></SelectControl><span className="mt-1 block text-xs text-amber-800">This legacy job has no valid classification. Select its original purpose before saving.</span></label>}
+      {!['service', 'estimate_visit'].includes(job.appointmentKind) && <label className="mt-4 block text-sm font-medium">Appointment kind<SelectControl aria-label="Appointment kind" className="input-field mt-1 w-full" value={kind} disabled={busy} onChange={event => { setKind(event.target.value); setPastAcknowledged(false); }}><option value="">Choose classification…</option><option value="service">Service job</option><option value="estimate_visit">Estimate visit</option></SelectControl><span className="mt-1 block text-xs text-amber-800">This legacy job has no valid classification. Select its original purpose before saving.</span></label>}
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
-        <label className="block text-sm font-medium">Date<input aria-label="Appointment date" type="date" value={date} disabled={busy} onChange={event => setDate(event.target.value)} className="input-field mt-1 w-full" /></label>
-        <TimeSelect label="Appointment time" value={time} disabled={busy} onChange={setTime} className="input-field mt-1 w-full" />
+        <label className="block text-sm font-medium">Date<input aria-label="Appointment date" type="date" value={date} disabled={busy} onChange={event => { setDate(event.target.value); setPastAcknowledged(false); }} className="input-field mt-1 w-full" /></label>
+        <TimeSelect label="Appointment time" value={time} disabled={busy} onChange={value => { setTime(value); setPastAcknowledged(false); }} className="input-field mt-1 w-full" />
       </div>
-      <div className="mt-4"><TechnicianAvailability companyId={companyId} memberId={memberId} memberName={oldName} date={date} time={time} estimatedDuration={duration} jobId={job.id} serviceCategory={job.serviceCategory || ''} serviceType={job.serviceType || ''} disabled={busy} onMemberChange={value => setMemberId(value)} /></div>
+      <div className="mt-4"><TechnicianAvailability companyId={companyId} memberId={memberId} memberName={oldName} date={date} time={time} estimatedDuration={duration} jobId={job.id} serviceCategory={job.serviceCategory || ''} serviceType={job.serviceType || ''} disabled={busy} onMemberChange={value => { setMemberId(value); setPastAcknowledged(false); }} /></div>
       {job.status === 'in-progress' && memberId !== (job.assignedTo || '') && <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Review work, photos and offline changes with both technicians before reassigning this in-progress visit.</p>}
       <label className="mt-4 block text-sm font-medium">Change note (optional)<textarea value={note} maxLength={1000} disabled={busy} onChange={event => setNote(event.target.value)} className="input-field mt-1 w-full" rows={2} /></label>
+      {pastChange && <div className="mt-3 rounded-lg border border-amber-500 bg-amber-50 p-3 text-sm text-amber-950"><p className="font-semibold">This proposed appointment is in the past in the company time zone.</p><p>Save only for an intentional historical correction. This does not mark the work complete.</p><label className="mt-2 flex items-center gap-2"><input type="checkbox" checked={pastAcknowledged} disabled={busy} onChange={event => setPastAcknowledged(event.target.checked)} />I confirm this past appointment change is intentional.</label></div>}
       <p className="mt-2 text-xs text-gray-600">The server checks the proposed schedule and assignment again before saving. A date or time change may queue a confirmation text only when company SMS settings and customer consent permit it. A new technician assignment may notify that technician.</p>
       {error && <p role="alert" className="mt-3 rounded bg-red-50 p-2 text-sm text-red-800">{error}</p>}
       <div className="mt-5 flex justify-end gap-2"><button type="button" className="btn-secondary" disabled={busy} onClick={onClose}>Cancel</button><button type="submit" className="btn-primary" disabled={busy || !changed || !kind}>{busy ? 'Saving…' : 'Confirm changes'}</button></div>

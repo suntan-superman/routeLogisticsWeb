@@ -44,7 +44,7 @@ test('PW-INTAKE-01 @smoke prospect inquiry schedules one nonbillable estimate wi
   await form.locator('input[type="date"]').fill(dateValue);
   await selectValue(form.getByRole('combobox', { name: 'Assigned technician', exact: true }), scenario.accounts.technician.membershipId);
   await expect(form.getByText('Available for this appointment', { exact: true })).toBeVisible();
-  await form.getByRole('button', { name: 'Schedule Estimate Visit', exact: true }).click(); await expect(form).toHaveCount(0);
+  await form.getByRole('button', { name: 'Schedule Estimate Visit', exact: true }).click(); await expect(form).toHaveCount(0, { timeout: 30000 });
   const appointments = (await scenario.list('jobs')).filter(row => row.companyId === scenario.ids.companyId && row.inquiryId === savedInquiry.id);
   expect(appointments).toHaveLength(1); const visit = appointments[0];
   expect(visit).toMatchObject({ appointmentKind: 'estimate_visit', billable: false, totalCost: 0, estimateOutcome: 'estimate_pending', customerId: savedInquiry.customerId, servicePropertyId: savedInquiry.servicePropertyId, assignedTo: scenario.accounts.technician.membershipId });

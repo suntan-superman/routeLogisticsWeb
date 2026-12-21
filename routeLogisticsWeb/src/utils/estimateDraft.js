@@ -53,8 +53,10 @@ function draftTotalPreview(draft) {
 }
 function conversionInput(schedule, { customerId, createCustomer = false } = {}) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(schedule.date || '') || !Number.isFinite(Date.parse(`${schedule.date}T12:00:00Z`)) || new Date(`${schedule.date}T12:00:00Z`).toISOString().slice(0, 10) !== schedule.date || !/^([01]\d|2[0-3]):[0-5]\d$/.test(schedule.time || '')) throw new Error('Choose a valid service date and time before converting.');
+  const duration = Number(schedule.estimatedDuration ?? 1);
+  if (!Number.isFinite(duration) || duration < 0.25 || duration > 24 || Math.round(duration * 4) !== duration * 4) throw new Error('Choose a duration in 15-minute steps, from 15 minutes to 24 hours.');
   if (customerId && createCustomer) throw new Error('Select an existing customer or create one from the approved prospect.');
-  return { schedule: { date: schedule.date, time: schedule.time, ...propertyInput(schedule) }, ...(customerId ? { customerId } : createCustomer ? { createCustomer: true } : {}) };
+  return { schedule: { date: schedule.date, time: schedule.time, estimatedDuration: duration, ...propertyInput(schedule) }, ...(customerId ? { customerId } : createCustomer ? { createCustomer: true } : {}) };
 }
 export { blankLine, blankEstimate, draftFromEstimate, estimateInput, money, conversionInput, draftTotalPreview };
 export function approvalCredentials(fragment) {

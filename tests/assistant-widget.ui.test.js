@@ -8,8 +8,10 @@ const widget = fs.readFileSync(path.join(root, 'routeLogisticsWeb/src/features/a
 const layout = fs.readFileSync(path.join(root, 'routeLogisticsWeb/src/components/Layout.jsx'), 'utf8');
 const auth = fs.readFileSync(path.join(root, 'routeLogisticsWeb/src/contexts/AuthContext.jsx'), 'utf8');
 
-test('authenticated layout contains the persistent assistant launcher', () => {
-  assert.match(layout, /<RouteLogisticsAssistant \/>/);
+test('authenticated layout opens the assistant from the sidebar without a floating launcher', () => {
+  assert.match(layout, /Help &amp; Support/);
+  assert.match(layout, /<RouteLogisticsAssistant openRequest=\{helpRequest\} \/>/);
+  assert.doesNotMatch(widget, /fixed bottom-5 right-5/);
   assert.match(widget, /aria-label="Route Logistics Assistant"/);
   assert.match(widget, /Help with this page/);
   assert.match(widget, /Report problem/);

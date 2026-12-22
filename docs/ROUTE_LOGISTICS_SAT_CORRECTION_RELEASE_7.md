@@ -47,9 +47,9 @@ The source changes are in `functions/workData.js`, the web job form, appointment
 | Production web build | PASS outside restricted file sandbox |
 | Expo dependency check and iOS/Android JavaScript exports | PASS |
 | Focused browser overlap navigation and manager History | PASS |
-| Firestore/Storage emulator | 631/632 passed on initial full run; sole failure was an outdated manager-History expectation. Corrected assertion passed in focused emulator rerun (10/10). Full CI rerun pending. |
+| Firestore/Storage emulator | 631/632 passed on initial full run; sole failure was an outdated manager-History expectation. Corrected assertion passed in focused emulator rerun (10/10). Final GitHub CI rules job passed. |
 | Browser smoke | 21/21 passed |
-| Auth/Firestore/Functions end-to-end | 6/7 passed locally on two runs; the customer-stamping trigger missed the existing 30-second emulator deadline. This path is unchanged by Release 7; GitHub CI will verify the final source on its Linux runner. |
+| Auth/Firestore/Functions end-to-end | 6/7 passed locally on two runs; the customer-stamping trigger missed the existing 30-second emulator deadline. This path is unchanged by Release 7; the final GitHub CI end-to-end job passed on Linux. |
 
 ## Mobile installation and owner retest
 
@@ -85,6 +85,8 @@ Minimum owner regression: open a fresh assigned job online; disconnect, save a n
 
 ## Release and rollback
 
-Production commit, Netlify deployment, `rlReadWorkspace` revision and GitHub CI results are recorded after deployment. No rules change is required. Roll back the web to the preceding ready Netlify deployment `6b2aa00ad9a0d31626ccb9bb` and `rlReadWorkspace` to prior revision `rlreadworkspace-00023-seq` if necessary. Revert the source commit for a new mobile candidate; previously installed mobile builds are not changed by the web or Function deployment. Do not roll back by deleting demonstration evidence.
+Production source commit: `3805b9e9ff57ee8e39c7a18df9dea7c12aac925d`. Netlify published production deployment `6b2ad2008c9eb0b8a52feb1b` from that commit in `ready` state. The homepage returned HTTP 200. Firebase `rlReadWorkspace` revision `rlreadworkspace-00024-qel` serves 100% of traffic; an unauthenticated callable request returned HTTP 401. No Firestore or Storage rules changed. [GitHub CI run 51151643925](https://github.com/suntan-superman/routeLogisticsWeb/actions/runs/51151643925) passed web, mobile, browser smoke, rules, Functions and end-to-end checks. The optional browser-full job was skipped by workflow configuration. Authorized manager History and iOS offline restart still require owner device acceptance.
+
+Roll back the web to the preceding ready Netlify deployment `6b2aa00ad9a0d31626ccb9bb` and `rlReadWorkspace` to prior revision `rlreadworkspace-00023-seq` if necessary. Revert the source commit for a new mobile candidate; previously installed mobile builds are not changed by the web or Function deployment. Do not roll back by deleting demonstration evidence.
 
 Formal SAT remains partial. The complete outstanding case list is in [remaining owner acceptance](ROUTE_LOGISTICS_REMAINING_OWNER_ACCEPTANCE_CHECKLIST.md). The four corrections improve owner demonstration readiness; commercial pilot readiness still requires physical iOS offline restart acceptance, the other listed formal gates, and separate Auth/media recovery custody acceptance.

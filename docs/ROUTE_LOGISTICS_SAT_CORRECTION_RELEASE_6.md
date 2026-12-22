@@ -1,6 +1,6 @@
 # Route Logistics — SAT Correction Release 6
 
-**Date:** December 22, 2026. **Scope:** RL-SAT-045, 047, 048, 053 and acceptance reconciliation. **Starting source:** `e1e7142f07c18be1a80c88134b833d00cb282660`; **starting published web deployment:** `6b2a8439552a63a01d853751`.
+**Date:** December 22, 2026. **Scope:** RL-SAT-045, 047, 048, 053 and acceptance reconciliation. **Starting source:** `e1e7142f07c18be1a80c88134b833d00cb282660`; **starting published web deployment:** `6b2a8439552a63a01d853751`. **Application release commit:** `265c169976dad8d64d3d333d8981f6f5171176f5`.
 
 ## Executive summary
 
@@ -27,7 +27,7 @@ Read-only production inspection confirmed invoice `20261221-I001` was paid with 
 
 - Server: `functions/invoiceEmail.js` and `functions/invoiceLedger.js`.
 - Web: `routeLogisticsWeb/src/pages/InvoicesPage.jsx`, `routeLogisticsWeb/src/pages/EstimatesPage.jsx`, `routeLogisticsWeb/src/components/InvoiceLedgerDialog.jsx`, `routeLogisticsWeb/src/components/QuickStartNavigation.jsx`, and `routeLogisticsWeb/src/services/workspaceQueryPolicy.js`.
-- Tests: focused invoice UI and Firestore emulator regressions plus workspace invalidation coverage.
+- Tests: focused invoice UI and Firestore emulator regressions, workspace invalidation coverage, browser layout checks, and the test-only mobile estimate-screen Heroicons mock required by CI. Mobile production code and build numbers did not change.
 - Documents: this report and the three SAT reconciliation/checklist files.
 
 ## Validation and deployment
@@ -39,8 +39,10 @@ Read-only production inspection confirmed invoice `20261221-I001` was paid with 
 | Web unit and UI tests | PASS; 606 tests, including focused open-dialog transition, three-minute timeout, manual refresh error, recipient preservation, and cache invalidation checks. |
 | Focused Firestore financial emulator | PASS; 11 cases, including old-ledger receipt method, exact mail attempt, resend and customer email preservation. |
 | Browser layout and smoke | PASS; 21 Chromium smoke cases. Focused pricing/Quick Start test passes at 1366 × 768, 1920 × 1080, and 390 × 844 in light and dark, including action alignment and no page overflow. |
-| Functions | PASS; 262 passed, 1 skipped. Full GitHub CI pending push. |
-| Production web, Functions and route health | Pending release. |
+| Functions | PASS; 262 passed, 1 skipped. The initial GitHub CI run exposed a missing test-only Heroicons mock in the mobile estimate-screen suite; the focused file passes 19/19 after correction. Full follow-up CI pending. |
+| Mobile regression | PASS; 480 tests after the test-only mock correction. No native build or mobile production code changed. |
+| Production web | PASS; Netlify deployment `6b2aa00ad9a0d31626ccb9bb` is ready and serves application commit `265c169`; `/`, `/jobs`, `/estimates`, `/invoices`, and `/login` returned HTTP 200. |
+| Production Functions | PASS; `emailInvoice` revision `emailinvoice-00024-pay` and `rlInvoiceLedger` revision `rlinvoiceledger-00005-dos` each receive 100% traffic. No other Function, rule or index was deployed. Both callables returned HTTP 401 for unauthenticated requests. |
 
 ## Owner regression and remaining readiness
 
@@ -48,4 +50,4 @@ Check the four narrow items in the [execution register](ROUTE_LOGISTICS_ACCEPTAN
 
 ## Rollback
 
-The previous web deployment is `6b2a8439552a63a01d853751`. Roll back only `emailInvoice` and `rlInvoiceLedger` if their new revisions fail, preserving immutable mail and financial history. Previous revision IDs and the Release 6 commit/deployment IDs will be recorded after production verification.
+The previous web deployment is `6b2a8439552a63a01d853751`. The previous affected Function revisions are `emailinvoice-00023-yay` and `rlinvoiceledger-00004-mok`. Roll back only the affected Functions if their new revisions fail, preserving immutable mail and financial history. Neither rollback changes existing mail or ledger records.

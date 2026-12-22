@@ -46,6 +46,7 @@ function fixture(role = 'manager') {
       if (name.endsWith('/hooks/useWorkspaceQuery')) return queryMock;
       if (name.endsWith('/services/useJobResources')) return { useJobResourceRefresh: (_resource, id, loader, { enabled }) => { React.useEffect(() => { if (enabled) loader({ query: true }).catch(() => {}); }, [id, enabled]); return { refetch: () => loader().catch(() => {}) }; } };
       if (name === 'react-hot-toast') return { success() {}, error() {} };
+      if (name === '@heroicons/react/24/outline') return { TrashIcon: props => React.createElement('svg', props) };
       if (name.endsWith('/hooks/useUnsavedChanges')) return { useUnsavedChanges: () => ({ confirmDiscard: async () => false }) };
       if (name.startsWith('@babel/runtime/')) return require(name);
       if (name === 'react-native') return { View: 'View', Text: 'Text', Image: 'Image', ScrollView: 'ScrollView', Pressable: 'Pressable', AppState: { addEventListener: () => ({ remove() {} }) } };

@@ -26,6 +26,13 @@ test('issued snapshot keeps customer-facing fields and omits internal notes and 
   assert.doesNotMatch(content, /50524956415445204741544520434F4445/); // Private gate code is absent from customer PDF streams.
 });
 
+test('new estimate-sourced invoices retain only a verified source number and version in the issued snapshot', () => {
+  const draft = { ...invoice(), billingSource: { kind: 'approved-estimate', estimateId: 'synthetic-estimate', estimateVersion: 2, serviceProperty: { address: '200 Example Street' } }, sourceEstimateNumber: '20261221-E002' };
+  assert.deepEqual(publicSnapshot(draft, {}).sourceEstimate, { number: '20261221-E002', version: 2 });
+  assert.equal(publicSnapshot({ ...draft, sourceEstimateNumber: null }, {}).sourceEstimate, undefined);
+  assert.equal(publicSnapshot({ ...draft, billingSource: { kind: 'manual', serviceProperty: { address: '200 Example Street' } } }, {}).sourceEstimate, undefined);
+});
+
 test('long invoice descriptions and approved photo appendix paginate without PDF encoding errors', async () => {
   const items = Array.from({ length: 50 }, (_, i) => ({ description: `Service ${i+1}: ` + 'Detailed work '.repeat(14) + 'áé—', quantity: 1, unitPrice: 2 }));
   const snapshot = publicSnapshot(invoice(items), { name: 'Synthetic Services LLC' });

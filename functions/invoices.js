@@ -76,7 +76,7 @@ function invoiceHandlers(db, { now = () => Date.now(), trustedSystem = false } =
     if (job.deletedAt || job.archived === true) fail('failed-precondition', 'This job is archived and needs authorized review before billing.');
     const customerId = documentId(job.customerId, 'job customer'), customer = await tx.get(ref('customers', customerId));
     if (!customer.exists || !scoped(scope, customer.data()) || customer.get('isActive') === false || customer.get('deletedAt')) fail('permission-denied', 'The job must reference an active customer in the same workspace.');
-    let snapshot;
+    let snapshot, sourceEstimateNumber = null;
     if (job.estimateId || job.estimateVersion || job.billingSnapshot?.kind === 'approved-estimate') {
       const estimateId = documentId(job.estimateId, 'approved estimate');
       if (!Number.isInteger(job.estimateVersion) || job.estimateVersion < 1) fail('failed-precondition', 'The approved estimate version is missing. Authorized review is required.');
@@ -88,6 +88,7 @@ function invoiceHandlers(db, { now = () => Date.now(), trustedSystem = false } =
         || estimate.get('convertedJobId') !== jobRow.id || estimate.get('convertedCustomerId') !== customerId) fail('failed-precondition', 'The approved estimate/customer/job linkage is incomplete or inconsistent. Authorized review is required.');
       if (version.get('customerId') ? version.get('customerId') !== customerId : normalizeEmail(version.get('recipient.email')) !== normalizeEmail(customer.get('email'))) fail('failed-precondition', 'The approved estimate belongs to a different customer. Authorized review is required.');
       snapshot = approvedBillingSnapshot(version.data(), { estimateId, estimateVersion: job.estimateVersion, customerId });
+      sourceEstimateNumber = version.get('estimateNumber') || null;
       if (job.billingSnapshot && fingerprint(job.billingSnapshot) !== fingerprint(snapshot)) fail('failed-precondition', 'The job billing snapshot differs from the approved version. Authorized review is required.');
     } else {
       if (!Object.hasOwn(job, 'totalCost') || typeof job.totalCost !== 'number' || !Number.isFinite(job.totalCost)) fail('failed-precondition', 'This job has no explicit valid pricing source. Add and review the job price before invoicing; missing pricing is never treated as zero.');
@@ -95,7 +96,7 @@ function invoiceHandlers(db, { now = () => Date.now(), trustedSystem = false } =
         ...calculateTotals([{ description: job.serviceType || job.title || 'Service', kind: 'service', quantity: 1, unitPrice: job.totalCost }], job.taxRate === undefined ? 0 : job.taxRate) };
     }
     const sourceFingerprint = fingerprint({ jobId: jobRow.id, jobVersion: job.updatedAt || null, customerId, snapshot });
-    return { snapshot, sourceFingerprint, customer };
+    return { snapshot, sourceFingerprint, customer, sourceEstimateNumber };
   }
   async function context(tx, scope, jobId) {
     await assertInvoiceActor(db, tx, scope);
@@ -243,7 +244,7 @@ function invoiceHandlers(db, { now = () => Date.now(), trustedSystem = false } =
         const issueDate = new Date(now()).toISOString().slice(0,10), dueDate = new Date(Date.parse(issueDate) + dueInDays * 86400000).toISOString().slice(0,10);
         const invoice = { companyId: scope.companyId || null, userId: job.get('userId') || scope.uid, jobId, customerId: source.customer.id, customerName: source.customer.get('name') || job.get('customerName') || '',
           customerEmail: normalizeEmail(source.customer.get('email')), customerAddress: snapshot.serviceProperty?.address || source.customer.get('address') || '', ...snapshot,
-          billingSource: snapshot, sourceFingerprint: source.sourceFingerprint, sourceJobVersions: { [jobId]: job.get('updatedAt') || null }, invoiceNumber: null, numberingVersion: 1,
+          billingSource: snapshot, sourceEstimateNumber: source.sourceEstimateNumber, sourceFingerprint: source.sourceFingerprint, sourceJobVersions: { [jobId]: job.get('updatedAt') || null }, invoiceNumber: null, numberingVersion: 1,
           status: 'draft', financialVersion: 2, paidCents: 0, creditCents: 0, balanceCents: snapshot.totalCents,
           revision: 1, rlManaged: true, notes, customerFacingSummary: '', issueDate, dueDate, createdAt: new Date(now()), updatedAt: new Date(now()), ...(existing ? { replacementOf: existing.id } : {}) };
         const result = { id: invoiceId, invoiceId, invoice: canonical({ ...invoice, id: invoiceId }), existing: false };

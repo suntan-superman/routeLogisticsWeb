@@ -41,3 +41,27 @@ test('SAT-4 @smoke estimate workspace remains usable across desktop, tablet and 
   await selectValue(customer, '');
   await expect(address).toHaveValue('Synthetic prospect address');
 });
+
+test('SAT-5 @smoke pricing columns align and Quick Start labels remain readable while editing', async ({ page, scenario }) => {
+  await signIn(page, scenario.accounts.owner);
+  await page.goto('/jobs');
+  const quick = page.getByRole('region', { name: 'Quick Start' });
+  await quick.getByRole('button', { name: 'Edit' }).click();
+  await expect(quick.getByRole('link', { name: 'Customers' })).toBeVisible();
+  expect(await quick.getByRole('link', { name: 'Customers' }).evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+  await expect(quick.getByRole('button', { name: 'Move Customers up' })).toHaveAttribute('title', 'Move Customers up');
+  await page.goto('/estimates');
+  await page.getByRole('button', { name: '+ New Estimate' }).click();
+  await page.getByRole('tab', { name: /Scope & Pricing/ }).click();
+  for (const [width, height] of [[1366, 768], [1920, 1080]]) {
+    await page.setViewportSize({ width, height });
+    for (const [heading, field] of [['Quantity', 'Quantity for line 1'], ['Unit Price ($)', 'Unit price ($) for line 1'], ['Discount ($)', 'Discount ($) for line 1']]) {
+      const label = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Pricing line items' }) }).locator('div.md\\:grid > span').filter({ hasText: heading }).first();
+      const input = page.getByRole('spinbutton', { name: field });
+      const [headBox, inputBox] = await Promise.all([label.boundingBox(), input.boundingBox()]);
+      expect(headBox && inputBox && Math.abs(headBox.x - inputBox.x), `${heading} alignment at ${width}`).toBeLessThan(2);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+    await page.screenshot({ path: `test-results/sat5-pricing-${width}.png` });
+  }
+});

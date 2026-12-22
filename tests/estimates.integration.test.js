@@ -148,6 +148,10 @@ test('authorized alternate estimate delivery is attached, tenant-scoped and does
   let sent;await deliverMail(db,mail.ref,{sendMail:async message=>{sent=message;return {accepted:[message.to]};}},'sender@example.invalid',f.time(),{estimateEmailEnabled:()=>true,bucketProvider:()=>f.bucket});
   assert.ok(sent,`mail status: ${(await mail.ref.get()).get('status')} / ${(await mail.ref.get()).get('failureCode')}`);assert.equal(sent.to,alternate);assert.equal(sent.attachments.length,1);assert.equal(sent.attachments[0].content.subarray(0,5).toString(),'%PDF-');
   const publicView=await f.handlers.approval({data:{action:'get',estimateId:estimate.id,token},rawRequest:{ip:f.id}});assert.equal(publicView.estimate.internalReviewNotes,undefined);assert.equal(publicView.estimate.technicianNotes,undefined);
+  assert.ok(publicView.estimate.customerName);
+  const decision=await f.approve(estimate,token);assert.equal(decision.approvalEvidence.signerName,'Controlled signer');assert.equal(decision.approvalEvidence.version,estimate.version);
+  const accepted=(await db.doc(`estimates/${estimate.id}`).get()).get('approvalEvidence');assert.equal(accepted.deliveryRecipient,alternate);assert.equal(accepted.intendedCustomer,publicView.estimate.customerName);assert.equal(accepted.totalCents,publicView.estimate.totalCents);assert.equal(accepted.acceptedTerms,true);assert.equal(accepted.scopeOfWork,publicView.estimate.scopeOfWork);assert.equal(accepted.decision,'approved');assert.ok(accepted.decidedAt);
+  const approvedView=await f.handlers.approval({data:{action:'get',estimateId:estimate.id,token},rawRequest:{ip:f.id}});assert.equal(approvedView.approvalEvidence.signerName,'Controlled signer');assert.equal(approvedView.approvalEvidence.deliveryRecipient,undefined);
 });
 test('superseded and expired approval tokens cannot approve or convert a different quote',async()=>{
   const f=await fixture(),{estimate}=await f.save(),{token,mail}=await f.send(estimate);

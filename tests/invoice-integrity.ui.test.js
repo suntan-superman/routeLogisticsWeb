@@ -144,6 +144,19 @@ test('invoice email reviews the recipient and includes current revision and reci
   await click('Send invoice PDF'); assert.deepEqual(env.email[1], { name: 'emailInvoice', data: { invoiceId: 'invoice-one', expectedRevision: 1, expectedRecipient: 'customer@example.invalid', recipientEmail: 'customer@example.invalid' } });
   assert.match(content(), /Delivery is in progress/);
 });
+test('invoice delivery status refresh preserves a one-time recipient and blocks a duplicate while queued', async () => {
+  env.invoices = [invoice({ financialVersion: 2, status: 'issued', issuedSnapshot: { invoiceNumber: 'INV-ONE' } })];
+  await mount(Page, {}); await click('Email PDF');
+  const recipient = tree.root.findAll(node => node.type === 'input' && node.props.type === 'email')[0];
+  await act(async () => recipient.props.onChange({ target: { value: 'alternate@example.invalid' } }));
+  await click('Refresh status');
+  assert.equal(tree.root.findAll(node => node.type === 'input' && node.props.type === 'email')[0].props.value, 'alternate@example.invalid');
+  assert.equal(button('Send invoice PDF').props.disabled, true);
+  const calls = env.email.length;
+  await act(async () => button('Send invoice PDF').props.onClick());
+  assert.equal(env.email.length, calls);
+  assert.match(content(), /Most recent delivery recipient: customer@example.invalid/);
+});
 
 function realService(callWorkspace) {
   const module = { exports: {} };

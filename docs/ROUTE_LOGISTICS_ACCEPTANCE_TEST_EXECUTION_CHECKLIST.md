@@ -1,5 +1,11 @@
 # Route Logistics acceptance execution checklist
 
+## December 21 Release 5 owner evidence
+
+The owner confirmed the principal Release 4 objectives for RL-SAT-035–039, 041–044, 046, 049–050 and dark-theme property alerts. RL-SAT-033 (pricing headings), 045 (Quick Start editing), 047 (ledger names/methods), 048 (email dialog state), and 051 (history wording) passed their main flows but have the narrow Release 5 refinements tracked in [Release 5](ROUTE_LOGISTICS_SAT_CORRECTION_RELEASE_5.md). RL-SAT-052 is a new customer acceptance-evidence refinement. These confirmations do not close every criterion in the formal 55-case register.
+
+Still awaiting focused owner evidence: the permanent customer email remains unchanged after a delivery override; a saved past-time appointment change retains its acknowledgment; and the earlier in-progress reassignment preserves all work evidence. The owner need not repeat the already accepted end-to-end estimate and invoice flows for these checks.
+
 ## December 21 SAT findings register
 
 The 17 Release 4 findings (RL-SAT-033, 035–039, 041–051) and the property-alert dark-theme correction are tracked individually in [Correction Release 4](ROUTE_LOGISTICS_SAT_CORRECTION_RELEASE_4_2026-12-21.md#findings-register). Their implementation disposition is **Corrected — awaiting owner verification**. Previously accepted owner evidence remains PASS for the scenarios listed there; a source fix or automated pass does not assign owner PASS to the new correction. Invoice-delivery inbox receipt and the corrected estimate-to-job path require controlled owner checks. The formal 55-case register below remains partial where its other criteria have not been exercised.

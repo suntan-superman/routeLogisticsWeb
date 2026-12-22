@@ -1,5 +1,9 @@
 # Route Logistics — system acceptance reconciliation
 
+## December 21 Release 5 reconciliation
+
+The owner accepted the main Release 4 objectives for RL-SAT-035–039, 041–044, 046, 049–050 and dark-theme property alerts. The working portions of RL-SAT-033, 045, 047, 048 and 051 were accepted with narrow presentation/state refinements remaining; RL-SAT-052 adds customer identity and version-bound acceptance evidence. [Release 5](ROUTE_LOGISTICS_SAT_CORRECTION_RELEASE_5.md) records those changes and deployment evidence. The prior 55-case statuses below remain historical and partial where an entire formal criterion has not been exercised. Outstanding owner checks are customer email preservation after an invoice override, a saved past-time acknowledgment, and work evidence retained after in-progress reassignment.
+
 ## December 21 Release 4 addendum
 
 The December 21 owner session passed the estimate and invoice lifecycle steps enumerated in [Correction Release 4](ROUTE_LOGISTICS_SAT_CORRECTION_RELEASE_4_2026-12-21.md), including controlled estimate email receipt, manual payment and reversal arithmetic, credit exclusion from cash receipts, and in-progress reassignment. Estimate conversion remained partial because approved technician scope and saved-property identity were lost in the converted job. Release 4 corrects those defects in source and repairs only the named Jordan Vale synthetic job after authoritative snapshot and tenant checks. Those corrections are **awaiting owner verification**, as are the invoice audit-date display and delivery-specific recipient override. This addendum preserves the historical December 17 case statuses below; they should be updated to owner PASS only after the remaining named formal criteria are exercised.

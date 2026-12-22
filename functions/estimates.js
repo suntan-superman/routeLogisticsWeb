@@ -368,7 +368,7 @@ function estimateHandlers(db, config = {}) {
   });
   const staffView = (scope, id, data) => {
     const result = view(id, data);
-    if (!manages(scope)) delete result.internalReviewNotes;
+    if (!manages(scope)) { delete result.internalReviewNotes; delete result.approvalEvidence; }
     return result;
   };
   async function photosFor(scope, id, photoIds, tx) {
@@ -1092,6 +1092,7 @@ function estimateHandlers(db, config = {}) {
           company: {
             name: company.get('name') || company.get('businessName') || 'Your service provider'
           },
+          approvalEvidence: secret.get('status') === 'approved' ? { intendedCustomer: secret.get('intendedCustomer') || value.recipient.name, signerName: secret.get('signerName') || null, approvedAt: dateString(secret.get('approvedAt')), estimateNumber: value.estimateNumber || null, version: value.version, totalCents: value.totalCents } : null,
           photos: await Promise.all(photos.map(async photo => {
             const image = await photoBytes(photo);
             return {
@@ -1123,10 +1124,11 @@ function estimateHandlers(db, config = {}) {
         if (secret.get('status') !== 'open') fail('failed-precondition', 'A decision was already recorded for this estimate version. Contact the provider to request another link.');
         if (row.get('status') !== 'sent') fail('failed-precondition', 'This estimate is not currently open for approval.');
         const at = new Date(now());
+        const evidence = approving ? { intendedCustomer: version.get('recipient.name') || null, signerName: data.signerName.trim(), deliveryRecipient: secret.get('recipientEmail'), estimateNumber: version.get('estimateNumber') || null, version: row.get('version'), totalCents: version.get('totalCents'), scopeOfWork: version.get('scopeOfWork') || '', customerNotes: version.get('notes') || '', acceptedTerms: true, decidedAt: at.toISOString(), decision: decisionStatus } : null;
         tx.update(secretRef(id), {
           status: decisionStatus,
           decidedAt: at,
-          ...(approving ? { approvedAt: at, signerName: data.signerName.trim() } : { reason })
+          ...(approving ? { approvedAt: at, signerName: data.signerName.trim(), intendedCustomer: evidence.intendedCustomer } : { reason })
         });
         tx.update(target, {
           status: decisionStatus,
@@ -1134,7 +1136,7 @@ function estimateHandlers(db, config = {}) {
           customerDecisionVersion: row.get('version'),
           customerDecisionAt: at.toISOString(),
           schedulingNeeded: approving,
-          ...(approving ? { approvedAt: at.toISOString(), approvalName: data.signerName.trim() } : { customerDecisionReason: reason })
+          ...(approving ? { approvedAt: at.toISOString(), approvalName: data.signerName.trim(), approvalEvidence: evidence } : { customerDecisionReason: reason })
         });
         if (inquiry?.exists && (inquiry.get('companyId') || null) === (row.get('companyId') || null) && !['closed', 'converted'].includes(inquiry.get('status'))) tx.update(inquiry.ref, { status: approving ? 'estimate_approved_scheduling_needed' : data.action === 'decline' ? 'estimate_declined' : 'estimate_revision_requested', estimateId: id, estimateVersion: row.get('version'), revision: (inquiry.get('revision') || 0) + 1, updatedAt: at });
         tx.set(taskRef(id, row.get('version'), 'customer-decision'), { ...(task.exists ? task.data() : {}), companyId: row.get('companyId') || null, estimateId: id, version: row.get('version'), type: approving ? 'estimate-scheduling-needed' : 'estimate-customer-attention', status: 'open', decision: decisionStatus, reason, createdAt: task.exists && task.get('createdAt') || at, updatedAt: at }, { merge: true });
@@ -1143,7 +1145,7 @@ function estimateHandlers(db, config = {}) {
           companyId: row.get('companyId') || null,
           estimateId: id,
           version: row.get('version'),
-          ...(approving ? { signerName: data.signerName.trim() } : { reason }),
+          ...(approving ? { signerName: data.signerName.trim(), approvalEvidence: evidence } : { reason }),
           totalCents: row.get('totalCents'),
           createdAt: at
         });
@@ -1151,7 +1153,8 @@ function estimateHandlers(db, config = {}) {
           approved: approving,
           decision: decisionStatus,
           existing: false,
-          version: row.get('version')
+          version: row.get('version'),
+          ...(approving ? { approvalEvidence: { intendedCustomer: evidence.intendedCustomer, signerName: evidence.signerName, approvedAt: evidence.decidedAt, estimateNumber: evidence.estimateNumber, version: evidence.version, totalCents: evidence.totalCents } } : {})
         };
       });
     }

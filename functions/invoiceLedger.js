@@ -38,11 +38,20 @@ function invoiceLedgerHandlers(db, { now = () => Date.now() } = {}) {
         if (!invoice.get('issuedSnapshot')) fail('failed-precondition', 'No issued invoice is available.');
         const rows = await db.collection('rlFinancialLedger').where('invoiceId', '==', invoice.id).limit(200).get();
         const portal = request.auth.token.portal === true;
+        const companyId = invoice.get('companyId') || null;
+        const names = new Map();
+        if (!portal && companyId) {
+          const [company, members] = await Promise.all([db.collection('companies').doc(companyId).get(), db.collection('teamMembers').where('companyId', '==', companyId).get()]);
+          if (company.exists && company.get('ownerId')) names.set(company.get('ownerId'), company.get('ownerName') || null);
+          members.docs.forEach(member => {
+            if (member.get('uid')) names.set(member.get('uid'), member.get('name') || member.get('displayName') || null);
+          });
+        }
         return { entries: rows.docs.filter(row => row.get('companyId') === (invoice.get('companyId') || null)).map(row => ({
           id: row.id, kind: row.get('kind'), amountCents: row.get('amountCents'), balanceAfterCents: row.get('balanceAfterCents'),
           recordedAt: auditTime(row.get('recordedAt')),
           paymentDate: row.get('paymentDate') || null,
-          ...(!portal ? { receiptId: row.get('receiptId'), reversesReceiptId: row.get('reversesReceiptId') || null, actorId: row.get('actorId') || null, method: row.get('method') || null, reason: row.get('reason') || null, memo: row.get('memo') || null, reversesKind: row.get('reversesKind') || null } : {}),
+          ...(!portal ? { receiptId: row.get('receiptId'), reversesReceiptId: row.get('reversesReceiptId') || null, actorId: row.get('actorId') || null, actorName: names.get(row.get('actorId')) || 'User unavailable', method: row.get('method') || null, reason: row.get('reason') || null, memo: row.get('memo') || null, reversesKind: row.get('reversesKind') || null } : {}),
         })).sort((a, b) => (Date.parse(b.recordedAt || '') || 0) - (Date.parse(a.recordedAt || '') || 0)), truncated: rows.size === 200 };
       }
       const scope = await requireCapability(db, request, 'invoices.manage');

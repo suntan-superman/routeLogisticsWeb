@@ -20,9 +20,9 @@ before(() => {
 after(() => app && deleteApp(app));
 async function fixture() {
   const id = `financial-v2-${process.pid}-${++sequence}`, uid = `${id}-owner`, managerId = `${id}-manager`, customerId = `${id}-customer`, jobId = `${id}-job`;
-  await db.doc(`companies/${id}`).set({ ownerId: uid, name: 'Synthetic Services LLC', isActive: true, timeZone: 'America/Los_Angeles' });
+  await db.doc(`companies/${id}`).set({ ownerId: uid, ownerName: 'Synthetic Owner', name: 'Synthetic Services LLC', isActive: true, timeZone: 'America/Los_Angeles' });
   await db.doc(`users/${uid}`).set({ email: `${uid}@example.invalid` });
-  await db.doc(`teamMembers/${managerId}`).set({ companyId: id, uid: managerId, role: 'manager', status: 'active', email: `${managerId}@example.invalid` });
+  await db.doc(`teamMembers/${managerId}`).set({ companyId: id, uid: managerId, name: 'Synthetic Manager', role: 'manager', status: 'active', email: `${managerId}@example.invalid` });
   await db.doc(`customers/${customerId}`).set({ companyId: id, userId: uid, name: 'Synthetic Customer', email: `${customerId}@example.invalid`, address: '100 Example Street', isActive: true });
   await db.doc(`jobs/${jobId}`).set({ companyId: id, userId: uid, customerId, customerName: 'Synthetic Customer', serviceType: 'Synthetic service',
     date: '2026-11-20', status: 'completed', totalCost: 100, completedAt: new Date('2026-11-20T18:00:00Z'), updatedAt: '2026-11-20T18:00:00Z' });
@@ -94,6 +94,8 @@ test('ledger supports split payments, credits, reversal, retry protection, and o
   assert.match(activity.entries[0].recordedAt, /^\d{4}-\d{2}-\d{2}T/);
   assert.equal(activity.entries[0].paymentDate, '2026-11-20');
   assert.equal(activity.entries[0].memo, 'Synthetic check reference');
+  assert.equal(activity.entries[0].actorName, 'Synthetic Manager');
+  assert.equal(activity.entries[0].method, 'check');
   await assert.rejects(f.ledger({ ...payload, allocations: [{ invoiceId: first.invoiceId, amountCents: 4000 }] }, 'manager'), { code: 'already-exists' });
   await assert.rejects(f.ledger({ action: 'record', operationId: `${f.id}-overpay`, method: 'cash', allocations: [{ invoiceId: first.invoiceId, amountCents: 7001 }] }), { code: 'failed-precondition' });
   const credit = await f.ledger({ action: 'credit', operationId: `${f.id}-credit`, reason: 'Approved service adjustment', allocations: [{ invoiceId: first.invoiceId, amountCents: 7000 }] });
@@ -176,6 +178,8 @@ test('authorized invoice recipient override is delivery-only and survives worker
   assert.deepEqual((await db.doc(`customers/${f.customerId}`).get()).data(),before);
   const status=await handlers.emailInvoice({auth:f.auth('manager'),data:{action:'status',invoiceId:created.invoiceId}});
   assert.equal(status.recipient,saved);assert.equal(status.delivery.recipient,alternate);
+  const repeated=await handlers.emailInvoice({auth:f.auth('manager'),data:{invoiceId:created.invoiceId,expectedRevision:invoice.revision,expectedRecipient:saved,recipientEmail:alternate}});assert.equal(repeated.existing,true);
+  await assert.rejects(handlers.emailInvoice({auth:f.auth('manager'),data:{invoiceId:created.invoiceId,expectedRevision:invoice.revision,expectedRecipient:saved,recipientEmail:`second-${f.customerId}@example.invalid`}}),{code:'failed-precondition'});
   const id=invoiceMailId(created.invoiceId,Math.floor(Date.now()/86400_000),alternate);
   const recipients=[];
   await deliverMail(db,db.doc(`rlMail/${id}`),{sendMail:async message=>{recipients.push(message.to);return {accepted:[message.to]};}},'notifications@example.invalid');

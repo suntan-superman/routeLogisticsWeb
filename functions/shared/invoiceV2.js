@@ -32,6 +32,7 @@ function publicSnapshot(invoice, company = {}) {
     },
     customer: { name: safe(invoice.customerName), email: safe(invoice.customerEmail), billingAddress: safe(invoice.billingAddress || invoice.customerAddress) },
     propertyAddress: safe(invoice.billingSource?.serviceProperty?.address || invoice.customerAddress),
+    ...(invoice.billingSource?.kind === 'approved-estimate' && safe(invoice.sourceEstimateNumber) && Number.isInteger(invoice.billingSource?.estimateVersion) ? { sourceEstimate: { number: safe(invoice.sourceEstimateNumber), version: invoice.billingSource.estimateVersion } } : {}),
     issueDate: invoice.issueDate, dueDate: invoice.dueDate,
     lineItems: invoice.lineItems.map(line => ({ description: safe(line.description), quantity: line.quantity, unitPriceCents: line.unitPriceCents, discountCents: line.discountCents || 0, amountCents: line.amountCents })),
     grossSubtotalCents: invoice.grossSubtotalCents ?? invoice.subtotalCents, discountCents: invoice.discountCents || 0,

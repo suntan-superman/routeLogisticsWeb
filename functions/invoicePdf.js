@@ -66,6 +66,7 @@ async function buildInvoicePdf(snapshot, { preview = false, photoProvider = null
   y -= 16;
   line(preview ? 'INVOICE PREVIEW — NOT ISSUED' : 'INVOICE', { size: 18, bold: true, color: green });
   line(`Number: ${snapshot.invoiceNumber || 'Assigned when issued'}`);
+  if (snapshot.sourceEstimate?.number && Number.isInteger(snapshot.sourceEstimate.version)) line(`Based on estimate ${snapshot.sourceEstimate.number} · Version ${snapshot.sourceEstimate.version}`);
   line(`${preview ? 'Proposed issue date' : 'Issued'}: ${documentDate(snapshot.issueDate)}    Due: ${documentDate(snapshot.dueDate)}`);
   y -= 12;
   line('BILL TO', { bold: true, color: green });

@@ -45,6 +45,10 @@ async function queueInvoiceEmail(db, id, { reminder = false, appUrl, authorize =
     const trackedRef = !reminder && invoice.invoiceEmailLastMailId ? db.collection('rlMail').doc(documentId(invoice.invoiceEmailLastMailId, 'mail')) : null;
     const [old, legacy, tracked] = await Promise.all([tx.get(mailRef), tx.get(legacyRef), trackedRef ? tx.get(trackedRef) : Promise.resolve(null)]);
     const previous = old.exists ? old : legacy.exists && legacy.get('to') === email ? legacy : null;
+    if (!reminder && tracked?.exists && tracked.get('invoiceSnapshotFingerprint') === invoice.issuedSnapshot.fingerprint && ['queued', 'sending'].includes(tracked.get('status'))) {
+      if (tracked.get('to') !== email) throw new HttpsError('failed-precondition', 'An invoice email is already in progress for a different recipient. Refresh delivery status before changing recipients.');
+      return { queued: true, existing: true, status: tracked.get('status'), recipient: email };
+    }
     if (resendOperationId) {
       if (reminder) throw new HttpsError('invalid-argument', 'Reminders cannot be resent manually.');
       const resendRef = db.collection('rlMail').doc(`invoice_resend_${id}_${hash(resendOperationId).slice(0, 24)}`);

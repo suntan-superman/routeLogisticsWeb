@@ -33,7 +33,7 @@ End Shift clears durable tracking consent before any network request and now mar
 | Expo dependency check | Passed |
 | Separate iOS and Android JavaScript exports | Passed |
 | Android release APK | `assembleRelease` passed; package `com.workside.routelogistics`, 1.0.4 code 11 |
-| GitHub CI | Pending commit and push |
+| GitHub CI | [Run 51189272879](https://github.com/suntan-superman/routeLogisticsWeb/actions/runs/51189272879) passed on application commit `593866b3be7d4878db4ac336d026e6e18ac91d98`: mobile, web, browser smoke, Functions, Firestore rules and e2e. Browser-full was skipped by the existing workflow. |
 | Physical iOS and Android acceptance | Pending owner installation and testing |
 
 The focused test starts a shift online, persists it, constructs a fresh application instance from the saved device record, blocks token/network status calls, verifies **On Duty · Offline** and a working duty guard, then checks that an authoritative off-duty response replaces it. Negative cases reject missing, ended, foreign-user, foreign-tenant, expired-authorization, signed-out and permission-revoked state. Existing offline queue and server tests cover original evidence timestamps, duplicate prevention and stale assignment rejection; this release does not alter those modules.

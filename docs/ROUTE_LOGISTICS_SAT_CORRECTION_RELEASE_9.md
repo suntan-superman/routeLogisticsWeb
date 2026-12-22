@@ -26,7 +26,7 @@ The change is in shared mobile media and queue code, so both next physical build
 | Full mobile regression suite | 493/493 passed |
 | iOS and Android JavaScript exports | Passed |
 | Android release APK | `assembleRelease` passed; 1.0.4 code 12 |
-| GitHub CI | Pending |
+| GitHub CI | [Run 51197590932](https://github.com/suntan-superman/routeLogisticsWeb/actions/runs/51197590932) passed on application commit `bfd507b3476d5401ea4b802c9686fabdfc5a5d2a`: mobile, web, browser smoke, Functions, Firestore rules and e2e. Browser-full was skipped by the existing workflow. |
 | Physical owner acceptance | Pending |
 
 The focused suite covers restart, container relocation, historical absolute URI recovery, missing media, interrupted upload retry, stable upload ID, dependent completion, unrelated work, and historical error presentation. Existing tests cover assignment conflict retention and offline shift restoration.

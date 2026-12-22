@@ -1,6 +1,6 @@
 # Route Logistics — SAT Correction Release 5
 
-**Date:** December 21, 2026. **Scope:** Targeted estimate, invoice, history, Quick Start, and test corrections. **Starting application baseline:** `07dc738e616b79e07239c3491742fe840913b87b`, Netlify `6b2998127e8c22d29d0c5d78`. The later Release 4 documentation commit is preserved. No demonstration or financial records were changed during development.
+**Date:** December 21, 2026. **Scope:** Targeted estimate, invoice, history, Quick Start, and test corrections. **Starting application baseline:** `07dc738e616b79e07239c3491742fe840913b87b`, Netlify `6b2998127e8c22d29d0c5d78`. **Release 5 application commit:** `0ad26ab8a233752265fb6b2fe911f30186a2d642`. The later Release 4 documentation commit is preserved. No demonstration or financial records were changed during development.
 
 ## Executive summary and findings
 
@@ -39,10 +39,12 @@ The invoice ledger's underlying actor IDs, amounts, timestamps, reversal relatio
 | Focused estimate and financial emulator | PASS — 31 tests against final source. |
 | Pricing layout browser test | PASS at 1366 × 768 and 1920 × 1080, 100% zoom. |
 | Browser smoke | PASS — 21 Chromium cases. |
-| Full CI | Pending pushed-commit verification. |
-| Production web and Functions | Pending deployment. |
+| Full CI | PASS — [run 50940240650](https://github.com/suntan-superman/routeLogisticsWeb/actions/runs/50940240650) for application commit `0ad26ab`; web, mobile, browser smoke, Functions, rules, and end-to-end jobs succeeded. The optional full browser job was skipped by workflow configuration. |
+| Production web | PASS — Netlify `6b29cb5387582ef9b2290b45` published Release 5 commit; `/`, `/jobs`, `/estimates`, and `/invoices` returned HTTP 200. |
+| Production Functions | PASS — `rlEstimate` `rlestimate-00025-sic`; `rlEstimateApproval` `rlestimateapproval-00012-xay`; `rlManageInvoice` `rlmanageinvoice-00007-yes`; `rlInvoiceLedger` `rlinvoiceledger-00004-mok`; `emailInvoice` `emailinvoice-00023-yay`; `rlInvoicePdf` `rlinvoicepdf-00006-hel`; `rlDeliverEmail` `rldeliveremail-00026-zih`. Each receives 100% traffic. |
+| Production authorization smoke | PASS — unauthenticated requests to estimate, ledger, invoice email, and invoice PDF callables returned HTTP 401. |
 
-No automated validation sends customer email or mutates production financial records. A controlled owner delivery check is still needed to verify recipient preservation and inbox receipt end to end.
+The production mail queue held zero queued and zero sending messages before the worker update. No automated validation sends customer email or mutates production financial records. A controlled owner delivery check is still needed to verify recipient preservation and inbox receipt end to end. No rules, indexes, other Functions, web configuration, or native binaries were deployed.
 
 ## Focused owner regression checklist
 
@@ -61,4 +63,4 @@ The owner has accepted the principal Release 4 estimate, conversion, invoice, le
 
 ## Rollback references
 
-Web: previous published Netlify deployment `6b2998127e8c22d29d0c5d78` and application commit `07dc738e616b79e07239c3491742fe840913b87b`. Previous relevant Function revisions are `rlestimate-00024-rup`, `rlinvoiceledger-00003-loh`, `emailinvoice-00022-siz`, `rlinvoicepdf-00005-qop`, and `rldeliveremail-00025-zil`. Roll back only affected Functions if required. Approval evidence created after this release is authoritative history and should not be deleted by a code rollback.
+Web: previous published Netlify deployment `6b2998127e8c22d29d0c5d78` and application commit `07dc738e616b79e07239c3491742fe840913b87b`. Previous relevant Function revisions are `rlestimate-00024-rup`, `rlestimateapproval-00011-nep`, `rlmanageinvoice-00006-luq`, `rlinvoiceledger-00003-loh`, `emailinvoice-00022-siz`, `rlinvoicepdf-00005-qop`, and `rldeliveremail-00025-zil`. Roll back only affected Functions if required. Approval evidence created after this release is authoritative history and should not be deleted by a code rollback.

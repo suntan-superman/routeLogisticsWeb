@@ -51,9 +51,10 @@ test('technician sees shared job instructions and a separate work log while priv
   await assert.rejects(work.read(request('technician', { resource: 'customers' })), { code: 'invalid-argument' });
   assert.equal((await work.read(request('technician', { resource: 'customers', jobId: 'access-job' }))).customer.name, 'Customer');
 });
-test('manager gets invoice balances but no private job history or company accounting fields', async () => {
+test('manager gets authorized job history and invoice balances without private accounting fields', async () => {
   const result = await work.read(request('manager', { resource: 'jobs', id: 'access-job' }));
-  assert.equal(result.job.totalCost, 150); assert.equal(result.job.invoiceBalance, 99); assert.equal(result.job.revisions, undefined); assert.equal(result.customer.totalSpent, undefined);
+  assert.equal(result.job.totalCost, 150); assert.equal(result.job.invoiceBalance, 99); assert.equal(result.job.revisions.length, 1); assert.equal(result.job.revisions[0].price, undefined); assert.equal(result.customer.totalSpent, undefined);
+  assert.equal((await work.read(request('manager', { resource: 'jobs' }))).jobs.find(job => job.id === 'access-job').revisions, undefined);
   const company = (await work.read(request('manager', { resource: 'company' }))).company;
   assert.equal(company.bankAccount, undefined); assert.equal(company.services[0].price, 150); assert.equal(company.services[0].qbId, undefined);
   assert.equal((await work.read(request('technician', { resource: 'company' }))).company.services[0], 'Service');

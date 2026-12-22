@@ -69,9 +69,10 @@ test('sign-out and account changes cannot receive a late snapshot from the previ
 });
 test('offline restoration requires exactly the same UID, company, membership and role', async () => {
   const f = fixture(); await f.syncTenancy(); f.online(false); await f.syncTenancy();
-  const saved = { id: 'tech', companyId: 'acme', role: 'technician', membershipId: 'member', workspace: { status: 'company' } };
+  const saved = { id: 'tech', emailVerified: true, companyId: 'acme', role: 'technician', membershipId: 'member', workspace: { status: 'company' }, lastAuthoritativeAt: Date.now() };
   f.restoreOfflineWorkspace(saved, f.user); assert.equal(f.getPermissions().canAccess, true);
   assert.throws(() => f.restoreOfflineWorkspace({ ...saved, role: 'admin' }, f.user));
   assert.throws(() => f.restoreOfflineWorkspace({ ...saved, id: 'other' }, f.user));
   assert.throws(() => f.restoreOfflineWorkspace(saved, { uid: 'other' }));
+  assert.throws(() => f.restoreOfflineWorkspace({ ...saved, lastAuthoritativeAt: Date.now() - 25 * 3600000 }, f.user), /expired after 24 hours/);
 });

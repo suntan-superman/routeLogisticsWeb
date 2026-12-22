@@ -13,6 +13,17 @@ test('manager financial access does not expose unrelated private job notes', () 
   const manager = projectJob('test-job', data, 'manager'); assert.equal(manager.dispatchNotes, data.notes); assert.equal(manager.notes, data.notes); assert.equal(manager.totalCost, 150); assert.equal(manager.invoiceBalance, 80); assert.equal(manager.privateNotes, undefined); assert.equal(manager.billingNotes, undefined);
   for (const role of ['owner', 'admin']) { const view = projectJob('test-job', data, role); assert.equal(view.dispatchNotes, data.notes); assert.equal(view.invoiceBalance, 80); }
 });
+test('job detail grants scoped operational revisions to a manager but not to a technician or list projection', () => {
+  const data = { companyId: 'company', isModified: true, revisions: [{ at: '2026-12-22T17:40:00Z', by: 'Demo Manager', reason: 'Customer requested change', changes: [
+    { field: 'date', from: '2026-12-24', to: '2026-12-23' }, { field: 'assignedTo', from: 'priya', to: 'marcus' }, { field: 'privateNotes', from: 'SECRET', to: 'SECRET' },
+  ] }] };
+  const detail = projectJob('job', data, 'manager', { includeHistory: true });
+  assert.equal(detail.isModified, true); assert.equal(detail.revisions.length, 1);
+  assert.deepEqual(detail.revisions[0].changes.map(row => row.field), ['date', 'assignedTo']);
+  assert.equal(JSON.stringify(detail).includes('SECRET'), false);
+  assert.equal(projectJob('job', data, 'manager').revisions, undefined);
+  assert.equal(projectJob('job', data, 'technician', { includeHistory: true }).revisions, undefined);
+});
 test('missing or nonscalar dispatch notes do not fall back to customer/private/work notes', () => {
   for (const notes of [undefined, null, false, 42, { privateFinancialNotes: 'PRIVATE' }]) {
     const view = projectJob('test-job', { notes, workNotes: 'Work log', privateNotes: 'PRIVATE', customerNotes: 'PRIVATE' }, 'technician');

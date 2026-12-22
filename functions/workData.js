@@ -41,7 +41,7 @@ function coordinates(data) {
   const lng = data.longitude ?? data.location?.longitude ?? data.location?.lng;
   return typeof lat === 'number' && typeof lng === 'number' && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { latitude: lat, longitude: lng } : {};
 }
-function projectJob(id, data, role) {
+function projectJob(id, data, role, { includeHistory = false } = {}) {
   data = { ...data, ...(servicePropertySite(data) || {}) };
   // JobForm's Notes are shared dispatch instructions (gate codes, pets, access).
   // Keep the editable technician work log separate; legacy mobile clients still
@@ -51,7 +51,15 @@ function projectJob(id, data, role) {
   if (role === 'owner' || role === 'admin') return { ...data, ...operational, dispatchNotes, id, updatedAt: version(data.updatedAt) };
   const property = data.serviceProperty && typeof data.serviceProperty === 'object' ? { serviceProperty: pick(data.serviceProperty, ['address', 'formattedAddress', 'postalCode', 'latitude', 'longitude', 'validated', 'source', 'unit', 'label', 'propertyId', 'accessInstructions']) } : {};
   const area = hasCapability(role, 'jobs.schedule') && data.serviceAreaEligibility ? { serviceAreaEligibility: pick(data.serviceAreaEligibility, ['status', 'settingsRevision', 'serviceCategory', 'purpose', 'checkedAt', 'exceptionId', 'continuedFromServicePlan']) } : {};
-  return { id, ...pick(data, JOB_FIELDS), ...operational, dispatchNotes, ...coordinates(data), ...property, ...area,
+  const history = includeHistory && hasCapability(role, 'jobs.schedule') ? {
+    isModified: data.isModified === true,
+    revisions: (Array.isArray(data.revisions) ? data.revisions : []).slice(-100).map(revision => ({
+      at: version(revision.at), by: String(revision.by || '').slice(0, 200), reason: String(revision.reason || '').slice(0, 1000),
+      changes: (Array.isArray(revision.changes) ? revision.changes : []).filter(change => [...JOB_FIELDS, ...PRICING_FIELDS, 'serviceTemplateSelection'].includes(change.field))
+        .map(change => ({ field: change.field, from: change.from ?? null, to: change.to ?? null })),
+    })),
+  } : {};
+  return { id, ...pick(data, JOB_FIELDS), ...operational, ...history, dispatchNotes, ...coordinates(data), ...property, ...area,
     ...(hasCapability(role, 'jobs.schedule') && data.serviceTemplateSelection ? { serviceTemplateSelection: data.serviceTemplateSelection } : {}),
     ...(hasCapability(role, 'jobs.pricing') ? pick(data, [...PRICING_FIELDS, 'invoiceBalance']) : { notes: typeof data.workNotes === 'string' ? data.workNotes : '' }) };
 }
@@ -148,7 +156,7 @@ function workDataHandlers(db, config = {}) {
           if (!ownJob(job.data())) throw new HttpsError('permission-denied', 'This job is not assigned to you.');
           const customer = job.get('customerId') ? await db.doc(`customers/${documentId(job.get('customerId'))}`).get() : null;
           const sameCustomer = customer?.exists && (scope.companyId ? customer.get('companyId') === scope.companyId : !customer.get('companyId') && customer.get('userId') === scope.uid);
-          return { job: projectJob(job.id, personalIdentity(withCustomerLocation({ id: job.id, ...job.data() }, sameCustomer ? customer.data() : null)), scope.role), customer: sameCustomer ? projectCustomer(customer.id, customer.data(), scope.role) : null };
+          return { job: projectJob(job.id, personalIdentity(withCustomerLocation({ id: job.id, ...job.data() }, sameCustomer ? customer.data() : null)), scope.role, { includeHistory: true }), customer: sameCustomer ? projectCustomer(customer.id, customer.data(), scope.role) : null };
         }
         let query = scoped(db, resource, scope);
         if (scope.role === 'technician') query = query.where('assignedTo', '==', scope.memberId);

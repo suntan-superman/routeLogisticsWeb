@@ -757,6 +757,7 @@ const HomeScreen = ({ navigation, embedded = false, active = true, onInteraction
             <View style={{ flex: 1, gap: 5 }}><Text style={{ color: palette.secondary, fontSize: 12, textTransform: 'uppercase', letterSpacing: 1 }}>{permissions.isTechnician ? 'My Work' : 'Your schedule'}</Text><Text style={{ color: palette.text, fontSize: 23, fontWeight: '700' }}>{isLoadingJobs ? 'Loading…' : jobs.length + (jobs.length === 1 ? ' job' : ' jobs')}</Text></View>
             <GlassButton secondary title="View schedule" icon="calendar-outline" onPress={handleSchedulePress} />
           </View>
+          {work.accessStatus === 'offline' && <Text accessibilityRole="text" style={{ color: palette.secondary, lineHeight: 21 }}>Offline · Showing saved assignments. Changes will sync after workspace access is verified.</Text>}
           {!!jobsError && <Text accessibilityRole="alert" style={{ color: palette.danger }}>{jobsError}</Text>}
           {!!customerRead.error && <Text accessibilityRole="alert" style={{ color: palette.danger }}>Customers could not refresh. {customerRead.error.message}</Text>}
           {!isLoadingJobs && !jobsError && !jobs.length && <Text style={{ color: palette.secondary, lineHeight: 22 }}>{permissions.isTechnician ? 'No jobs assigned for this period. Your manager assigns your work.' : 'No jobs scheduled for this period.'}</Text>}

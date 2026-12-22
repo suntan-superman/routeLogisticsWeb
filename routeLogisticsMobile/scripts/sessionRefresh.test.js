@@ -8,14 +8,14 @@ const { create, act } = require('react-test-renderer');
 const babel = require('@babel/core');
 global.IS_REACT_ACT_ENVIRONMENT = true;
 const root = path.resolve(__dirname, '..');
-function fixture() {
+function fixture(existingStorage = null) {
   let token = { companyId: 'acme', membershipId: 'member', role: 'technician' };
   let server = async () => ({ claims: { ...token }, workspace: { status: 'company' } });
-  let companyFailure = null, syncCalls = 0, reloads = 0, authListener, offline = false, cleanupUid = null, cleanupError = null, cleanupCalls = 0;
-  const modules = new Map(), storage = new Map([['rl-offline-v1:project:tech:acme:technician:member:queue', '[{"id":"saved-work"}]'], ['local-photo', 'file:///documents/keep-photo.jpg']]);
+  let companyFailure = null, syncCalls = 0, reloads = 0, authListener, networkListener, offline = false, cleanupUid = null, cleanupError = null, cleanupCalls = 0;
+  const modules = new Map(), storage = existingStorage || new Map([['rl-offline-v1:project:tech:acme:technician:member:queue', '[{"id":"saved-work"}]'], ['local-photo', 'file:///documents/keep-photo.jpg']]);
   const purges = [], app = { currentState: 'active', addEventListener: () => ({ remove() {} }) };
   const user = { uid: 'tech', email: 'luis@example.test', displayName: 'Luis', emailVerified: true,
-    reload: async () => { reloads++; }, getIdToken: async () => 'not-a-real-token', getIdTokenResult: async () => ({ claims: { ...token } }) };
+    reload: async () => { reloads++; }, getIdToken: async () => 'not-a-real-token', getIdTokenResult: async () => { if (offline) throw Object.assign(new Error('No network for token refresh.'), { code: 'auth/network-request-failed' }); return { claims: { ...token } }; } };
   const auth = { currentUser: user };
   function load(relative) {
     const filename = path.resolve(root, relative);
@@ -25,7 +25,7 @@ function fixture() {
     const mockRequire = name => {
       if (name === 'react-native') return { AppState: app };
       if (name === 'expo-secure-store') return { deleteItemAsync: async () => {} };
-      if (name === '@react-native-community/netinfo') return { fetch: async () => ({ isConnected: !offline, isInternetReachable: !offline }) };
+      if (name === '@react-native-community/netinfo') return { fetch: async () => ({ isConnected: !offline, isInternetReachable: !offline }), addEventListener: listener => { networkListener = listener; return () => { networkListener = null; }; } };
       if (name === '@react-native-async-storage/async-storage') return { getItem: async key => storage.get(key) || null, setItem: async (key, value) => storage.set(key, value), multiRemove: async keys => keys.forEach(key => storage.delete(key)) };
       if (name === '../services/offline') return { isOffline: async () => offline, purgeLegacyReadCaches: async () => {}, purgeOtherRoleCaches: async (...args) => purges.push(args), offlineScope: () => { const claims = load('services/tenancy.js').getClaims(); return `scope:${claims?.role || 'none'}:${claims?.membershipId || ''}`; } };
       if (name === 'firebase/auth') return { onAuthStateChanged: (_auth, callback) => { authListener = callback; return () => { authListener = null; }; } };
@@ -53,7 +53,7 @@ function fixture() {
     async mount() { await act(async () => { tree = create(React.createElement(session.AuthProvider, null, React.createElement(Probe))); }); await act(async () => authListener(user)); return value; },
     async unmount() { await act(async () => tree.unmount()); }, current: () => value,
     server: handler => { server = handler; }, token: next => { token = next; }, companyFailure: error => { companyFailure = error; },
-    syncCalls: () => syncCalls, reloads: () => reloads, offline: value => { offline = value; }, cleanup: (uid, error) => { cleanupUid = uid; cleanupError = error; }, cleanupCalls: () => cleanupCalls };
+    syncCalls: () => syncCalls, reloads: () => reloads, offline: value => { offline = value; }, network: async value => { offline = !value; await act(async () => { networkListener?.({ isConnected: value, isInternetReachable: value }); }); }, cleanup: (uid, error) => { cleanupUid = uid; cleanupError = error; }, cleanupCalls: () => cleanupCalls };
 }
 const settle = () => act(async () => { await new Promise(resolve => setImmediate(resolve)); });
 test('foreground hydration is deduplicated and a temporary validation failure keeps the mounted session without a revoked status', async () => {
@@ -74,6 +74,28 @@ test('foreground hydration is deduplicated and a temporary validation failure ke
   assert.equal(f.storage.get('local-photo'), 'file:///documents/keep-photo.jpg');
   assert.ok([...f.storage.keys()].some(key => key.endsWith(':queue')));
   await f.unmount();
+});
+test('authenticated same-account workspace restores after an offline process restart without a token request', async () => {
+  const first = fixture(); await first.mount();
+  const saved = JSON.parse(first.storage.get('rl-session-v3:tech'));
+  assert.ok(saved.lastAuthoritativeAt > 0);
+  await first.unmount();
+  const restarted = fixture(first.storage); restarted.offline(true); await restarted.mount();
+  assert.equal(restarted.current().accessStatus, 'offline');
+  assert.equal(restarted.current().permissions.canAccess, true);
+  assert.equal(restarted.current().user.companyId, 'acme');
+  assert.equal(restarted.syncCalls(), 0);
+  assert.equal(restarted.storage.get('local-photo'), 'file:///documents/keep-photo.jpg');
+  assert.ok([...restarted.storage.keys()].some(key => key.endsWith(':queue')));
+  await restarted.network(true);
+  assert.equal(restarted.current().accessStatus, 'ready');
+  assert.equal(restarted.syncCalls(), 1);
+  await act(async () => { await restarted.current().signOut(); });
+  assert.equal(restarted.storage.has('rl-session-v3:tech'), false);
+  await restarted.unmount();
+  const signedOut = fixture(restarted.storage); signedOut.offline(true); await signedOut.mount();
+  assert.equal(signedOut.current().permissions.canAccess, false);
+  await signedOut.unmount();
 });
 test('a stalled workspace request releases Retry and ignores its late response', async () => {
   const f = fixture(); await f.mount();

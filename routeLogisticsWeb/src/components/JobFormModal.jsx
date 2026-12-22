@@ -23,6 +23,7 @@ import { callWorkspace } from '../services/workspaceApi';
 import { useWorkspaceQuery } from '../hooks/useWorkspaceQuery';
 import { isPastAppointment } from '../utils/dispatch';
 import { formatDuration } from '../utils/presentation';
+import { appointmentDefault } from '../utils/appointmentDefault';
 
 const todayStr = () => {
   const d = new Date();
@@ -35,7 +36,7 @@ const input =
 const label = 'block text-sm font-medium text-gray-700';
 const jobTabs = [['property', 'Job & Property'], ['schedule', 'Schedule'], ['details', 'Details & Review']];
 
-const emptyForm = (defaults, job) => (job ? {
+const emptyForm = (defaults, job, company) => (job ? {
   customerId: job.customerId || '',
   appointmentKind: ['service', 'estimate_visit'].includes(job.appointmentKind) ? job.appointmentKind : '',
   estimateOutcome: job.estimateOutcome || 'estimate_pending',
@@ -59,8 +60,7 @@ const emptyForm = (defaults, job) => (job ? {
   servicePropertyId: '',
   serviceType: '',
   serviceTemplateChoice: '',
-  date: todayStr(),
-  time: '09:00',
+  ...appointmentDefault(company),
   estimatedDuration: '1',
   assignedTo: '',
   address: '',
@@ -82,11 +82,16 @@ const JobFormModal = ({ customers, defaults, job: initialJob, onClose, onCreated
   // A saved create becomes an edit of that exact record if its warning stays open.
   const [job, setPersistedJob] = useState(initialJob || null);
   const [savedWarning, setSavedWarning] = useState('');
+  const [availability, setAvailability] = useState(null);
+  const reportAvailability = useCallback(next => setAvailability(previous => {
+    if (previous?.fingerprint === next.fingerprint && previous.available === false && next.checking && next.available == null) return previous;
+    return previous?.fingerprint === next.fingerprint && previous?.available === next.available && previous?.checking === next.checking ? previous : next;
+  }), []);
   const warningPanel = useRef(null), propertyPanel = useRef(null), bodyScroll = useRef(null);
   const [activeTab, setActiveTab] = useState('property'), [formError, setFormError] = useState('');
   const isEdit = !!job;
   const initialCustomer = !job && customers.find(customer => customer.id === defaults?.customerId);
-  const [form, setForm] = useState(() => emptyForm(defaults, job));
+  const [form, setForm] = useState(() => emptyForm(defaults, job, company));
   const templateCatalog = useWorkspaceQuery(['service-forms', 'catalog'], () => callWorkspace('rlServiceForms', { action: 'catalog' }), { enabled: !!company?.id && !!can?.('jobs.schedule') });
   const existingServiceForm = useWorkspaceQuery(['service-forms', 'job', job?.id], () => callWorkspace('rlServiceForms', { action: 'read', jobId: job.id }), { enabled: !!company?.id && !!job?.id && !job.serviceTemplateSelection && !!can?.('jobs.schedule') });
   const availableTemplates = useMemo(() => templateCatalog.data?.templates || [], [templateCatalog.data?.templates]);
@@ -115,7 +120,7 @@ const JobFormModal = ({ customers, defaults, job: initialJob, onClose, onCreated
   const allowedWeekdays = useMemo(() => recurrence && (recurrence.frequency === 'weekly' || recurrence.monthlyMode === 'weekday') ? [recurrence.weekday] : undefined, [recurrence]);
   const allowAlternative = useCallback(slot => isDateOnAppointmentRecurrence(recurrence, slot.date), [recurrence]);
   const repeatSnapshot = JSON.stringify(repeatSelection ? { ...repeatSelection, assignmentFallback } : null);
-  const [savedForm,setSavedForm] = useState(()=>formSnapshot(emptyForm(defaults,job)));
+  const [savedForm,setSavedForm] = useState(()=>formSnapshot(emptyForm(defaults,job,company)));
   const selectedCustomer = customers.find(customer => customer.id === form.customerId);
   const selectedCustomerAddress = customerAddress(selectedCustomer);
   const currentAddress = company?.id ? property.address : form.address;
@@ -218,6 +223,8 @@ const JobFormModal = ({ customers, defaults, job: initialJob, onClose, onCreated
   const scheduleChanged = isEdit && (form.assignedTo !== (job.assignedTo || '') || form.date !== job.date || form.time !== job.time || Number(form.estimatedDuration) !== Number(job.estimatedDuration ?? job.duration ?? 1));
   const startedWorkReassignment = isEdit && job.status === 'in-progress' && form.assignedTo !== (job.assignedTo || '');
   const isPast = (!isEdit || scheduleChanged) && isPastAppointment(form.date, form.time, company?.timeZone);
+  const currentAvailability = schedulingFingerprint({ companyId: company?.id, memberId: form.assignedTo, date: form.date, time: form.time, estimatedDuration: form.estimatedDuration, jobId: job?.id, serviceCategory: property.serviceCategory, serviceType: form.serviceType });
+  const confirmedConflict = !!form.assignedTo && availability?.fingerprint === currentAvailability && availability.available === false;
 
   const pickCustomer = (id) => {
     if(savingRef.current)return;
@@ -405,7 +412,7 @@ const JobFormModal = ({ customers, defaults, job: initialJob, onClose, onCreated
               <TimeSelect label="Start time" value={form.time} disabled={saving} onChange={value => set('time', value)} />
               <label className={label}>Duration (hrs)<input aria-label="Duration (hrs)" type="number" min="0.25" step="0.25" value={form.estimatedDuration} disabled={saving} onChange={event => set('estimatedDuration', event.target.value)} className={input} /></label>
             </div>
-            <TechnicianAvailability companyId={company?.id} memberId={form.assignedTo} memberName={job?.assignedToName} date={form.date} time={form.time} estimatedDuration={form.estimatedDuration} jobId={job?.id} serviceCategory={property.serviceCategory} serviceType={form.serviceType} disabled={saving} allowedWeekdays={allowedWeekdays} isAlternativeAllowed={allowAlternative} schedulingError={schedulingError} onMemberChange={(value, name) => { set('assignedTo', value); setSelectedTechnicianName(name || ''); }} onMemberResolved={name => { setSelectedTechnicianName(name); if (job?.assignedTo === form.assignedTo) originalTechnicianName.current = name; }} onSelectAlternative={slot => { if (savingRef.current) return; setForm(previous => ({ ...previous, date: slot.date, time: slot.time })); setSchedulingError(null); }} />
+            <TechnicianAvailability companyId={company?.id} memberId={form.assignedTo} memberName={job?.assignedToName} date={form.date} time={form.time} estimatedDuration={form.estimatedDuration} jobId={job?.id} serviceCategory={property.serviceCategory} serviceType={form.serviceType} disabled={saving} allowedWeekdays={allowedWeekdays} isAlternativeAllowed={allowAlternative} schedulingError={schedulingError} onAvailabilityChange={reportAvailability} onMemberChange={(value, name) => { set('assignedTo', value); setSelectedTechnicianName(name || ''); }} onMemberResolved={name => { setSelectedTechnicianName(name); if (job?.assignedTo === form.assignedTo) originalTechnicianName.current = name; }} onSelectAlternative={slot => { if (savingRef.current) return; setForm(previous => ({ ...previous, date: slot.date, time: slot.time })); setSchedulingError(null); }} />
             {!isEdit && !estimateVisit && <AppointmentRepeatOptions value={repeatSelection} onChange={value => { if (!savingRef.current) { setRepeatSelection(value); setSchedulingError(null); } }} date={form.date} assignmentFallback={assignmentFallback} onFallbackChange={setAssignmentFallback} disabled={saving} company={!!company?.id} />}
             {isEdit && job?.servicePlanId && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Changes to this appointment do not change its recurring service plan or other visits.</p>}
           </div>
@@ -486,6 +493,7 @@ const JobFormModal = ({ customers, defaults, job: initialJob, onClose, onCreated
         <div className="shrink-0 space-y-2 border-t border-gray-200 bg-gray-50 px-4 py-3 sm:px-6">
         {formError && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">{formError}</p>}
         {isPast && <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-2 text-sm text-amber-950">This appointment time has passed in the company time zone. Saving requires explicit confirmation.</p>}
+        {confirmedConflict && <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-2 text-sm text-amber-950">This appointment conflicts with the technician’s schedule. Change the time or technician in Schedule before saving. You can still review every section.</p>}
 
         <div className="space-y-2">
           {savedWarning && <section ref={warningPanel} tabIndex={-1} role="status" aria-label="Saved job address warning" className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950 focus:outline-none focus:ring-2 focus:ring-amber-400">
@@ -502,7 +510,7 @@ const JobFormModal = ({ customers, defaults, job: initialJob, onClose, onCreated
             {savedWarning ? 'Done' : 'Cancel'}
           </button>
           <button
-            type="submit" disabled={saving || !canSubmit || !!company?.id && (!isEdit || locationChanged) && !serviceAreaPolicy}
+            type="submit" disabled={saving || !canSubmit || confirmedConflict || !!company?.id && (!isEdit || locationChanged) && !serviceAreaPolicy}
             className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700 disabled:opacity-50"
           >
             {saving ? 'Saving…' : isEdit ? 'Save Changes' : compactInquirySchedule ? 'Schedule Estimate Visit' : 'Schedule Job'}

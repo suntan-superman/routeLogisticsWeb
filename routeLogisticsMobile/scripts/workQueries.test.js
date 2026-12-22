@@ -117,6 +117,19 @@ test('work polls every thirty seconds only while the app is foregrounded and onl
   await tick(t, 90_000); assert.equal(jobRequests.length, finalCount);
 });
 
+test('an offline process restart hydrates previously authorized assignments from the scoped device cache', async t => {
+  await mount(t, { route: false });
+  assert.equal(observedJobs.jobs[0].customerName, 'Assigned customer');
+  const networkReads = jobRequests.length;
+  await act(async () => { tree.unmount(); tree = null; });
+  connected = false;
+  currentAuth = { ...currentAuth, accessStatus: 'offline' };
+  await mount(t, { route: false });
+  assert.equal(observedJobs.accessStatus, 'offline');
+  assert.equal(observedJobs.jobs[0].customerName, 'Assigned customer');
+  assert.equal(jobRequests.length, networkReads + 1);
+});
+
 test('scope changes clear the previous cache and ignore late responses from the previous account', async t => {
   let resolveOld;
   jobsLoader = () => new Promise(resolve => { resolveOld = resolve; });

@@ -35,7 +35,7 @@ function saveWork(change) {
   return trackWrite(uid, task);
 }
 export const offlineVersion = (v) => v instanceof Date ? v.toISOString() : v?.toDate ? v.toDate().toISOString() : v?.seconds != null ? new Date(v.seconds * 1000 + (v.nanoseconds || 0) / 1e6).toISOString() : v || null;
-export const isOffline = async () => { const net = await NetInfo.fetch(); return net.isConnected === false || net.isInternetReachable === false; };
+export const isOffline = async () => { const net = await NetInfo.fetch(); return net.isConnected !== true || net.isInternetReachable !== true; };
 export function offlineScope() {
   requireWorkspace();
   const claims = getClaims();

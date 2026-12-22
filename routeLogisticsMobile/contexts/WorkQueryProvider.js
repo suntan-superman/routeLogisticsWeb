@@ -106,7 +106,7 @@ function WorkspaceQueries({ user, canAccess, refreshUser, authStatus, authError,
     });
     const network = NetInfo.addEventListener(state => {
       if (!live.current) return;
-      const connected = state.isConnected !== false && state.isInternetReachable !== false;
+      const connected = state.isConnected === true && state.isInternetReachable === true;
       setOnline(connected); onlineManager.setOnline(connected);
     });
     const timer = setInterval(() => { if (AppState.currentState === 'active') setDay(localDay()); }, 60_000);

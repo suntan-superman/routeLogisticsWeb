@@ -827,8 +827,13 @@ test('PW-OPS-15 scheduling assigns a technician and a conflicting visit offers q
   await chooseTechnician(second);
   const availability = second.getByRole('region', { name: 'Technician availability', exact: true });
   await expect(availability.getByText('This appointment needs another time or technician', { exact: true })).toBeVisible();
-  await second.getByRole('button', { name: 'Schedule Job', exact: true }).click();
-  await expect(second.getByRole('button', { name: 'Schedule Job', exact: true })).toBeEnabled();
+  await expect(second.getByRole('button', { name: 'Schedule Job', exact: true })).toBeDisabled();
+  await second.getByRole('tab', { name: 'Job & Property', exact: true }).click();
+  await expect(second.getByRole('tabpanel', { name: 'Job & Property' })).toBeVisible();
+  await second.getByRole('tab', { name: 'Details & Review', exact: true }).click();
+  await expect(second.getByRole('tabpanel', { name: 'Details & Review' })).toBeVisible();
+  await second.getByRole('tab', { name: 'Schedule', exact: true }).click();
+  await expect(second.getByRole('button', { name: 'Schedule Job', exact: true })).toBeDisabled();
   await expect(second).toBeVisible();
   expect((await scenario.list('jobs')).filter(job => job.serviceType === secondService)).toHaveLength(0);
   const alternative = availability.getByRole('group', { name: 'Available alternative times', exact: true }).getByRole('button').first();

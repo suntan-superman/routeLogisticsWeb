@@ -48,3 +48,16 @@ test('Job Details tabs keep work accessible and show authorized property photos 
   expect(await details.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
   await page.screenshot({ path: test.info().outputPath('job-details-after-mobile-dark.png') });
 });
+
+test('manager sees scoped job revisions with actor and reason', async ({ page, scenario }) => {
+  await scenario.seedManagerJobHistory();
+  await signIn(page, scenario.accounts.manager);
+  await page.goto('/jobs');
+  await page.getByRole('button', { name: `View job details for ${scenario.customerName} · ${scenario.jobTitle}`, exact: true }).click();
+  const details = page.getByRole('dialog', { name: 'Job Details', exact: true });
+  await details.getByRole('tab', { name: 'History' }).click();
+  await expect(details.getByText('No job changes recorded.')).toHaveCount(0);
+  await expect(details.getByText('Synthetic manager').first()).toBeVisible();
+  await expect(details.getByText('Customer requested a new day')).toBeVisible();
+  await expect(details.getByText('Coverage change')).toBeVisible();
+});

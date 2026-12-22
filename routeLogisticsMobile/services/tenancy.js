@@ -62,9 +62,17 @@ export function syncTenancy(user = auth.currentUser) {
 }
 
 export function restoreOfflineWorkspace(saved, user) {
-  if (saved.id !== user.uid || user.uid !== sessionUid || saved.companyId !== (claims?.companyId || null) || saved.role !== (claims?.role || null)
-    || saved.membershipId !== (claims?.membershipId || null)) throw new Error('Connect to refresh your current workspace.');
+  const age = Date.now() - Number(saved?.lastAuthoritativeAt);
+  if (Number.isFinite(age) && age > 24 * 60 * 60 * 1000) throw new Error('Offline workspace access expired after 24 hours. Connect to verify your current assignment. Saved work remains on this device.');
+  if (!user?.emailVerified || saved?.emailVerified !== true || saved?.id !== user.uid || saved?.workspace?.status !== 'company'
+    || !workspacePermissions(saved.workspace, saved).canAccess || !Number.isFinite(age) || age < 0
+    || sessionUid && (user.uid !== sessionUid || saved.companyId !== (claims?.companyId || null) || saved.role !== (claims?.role || null)
+      || saved.membershipId !== (claims?.membershipId || null))) throw new Error('Connect to refresh your current workspace.');
+  revision++; pending = null;
+  claims = { companyId: saved.companyId, role: saved.role, membershipId: saved.membershipId };
   workspace = saved.workspace;
+  sessionUid = user.uid;
+  return claims;
 }
 
 export function requireWorkspace(manage = false) {

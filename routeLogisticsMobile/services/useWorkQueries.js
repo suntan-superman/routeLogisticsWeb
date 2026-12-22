@@ -10,7 +10,7 @@ import { personalJobs, personalRouteMember } from './mobileMode';
 const JOB_DETAIL_TIMEOUT_MS = 12_000;
 
 function options(context, enabled) {
-  return { enabled: !!enabled && context.canReadWork && context.active,
+  return { enabled: !!enabled && context.canReadWork && context.active, networkMode: 'always',
     refetchInterval: query => enabled && context.canReadWork && context.active && context.online && !accessError(query.state.error) ? WORK_POLL_MS : false,
     refetchOnWindowFocus: query => !accessError(query.state.error), refetchOnReconnect: query => !accessError(query.state.error),
   };

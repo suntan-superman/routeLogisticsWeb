@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState, useCallback, use
 import { AppState } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import NetInfo from '@react-native-community/netinfo';
 import { isOffline, purgeLegacyReadCaches, purgeOtherRoleCaches, offlineScope } from '../services/offline';
 import { onAuthStateChanged } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
@@ -67,16 +68,16 @@ export function AuthProvider({ children }) {
         const offline = await isOffline();
         if (reload && !offline) { await account.reload(); await account.getIdToken(true); }
         if (!isCurrent()) return { success: false, superseded: true };
-        const claims = await syncTenancy(account);
-        if (!isCurrent()) return { success: false, superseded: true };
         const saved = previous || JSON.parse(await AsyncStorage.getItem(sessionKey(account.uid)) || 'null');
         if (offline) {
           if (!saved) throw new Error('Connect once to load your current workspace.');
           restoreOfflineWorkspace(saved, account);
           const current = { ...saved, id: account.uid, email: account.email, emailVerified: account.emailVerified, offline: true };
-          if (isCurrent()) { currentUser.current = current; setUser(current); setSessionError(''); setAccessStatus('offline'); }
+          if (isCurrent()) { currentUser.current = current; setUser(current); setSessionError(''); setAccessStatus('offline'); setWorkspaceValidatedAt(saved.lastAuthoritativeAt); }
           return { success: true, user: current, accessStatus: 'offline', authoritative: false };
         }
+        const claims = await syncTenancy(account);
+        if (!isCurrent()) return { success: false, superseded: true };
         const workspace = getWorkspace();
         const allowed = workspacePermissions(workspace, claims).canAccess;
         const status = allowed ? 'ready' : workspace?.status === 'unavailable' && saved?.companyId ? 'revoked' : workspace?.status || 'unavailable';
@@ -98,7 +99,7 @@ export function AuthProvider({ children }) {
         if (claims?.companyId && account.emailVerified && !company) throw new Error('Your company could not be loaded. Try checking your connection and refreshing access.');
         const current = { ...data, services: serviceNames(data.services),
           ...(company ? companyProfile(company) : { businessPhone: data.phoneNumber || '', businessAddress: data.address || '' }),
-          ...minimal, services: company ? companyProfile(company).services : serviceNames(data.services), name: account.displayName || data.name || 'User' };
+          ...minimal, services: company ? companyProfile(company).services : serviceNames(data.services), name: account.displayName || data.name || 'User', lastAuthoritativeAt: Date.now() };
         if (!isCurrent()) return { success: false, superseded: true };
         await AsyncStorage.setItem(sessionKey(account.uid), JSON.stringify(current));
         if (isCurrent()) { currentUser.current = current; setUser(current); setSessionError(''); setAccessStatus(status); setAccessError(''); setWorkspaceValidatedAt(Date.now()); }
@@ -139,6 +140,15 @@ export function AuthProvider({ children }) {
     }
     return hydrate(auth.currentUser, true);
   }, [hydrate]);
+  useEffect(() => {
+    if (accessStatus !== 'offline') return undefined;
+    const unsubscribe = NetInfo.addEventListener(state => {
+      if (state.isConnected === true && state.isInternetReachable === true && auth.currentUser?.uid === currentUser.current?.id) {
+        refreshUser();
+      }
+    });
+    return unsubscribe;
+  }, [accessStatus, refreshUser]);
   useEffect(() => {
     purgeLegacyReadCaches().catch(() => {});
     Promise.all(['savedCredentials', 'tempCredentials', 'userToken', 'userData'].map(key => SecureStore.deleteItemAsync(key))).catch(() => {});

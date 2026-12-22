@@ -12,7 +12,7 @@ const validDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.te
 const dateLabel = value => validDate(value) ? new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${value}T12:00:00Z`)) : 'Date unavailable';
 const actionClass = 'rounded-lg border border-primary-200 bg-white px-3 py-2 text-sm font-medium text-primary-800 hover:bg-primary-50 disabled:cursor-not-allowed disabled:opacity-50';
 
-export default function TechnicianAvailability({ companyId, memberId = '', memberName = '', date, time, estimatedDuration, jobId, servicePlanId, serviceCategory = '', serviceType = '', disabled = false, allowedWeekdays, isAlternativeAllowed, schedulingError, onMemberChange, onMemberResolved, onSelectAlternative }) {
+export default function TechnicianAvailability({ companyId, memberId = '', memberName = '', date, time, estimatedDuration, jobId, servicePlanId, serviceCategory = '', serviceType = '', disabled = false, allowedWeekdays, isAlternativeAllowed, schedulingError, onMemberChange, onMemberResolved, onSelectAlternative, onAvailabilityChange }) {
   const scope = companyId || 'solo';
   const [ignoredSaveError, setIgnoredSaveError] = useState(null);
   const runtime = useRef({ mounted: false, key: '', scope }), labels = useRef({ scope, values: new Map() });
@@ -72,6 +72,9 @@ export default function TechnicianAvailability({ companyId, memberId = '', membe
   const checking = availabilityQuery.isFetching ?? availabilityQuery.isPending;
   const currentCheck = mayCheck ? { loading: checking, result: checking ? null : availabilityQuery.data, error: availabilityQuery.error?.message || '' } : null;
   const outcome = matchingSaveError || currentCheck?.result;
+  useEffect(() => {
+    onAvailabilityChange?.({ fingerprint, available: outcome?.available ?? null, checking: !!currentCheck?.loading });
+  }, [fingerprint, outcome?.available, currentCheck?.loading, onAvailabilityChange]);
   const metadata = { ...(rosterCurrent ? roster.metadata : {}), ...outcome };
   const window = metadata?.workWindow || defaultWindow;
   const windowStart = validTime(window.start) ? window.start : defaultWindow.start, windowEnd = validTime(window.end) ? window.end : defaultWindow.end;

@@ -102,6 +102,13 @@ async function seed(info) {
       });
     },
     setCompletedJobPrice: amount => db.doc(`jobs/${ids.completedJobId}`).update({ totalCost: amount }),
+    seedManagerJobHistory: async () => {
+      const job = db.doc(`jobs/${ids.jobId}`);
+      await job.update({ isModified: true, revisions: [
+        { at: '2026-12-22T17:40:00Z', by: 'Synthetic manager', reason: 'Customer requested a new day', changes: [{ field: 'date', from: '2026-12-24', to: '2026-12-23' }] },
+        { at: '2026-12-22T17:44:00Z', by: 'Synthetic manager', reason: 'Coverage change', changes: [{ field: 'assignedTo', from: 'old-member', to: accounts.technician.membershipId }] },
+      ] });
+    },
     configureService: async service => {
       const companyRef = db.doc(`companies/${ids.companyId}`);
       const company = (await companyRef.get()).data();

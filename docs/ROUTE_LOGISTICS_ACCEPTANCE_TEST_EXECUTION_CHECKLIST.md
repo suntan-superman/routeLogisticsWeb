@@ -1,6 +1,17 @@
 # Route Logistics acceptance execution checklist
 
-## December 22 Release 6 owner evidence and targeted retest
+## December 22 Release 7 formal owner session
+
+RL-SAT-045, 047, 048 and 053 passed the owner-observed portions described in [Release 7](ROUTE_LOGISTICS_SAT_CORRECTION_RELEASE_7.md). Automatic invoice refresh and Quick Start persistence retain only automated evidence where not separately observed. Technician web sign-in, protected-route denial, sign-out/Back denial and assigned-work scoping passed as observed UI checks; backend cross-tenant tests remain separate. Manager dashboard and invoice access passed; service-area edit authorization remains undecided. Scheduling overlap detection, alternatives, valid appointment, date-only reschedule, technician-only reassignment, Calendar and mobile updates passed. Owner saw two manager-authored audit entries, while the manager History tab was empty (RL-SAT-056). Android physical offline restart and recovery passed all eight checklist steps. iOS offline capture and reconnection passed, but previously assigned work was inaccessible after an offline restart (RL-SAT-057). In a separate iOS conflict run, stale work was denied with HTTP 403 and retained locally; the owner has not verified retained note-text recovery. Record installed build numbers from each device when retesting; source config is not device evidence. No new full-case PASS is assigned from these partial observations.
+
+| Finding | Owner result | Remaining check |
+| --- | --- | --- |
+| RL-SAT-054 | New-job default selected a past 9:00 AM | Confirm next company-local eligible future time in deployed web |
+| RL-SAT-055 | Conflict blocked save but left enabled submit and trapped form navigation | Confirm disabled submit, all three tabs and retained values |
+| RL-SAT-056 | Owner sees two manager-authored revisions; manager sees empty history | Confirm same two entries in manager and owner views, with no technician history access |
+| RL-SAT-057 | Android offline restart passed; iOS offline restart blocked assigned work | Install corrected builds, then repeat offline restart and reconnection on iOS and focused Android regression |
+
+## December 22 Release 6 initial evidence and targeted retest (historical)
 
 Owner PASS: RL-SAT-033 pricing headings, RL-SAT-050 saved past-appointment acknowledgment, RL-SAT-051 readable history presentation, and RL-SAT-052 displayed estimate acceptance evidence. RL-SAT-045, 047, and 048 are PARTIAL; RL-SAT-053 is a new presentation check. The owner confirmed the override invoice email was received and the permanent customer email remained displayed. Read-only server inspection subsequently confirmed the saved customer email, original cash receipt methods, and Jordan Vale's existing work notes, two visit records, and completed service report after the last reassignment; no job photograph is claimed. No production financial or job record was changed by Release 6 verification.
 

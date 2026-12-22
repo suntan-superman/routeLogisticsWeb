@@ -14,6 +14,7 @@ export default function ScheduleScreen({ user, query, period, onPeriodChange, on
     </View>
     <BoundedScrollView testID="schedule-scroll" refreshControl={<RefreshControl refreshing={query.isFetching && !query.isLoading} onRefresh={query.refreshWork} tintColor={palette.accent} />}
       contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 24, gap: 16, width: '100%', maxWidth: 760, alignSelf: 'center' }}>
+      {query.accessStatus === 'offline' && <InlineNotice tone="info" message="Offline · Showing saved assignments. Changes will sync after workspace access is verified." />}
       {!!query.error && <InlineNotice tone="error" message={query.error.message || 'Could not load the schedule. Pull down to retry.'} />}
       {(query.isLoading || query.accessStatus === 'checking') && <LoadingState message="Loading your schedule…" />}
       {query.canReadWork === false && query.accessStatus !== 'checking' && !query.error && <InlineNotice tone="error" message={query.accessError?.message || query.accessError || 'Your schedule could not be checked. Reconnect or pull down to retry.'} />}

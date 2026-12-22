@@ -12,12 +12,13 @@ test('SAT-4 @smoke quick shortcuts persist without replacing authorized navigati
   await quick.getByRole('button', { name: 'Remove Customers' }).click();
   await expect(quick.getByRole('link', { name: 'Customers' })).toHaveCount(0);
   await expect(mainNavigation.getByRole('link', { name: 'Customers' })).toBeVisible();
-  await page.reload();
-  await expect(quick.getByRole('link', { name: 'Customers' })).toHaveCount(0);
   await quick.getByRole('button', { name: /Quick Start/ }).click();
   await expect(quick.getByRole('button', { name: /Quick Start/ })).toHaveAttribute('aria-expanded', 'false');
   await page.reload();
   await expect(quick.getByRole('button', { name: /Quick Start/ })).toHaveAttribute('aria-expanded', 'false');
+  await quick.getByRole('button', { name: /Quick Start/ }).click();
+  await expect(quick.getByRole('link', { name: 'Customers' })).toHaveCount(0);
+  await expect(mainNavigation.getByRole('link', { name: 'Customers' })).toBeVisible();
 });
 
 test('SAT-4 @smoke estimate workspace remains usable across desktop, tablet and phone widths', async ({ page, scenario }) => {

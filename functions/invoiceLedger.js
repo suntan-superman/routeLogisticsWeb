@@ -40,6 +40,7 @@ function invoiceLedgerHandlers(db, { now = () => Date.now() } = {}) {
         const portal = request.auth.token.portal === true;
         const companyId = invoice.get('companyId') || null;
         const names = new Map();
+        const receiptMethods = new Map();
         if (!portal && companyId) {
           const [company, members] = await Promise.all([db.collection('companies').doc(companyId).get(), db.collection('teamMembers').where('companyId', '==', companyId).get()]);
           if (company.exists && company.get('ownerId')) names.set(company.get('ownerId'), company.get('ownerName') || null);
@@ -47,11 +48,20 @@ function invoiceLedgerHandlers(db, { now = () => Date.now() } = {}) {
             if (member.get('uid')) names.set(member.get('uid'), member.get('name') || member.get('displayName') || null);
           });
         }
+        if (!portal) {
+          const ids = [...new Set(rows.docs.filter(row => row.get('companyId') === companyId).map(row => row.get('kind') === 'reverse' ? row.get('reversesReceiptId') : row.get('method') ? null : row.get('receiptId')).filter(Boolean))];
+          if (ids.length) {
+            const receipts = await db.getAll(...ids.map(id => db.collection('rlFinancialReceipts').doc(id)));
+            receipts.forEach(receipt => {
+              if (receipt.exists && receipt.get('companyId') === companyId && receipt.get('customerId') === invoice.get('customerId') && receipt.get('allocations')?.some(allocation => allocation.invoiceId === invoice.id) && methods.has(receipt.get('method'))) receiptMethods.set(receipt.id, receipt.get('method'));
+            });
+          }
+        }
         return { entries: rows.docs.filter(row => row.get('companyId') === (invoice.get('companyId') || null)).map(row => ({
           id: row.id, kind: row.get('kind'), amountCents: row.get('amountCents'), balanceAfterCents: row.get('balanceAfterCents'),
           recordedAt: auditTime(row.get('recordedAt')),
           paymentDate: row.get('paymentDate') || null,
-          ...(!portal ? { receiptId: row.get('receiptId'), reversesReceiptId: row.get('reversesReceiptId') || null, actorId: row.get('actorId') || null, actorName: names.get(row.get('actorId')) || 'User unavailable', method: row.get('method') || null, reason: row.get('reason') || null, memo: row.get('memo') || null, reversesKind: row.get('reversesKind') || null } : {}),
+          ...(!portal ? { receiptId: row.get('receiptId'), reversesReceiptId: row.get('reversesReceiptId') || null, actorId: row.get('actorId') || null, actorName: names.get(row.get('actorId')) || 'User unavailable', method: row.get('kind') === 'reverse' ? receiptMethods.get(row.get('reversesReceiptId')) || null : row.get('method') || receiptMethods.get(row.get('receiptId')) || null, reason: row.get('reason') || null, memo: row.get('memo') || null, reversesKind: row.get('reversesKind') || null } : {}),
         })).sort((a, b) => (Date.parse(b.recordedAt || '') || 0) - (Date.parse(a.recordedAt || '') || 0)), truncated: rows.size === 200 };
       }
       const scope = await requireCapability(db, request, 'invoices.manage');

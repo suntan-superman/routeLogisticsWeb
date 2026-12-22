@@ -47,7 +47,7 @@ async function queueInvoiceEmail(db, id, { reminder = false, appUrl, authorize =
     const previous = old.exists ? old : legacy.exists && legacy.get('to') === email ? legacy : null;
     if (!reminder && tracked?.exists && tracked.get('invoiceSnapshotFingerprint') === invoice.issuedSnapshot.fingerprint && ['queued', 'sending'].includes(tracked.get('status'))) {
       if (tracked.get('to') !== email) throw new HttpsError('failed-precondition', 'An invoice email is already in progress for a different recipient. Refresh delivery status before changing recipients.');
-      return { queued: true, existing: true, status: tracked.get('status'), recipient: email };
+      return { queued: true, existing: true, status: tracked.get('status'), recipient: email, mailId: tracked.id };
     }
     if (resendOperationId) {
       if (reminder) throw new HttpsError('invalid-argument', 'Reminders cannot be resent manually.');
@@ -55,11 +55,11 @@ async function queueInvoiceEmail(db, id, { reminder = false, appUrl, authorize =
       const existingResend = await tx.get(resendRef);
       if (existingResend.exists) {
         if (existingResend.get('to') !== email || existingResend.get('invoiceSnapshotFingerprint') !== invoice.issuedSnapshot.fingerprint) throw new HttpsError('failed-precondition', 'This resend no longer matches the invoice or recipient.');
-        return { queued: ['queued', 'sending'].includes(existingResend.get('status')), existing: true, status: existingResend.get('status'), recipient: email };
+        return { queued: ['queued', 'sending'].includes(existingResend.get('status')), existing: true, status: existingResend.get('status'), recipient: email, mailId: existingResend.id };
       }
       const last = tracked?.exists ? tracked : previous;
       if (!last || last.get('to') !== email || last.get('invoiceSnapshotFingerprint') !== invoice.issuedSnapshot.fingerprint) throw new HttpsError('failed-precondition', 'Send this issued invoice once before requesting a resend.');
-      if (['queued', 'sending'].includes(last.get('status'))) return { queued: true, existing: true, status: last.get('status'), recipient: email };
+      if (['queued', 'sending'].includes(last.get('status'))) return { queued: true, existing: true, status: last.get('status'), recipient: email, mailId: last.id };
       if (!['sent', 'failed', 'cancelled'].includes(last.get('status'))) throw new HttpsError('failed-precondition', 'Refresh delivery status before resending.');
       const count = invoice.invoiceEmailResendFingerprint === invoice.issuedSnapshot.fingerprint ? invoice.invoiceEmailResendCount || 0 : 0;
       if (count >= 3) throw new HttpsError('resource-exhausted', 'This invoice has reached the manual resend limit. Contact your administrator.');
@@ -69,12 +69,12 @@ async function queueInvoiceEmail(db, id, { reminder = false, appUrl, authorize =
         to: email, invoiceSavedRecipient: savedEmail, status: 'queued', availableAt: now, createdAt: new Date(now), expiresAt: new Date(now + 86400_000) });
       tx.update(invoiceRef, { invoiceEmailLastMailId: resendRef.id, invoiceEmailResendFingerprint: invoice.issuedSnapshot.fingerprint, invoiceEmailResendCount: count + 1 });
       tx.create(db.doc(`rlInvoiceAudit/${hash(`email:${resendRef.id}`)}`), { companyId: invoice.companyId || null, actorId: actor?.uid || 'system', invoiceId: id, action: 'invoice.email.resent', fromRevision: invoiceRevision(invoice), toRevision: invoiceRevision(invoice), fromStatus: invoice.status, toStatus: invoice.status, totalCents: invoice.totalCents, mailId: resendRef.id, createdAt: new Date(now) });
-      return { queued: true, status: 'queued', recipient: email, resent: true };
+      return { queued: true, status: 'queued', recipient: email, mailId: resendRef.id, resent: true };
     }
     if (previous) {
       if (['failed', 'cancelled'].includes(previous.get('status'))) throw new HttpsError('failed-precondition', 'The previous email failed or was cancelled. Contact your administrator before trying again.');
       if (!reminder && invoice.invoiceEmailLastMailId !== previous.id) tx.update(invoiceRef, { invoiceEmailLastMailId: previous.id });
-      return { queued: previous.get('status') !== 'sent', existing: true, status: previous.get('status'), recipient: email };
+      return { queued: previous.get('status') !== 'sent', existing: true, status: previous.get('status'), recipient: email, mailId: previous.id };
     }
     if (revision !== undefined) expectedRevision(invoice, revision);
     tx.create(mailRef, { ...invoiceMessage(invoice, company?.get('name') || 'Your service provider', reminder, appUrl), invoiceId: id, invoiceSnapshotFingerprint: invoice.issuedSnapshot.fingerprint,
@@ -82,7 +82,7 @@ async function queueInvoiceEmail(db, id, { reminder = false, appUrl, authorize =
       to: email, invoiceSavedRecipient: savedEmail, status: 'queued', availableAt: now, createdAt: new Date(now), expiresAt: new Date(now + 86400_000) });
     if (!reminder) tx.update(invoiceRef, { invoiceEmailLastMailId: mailRef.id });
     tx.create(db.doc(`rlInvoiceAudit/${hash(`email:${mailRef.id}`)}`), { companyId: invoice.companyId || null, actorId: actor?.uid || 'system', invoiceId: id, action: 'invoice.email.queued', fromRevision: invoiceRevision(invoice), toRevision: invoiceRevision(invoice), fromStatus: invoice.status, toStatus: invoice.status, totalCents: invoice.totalCents, mailId: mailRef.id, createdAt: new Date(now) });
-    return { queued: true, status: 'queued', recipient: email };
+    return { queued: true, status: 'queued', recipient: email, mailId: mailRef.id };
   });
 }
 function invoiceEmailHandlers(db, appUrl, emailEnabled = () => true) {
@@ -100,10 +100,11 @@ function invoiceEmailHandlers(db, appUrl, emailEnabled = () => true) {
         const recipient = normalizeEmail(customer.get('email'));
         if (!validEmail(recipient)) throw new HttpsError('failed-precondition', 'Add a valid customer email address.');
         const period = Math.floor(Date.now() / 86400_000);
-        const ids = [invoice.get('invoiceEmailLastMailId'), invoiceMailId(id, period, recipient), `invoice_send_${id}_${period}`, invoiceMailId(id, period - 1, recipient), `invoice_send_${id}_${period - 1}`].filter(Boolean);
+        const requestedMailId = request.data?.mailId ? documentId(request.data.mailId, 'mail') : null;
+        const ids = requestedMailId ? [requestedMailId] : [invoice.get('invoiceEmailLastMailId'), invoiceMailId(id, period, recipient), `invoice_send_${id}_${period}`, invoiceMailId(id, period - 1, recipient), `invoice_send_${id}_${period - 1}`].filter(Boolean);
         const mails = await Promise.all(ids.map(mailId => db.collection('rlMail').doc(mailId).get()));
-        const latest = mails.find(mail => mail.exists && mail.get('invoiceSnapshotFingerprint') === invoice.get('issuedSnapshot.fingerprint'));
-        return { recipient, delivery: latest ? { recipient: latest.get('to'), status: latest.get('status'), sentAt: latest.get('sentAt')?.toDate?.()?.toISOString() || null, failureCode: latest.get('failureCode') || null } : null };
+        const latest = mails.find(mail => mail.exists && mail.get('invoiceId') === id && mail.get('invoiceSnapshotFingerprint') === invoice.get('issuedSnapshot.fingerprint'));
+        return { recipient, delivery: latest ? { id: latest.id, recipient: latest.get('to'), status: latest.get('status'), sentAt: latest.get('sentAt')?.toDate?.()?.toISOString() || null, failureCode: latest.get('failureCode') || null } : null };
       }
       if (!Number.isInteger(request.data?.expectedRevision) || request.data.expectedRevision < 0) throw new HttpsError('invalid-argument', 'The displayed invoice revision is required. Refresh the invoice before emailing.');
       if (!emailEnabled()) throw new HttpsError('failed-precondition', 'Email delivery is disabled. Download the invoice to share it directly.');

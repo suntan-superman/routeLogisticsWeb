@@ -1,5 +1,11 @@
 # Route Logistics acceptance execution checklist
 
+## December 22 Release 6 owner evidence and targeted retest
+
+Owner PASS: RL-SAT-033 pricing headings, RL-SAT-050 saved past-appointment acknowledgment, RL-SAT-051 readable history presentation, and RL-SAT-052 displayed estimate acceptance evidence. RL-SAT-045, 047, and 048 are PARTIAL; RL-SAT-053 is a new presentation check. The owner confirmed the override invoice email was received and the permanent customer email remained displayed. Read-only server inspection subsequently confirmed the saved customer email, original cash receipt methods, and Jordan Vale's existing work notes, two visit records, and completed service report after the last reassignment; no job photograph is claimed. No production financial or job record was changed by Release 6 verification.
+
+After Release 6 deployment, check only: (1) Quick Start single-row edit, keyboard controls and persistence after reload; (2) one cash payment and reversal label without a balance change; (3) an already authorized **synthetic** invoice delivery attempt, observing the open dialog change from queued to provider accepted, disabled Send while active, manual Refresh feedback, and the saved email remaining separate; (4) estimate labor and material trash controls at desktop and narrow widths. Do not resend an invoice merely to exercise this checklist. The [remaining owner checklist](ROUTE_LOGISTICS_REMAINING_OWNER_ACCEPTANCE_CHECKLIST.md) carries the separate formal SAT gaps.
+
 ## December 21 Release 5 owner evidence
 
 The owner confirmed the principal Release 4 objectives for RL-SAT-035–039, 041–044, 046, 049–050 and dark-theme property alerts. RL-SAT-033 (pricing headings), 045 (Quick Start editing), 047 (ledger names/methods), 048 (email dialog state), and 051 (history wording) passed their main flows but have the narrow Release 5 refinements tracked in [Release 5](ROUTE_LOGISTICS_SAT_CORRECTION_RELEASE_5.md). RL-SAT-052 is a new customer acceptance-evidence refinement. These confirmations do not close every criterion in the formal 55-case register.

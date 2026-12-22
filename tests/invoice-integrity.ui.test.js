@@ -46,7 +46,7 @@ function compile(relative) {
     if (name.endsWith('/tenancy')) return { can: () => env.finance };
     if (name.endsWith('/ConfirmProvider')) return { useConfirm: () => async () => true };
     if (name.endsWith('/AuthContext')) return { useAuth: () => ({ userProfile: { businessName: 'Synthetic provider' } }) };
-    if (name.endsWith('/workspaceApi')) return { callWorkspace: async (name, data) => { env.email.push({ name, data }); return data.action === 'status' ? { recipient: 'customer@example.invalid', delivery: env.email.length > 1 ? { status: 'queued' } : null } : { queued: true }; } };
+    if (name.endsWith('/workspaceApi')) return { callWorkspace: async (name, data) => { env.email.push({ name, data }); if (data.action === 'status') { if (env.emailStatusError) throw Error(env.emailStatusError); return { recipient: 'customer@example.invalid', delivery: env.emailDelivery === undefined ? env.email.length > 1 ? { id: 'mail-one', status: 'queued', recipient: 'customer@example.invalid' } : null : env.emailDelivery }; } return { queued: true, status: 'queued', recipient: data.recipientEmail, mailId: 'mail-one' }; } };
     if (name.endsWith('/InvoicePayment') || name.endsWith('/PaymentHistory')) return { __esModule: true, default: () => null };
     if (name.endsWith('/paymentConfig')) return { paymentsConfigured: false, paymentMode: 'test' };
     if (name === 'react-hot-toast') return { __esModule: true, default: { success: message => env.toasts.push({ kind: 'success', message }), error: message => env.toasts.push({ kind: 'error', message }) } };
@@ -151,11 +151,64 @@ test('invoice delivery status refresh preserves a one-time recipient and blocks 
   await act(async () => recipient.props.onChange({ target: { value: 'alternate@example.invalid' } }));
   await click('Refresh status');
   assert.equal(tree.root.findAll(node => node.type === 'input' && node.props.type === 'email')[0].props.value, 'alternate@example.invalid');
-  assert.equal(button('Send invoice PDF').props.disabled, true);
+  assert.equal(button('Sending invoice…').props.disabled, true);
   const calls = env.email.length;
-  await act(async () => button('Send invoice PDF').props.onClick());
+  await act(async () => button('Sending invoice…').props.onClick());
   assert.equal(env.email.length, calls);
   assert.match(content(), /Most recent delivery recipient: customer@example.invalid/);
+});
+
+test('manual refresh shows exact accepted attempt without changing the saved customer email or permitting a duplicate', async () => {
+  env.invoices = [invoice({ financialVersion: 2, status: 'issued', issuedSnapshot: { invoiceNumber: 'INV-ONE' } })];
+  await mount(Page, {}); await click('Email PDF');
+  const recipient = tree.root.findAll(node => node.type === 'input' && node.props.type === 'email')[0];
+  await act(async () => recipient.props.onChange({ target: { value: 'alternate@example.invalid' } }));
+  await click('Send invoice PDF');
+  assert.equal(button('Sending invoice…').props.disabled, true);
+  env.emailDelivery = { id: 'mail-one', status: 'sent', recipient: 'alternate@example.invalid', sentAt: '2026-12-22T15:33:03.000Z' };
+  await click('Refresh status');
+  assert.match(content(), /Accepted by the email provider for alternate@example.invalid/);
+  assert.match(content(), /Saved customer email: customer@example.invalid/);
+  assert.equal(tree.root.findAll(node => node.type === 'input' && node.props.type === 'email')[0].props.value, 'alternate@example.invalid');
+  assert.deepEqual(env.email.at(-1).data, { action: 'status', invoiceId: 'invoice-one', mailId: 'mail-one' });
+  env.emailStatusError = 'Status is temporarily unavailable';
+  await click('Refresh status');
+  assert.match(content(), /Status is temporarily unavailable/);
+  assert.match(content(), /Accepted by the email provider/);
+});
+
+test('open invoice dialog polls one selected attempt to completion and stops after provider acceptance', async () => {
+  env.invoices = [invoice({ financialVersion: 2, status: 'issued', issuedSnapshot: { invoiceNumber: 'INV-ONE' } })];
+  const originalInterval = global.setInterval, originalClear = global.clearInterval;
+  let tick, cleared = 0;
+  global.setInterval = fn => { tick = fn; return 72; };
+  global.clearInterval = () => { cleared += 1; };
+  try {
+    await mount(Page, {}); await click('Email PDF'); await click('Send invoice PDF');
+    assert.equal(typeof tick, 'function');
+    env.emailDelivery = { id: 'mail-one', status: 'sent', recipient: 'customer@example.invalid', sentAt: '2026-12-22T15:33:03.000Z' };
+    await act(async () => tick());
+    assert.match(content(), /Accepted by the email provider/);
+    assert.ok(cleared > 0);
+    assert.equal(button('Resend invoice PDF').props.disabled, false);
+  } finally { global.setInterval = originalInterval; global.clearInterval = originalClear; }
+});
+
+test('open invoice dialog stops bounded polling visibly without allowing a duplicate send', async () => {
+  env.invoices = [invoice({ financialVersion: 2, status: 'issued', issuedSnapshot: { invoiceNumber: 'INV-ONE' } })];
+  const originalInterval = global.setInterval, originalClear = global.clearInterval, originalNow = Date.now;
+  let tick, now = 1_000_000;
+  global.setInterval = fn => { tick = fn; return 73; };
+  global.clearInterval = () => {};
+  Date.now = () => now;
+  try {
+    await mount(Page, {}); await click('Email PDF'); await click('Send invoice PDF');
+    now += 181_000;
+    await act(async () => tick());
+    assert.match(content(), /Automatic status checks stopped after three minutes/);
+    assert.equal(button('Sending invoice…').props.disabled, true);
+    assert.ok(button('Refresh status'));
+  } finally { global.setInterval = originalInterval; global.clearInterval = originalClear; Date.now = originalNow; }
 });
 
 function realService(callWorkspace) {

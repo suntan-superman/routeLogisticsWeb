@@ -47,6 +47,7 @@ function compile(relative) {
     if (name.endsWith('/components/TimeSelect')) return { __esModule: true, default: props => React.createElement('input', { 'aria-label': props.label, value: props.value, onChange: event => props.onChange(event.target.value) }) };
     if (name.endsWith('/components/AddressValidationNotice')) return { __esModule: true, default: Notice };
     if (name.endsWith('/components/ServicePropertyEligibility')) return { __esModule: true, default: props => { env.property = props; return React.createElement('section', null, React.createElement('input', { 'aria-label': 'Service property address', value: props.value.address, disabled: !!(props.disabled || props.fixedProperty), onChange: event => { if (!props.disabled && !props.fixedProperty) props.onChange({ ...props.value, address: event.target.value, exceptionId: null, confirmed: false }); } }), React.createElement(Notice, { validation: props.validation, disabled: !!(props.disabled || props.fixedProperty), onAccept: address => props.onChange({ ...props.value, address, exceptionId: null, confirmed: false }) })); } };
+    if (name === '@heroicons/react/24/outline') return { TrashIcon: props => React.createElement('svg', props) };
     throw Error('Unexpected dependency ' + name);
   };
   new Function('React', 'require', 'module', 'exports', transformSync(fs.readFileSync(path.resolve(__dirname, '../routeLogisticsWeb/src', relative), 'utf8'), { loader: relative.endsWith('.jsx') ? 'jsx' : 'js', format: 'cjs' }).code)(React, mock, module, module.exports);

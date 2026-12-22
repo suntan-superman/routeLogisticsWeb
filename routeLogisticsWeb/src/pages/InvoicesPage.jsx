@@ -114,32 +114,43 @@ const InvoicesPage = () => {
       if (live.current && scope.current === submittedScope) { locked.current.delete(invoice.id); setBusyIds(ids => ids.filter(id => id !== invoice.id)); }
     }
   };
-  const emailStatus = invoiceId => callWorkspace('emailInvoice', { action: 'status', invoiceId });
+  const emailStatus = (invoiceId, mailId) => callWorkspace('emailInvoice', { action: 'status', invoiceId, ...(mailId ? { mailId } : {}) });
   const emailRequestLock = useRef(false);
-  const refreshEmailStatus = useCallback(async (invoiceId, submittedScope) => {
+  const emailStatusLock = useRef(false);
+  const refreshEmailStatus = useCallback(async (invoiceId, submittedScope, sessionId, mailId) => {
+    if (emailStatusLock.current) return;
+    emailStatusLock.current = true;
+    setEmailReview(previous => previous?.sessionId === sessionId ? { ...previous, refreshing: true, error: '' } : previous);
     try {
-      const result = await emailStatus(invoiceId);
-      if (scope.current === submittedScope) setEmailReview(previous => previous?.invoiceId === invoiceId && previous.scopeId === submittedScope ? { ...previous, ...result, delivery: result.delivery ? { ...result.delivery, recipient: result.delivery.recipient || result.recipient } : null, recipient: result.recipient, error: '' } : previous);
+      const result = await emailStatus(invoiceId, mailId);
+      if (scope.current === submittedScope) setEmailReview(previous => previous?.invoiceId === invoiceId && previous.scopeId === submittedScope && previous.sessionId === sessionId && (!mailId || previous.activeMailId === mailId) ? { ...previous, delivery: result.delivery ? { ...result.delivery, recipient: result.delivery.recipient || result.recipient } : null, activeMailId: result.delivery?.id || previous.activeMailId, recipient: result.recipient, refreshing: false, pollTimedOut: ['sent', 'failed', 'cancelled'].includes(result.delivery?.status) ? false : previous.pollTimedOut, error: '' } : previous);
     } catch (error) {
-      if (scope.current === submittedScope) setEmailReview(previous => previous?.invoiceId === invoiceId ? { ...previous, error: error.message || 'Delivery details are unavailable.' } : previous);
-    }
+      if (scope.current === submittedScope) setEmailReview(previous => previous?.invoiceId === invoiceId && previous.sessionId === sessionId ? { ...previous, refreshing: false, error: error.message || 'Delivery details are unavailable.' } : previous);
+    } finally { emailStatusLock.current = false; }
   }, []);
   useEffect(() => {
-    if (!emailReview?.invoiceId || !['queued', 'sending'].includes(emailReview.delivery?.status)) return undefined;
-    const invoiceId = emailReview.invoiceId, submittedScope = emailReview.scopeId;
-    let count = 0;
-    const timer = setInterval(() => { if (++count >= 12) { clearInterval(timer); return; } refreshEmailStatus(invoiceId, submittedScope); }, 5000);
+    const review = emailReview;
+    if (!review?.invoiceId || !['queued', 'sending'].includes(review.delivery?.status) || review.pollTimedOut) return undefined;
+    const { invoiceId, scopeId, sessionId, activeMailId, pollStartedAt } = review;
+    const timer = setInterval(() => {
+      if (Date.now() - pollStartedAt >= 180_000) {
+        clearInterval(timer);
+        setEmailReview(previous => previous?.sessionId === sessionId ? { ...previous, pollTimedOut: true } : previous);
+        return;
+      }
+      refreshEmailStatus(invoiceId, scopeId, sessionId, activeMailId);
+    }, 5000);
     return () => clearInterval(timer);
-  }, [emailReview?.invoiceId, emailReview?.scopeId, emailReview?.delivery?.status, refreshEmailStatus]);
+  }, [emailReview, refreshEmailStatus]);
   const openEmailReview = async invoice => {
     if (!invoice) { setEmailReview(null); return; }
-    const submittedScope = scope.current;
-    setEmailReview({ invoiceId: invoice.id, scopeId: submittedScope, loading: true });
+    const submittedScope = scope.current, sessionId = crypto.randomUUID();
+    setEmailReview({ invoiceId: invoice.id, scopeId: submittedScope, sessionId, loading: true });
     try {
       const result = await emailStatus(invoice.id);
-      if (scope.current === submittedScope) setEmailReview({ invoiceId: invoice.id, scopeId: submittedScope, resendOperationId: crypto.randomUUID(), ...result, delivery: result.delivery ? { ...result.delivery, recipient: result.delivery.recipient || result.recipient } : null, deliveryRecipient: result.recipient });
+      if (scope.current === submittedScope) setEmailReview(previous => previous?.sessionId === sessionId ? { invoiceId: invoice.id, scopeId: submittedScope, sessionId, resendOperationId: crypto.randomUUID(), ...result, delivery: result.delivery ? { ...result.delivery, recipient: result.delivery.recipient || result.recipient } : null, activeMailId: result.delivery?.id || null, pollStartedAt: Date.now(), deliveryRecipient: result.recipient } : previous);
     } catch (error) {
-      if (scope.current === submittedScope) setEmailReview({ invoiceId: invoice.id, scopeId: submittedScope, error: error.message || 'Delivery details are unavailable.' });
+      if (scope.current === submittedScope) setEmailReview(previous => previous?.sessionId === sessionId ? { ...previous, loading: false, error: error.message || 'Delivery details are unavailable.' } : previous);
     }
   };
   const email = async invoice => {
@@ -150,10 +161,13 @@ const InvoicesPage = () => {
     if (resend && !await confirm({ title: 'Resend issued invoice PDF?', message: `Send the same issued invoice PDF again to ${deliveryRecipient}? The previous message was accepted by the email provider; inbox delivery is not confirmed.`, confirmText: 'Resend invoice PDF' })) return;
     emailRequestLock.current = true;
     try {
-      const result = await act(invoice, resend ? 'email-resend' : 'email', async options => ({ success: true, ...(await callWorkspace('emailInvoice', { ...(resend ? { action: 'resend', operationId: emailReview.resendOperationId } : {}), invoiceId: invoice.id, expectedRevision: options.expectedRevision, expectedRecipient: emailReview.recipient, recipientEmail: deliveryRecipient })) }), resend ? 'Invoice resend requested' : 'Invoice email request recorded');
+      const result = await act(invoice, resend ? 'email-resend' : 'email', async options => {
+        const queued = await callWorkspace('emailInvoice', { ...(resend ? { action: 'resend', operationId: emailReview.resendOperationId } : {}), invoiceId: invoice.id, expectedRevision: options.expectedRevision, expectedRecipient: emailReview.recipient, recipientEmail: deliveryRecipient });
+        setEmailReview(previous => previous?.sessionId === emailReview.sessionId ? { ...previous, activeMailId: queued.mailId, delivery: { id: queued.mailId, status: queued.status, recipient: queued.recipient }, pollStartedAt: Date.now(), pollTimedOut: false, resendOperationId: crypto.randomUUID(), error: '' } : previous);
+        return { success: true, ...queued };
+      }, resend ? 'Invoice resend requested' : 'Invoice email request recorded');
       if (result?.success && scope.current === emailReview?.scopeId) {
-        setEmailReview(previous => previous?.invoiceId === invoice.id ? { ...previous, resendOperationId: crypto.randomUUID() } : previous);
-        await refreshEmailStatus(invoice.id, emailReview.scopeId);
+        await refreshEmailStatus(invoice.id, emailReview.scopeId, emailReview.sessionId, result.mailId);
       } else if (result?.error && scope.current === emailReview?.scopeId) setEmailReview(previous => ({ ...previous, error: result.error }));
     } finally { emailRequestLock.current = false; }
   };
@@ -292,9 +306,12 @@ const InvoicesPage = () => {
         {emailReview.loading ? <p role="status">Checking customer email and delivery status…</p> : <>
           {emailReview.error && <p role="alert" className="text-red-700">{emailReview.error}</p>}
           <label className="block text-sm font-medium">Email for this delivery<input type="email" className="mt-1 w-full rounded border p-2" value={emailReview.deliveryRecipient || ''} onChange={event => setEmailReview(previous => ({ ...previous, deliveryRecipient: event.target.value, error: '' }))} /></label><p className="text-sm text-gray-600">Saved customer email: {emailReview.recipient}. Changes here apply only to this delivery and do not change the saved customer email.</p>{emailReview.delivery?.recipient && <p className="text-sm">Most recent delivery recipient: <strong>{emailReview.delivery.recipient}</strong></p>}
+          {emailReview.delivery?.recipient && emailReview.delivery.recipient !== emailReview.deliveryRecipient?.trim().toLowerCase() && <p className="text-sm font-medium text-amber-800">The next delivery would go to a different address: {emailReview.deliveryRecipient}.</p>}
           <p>The issued PDF will be attached and sent to <strong>{emailReview.deliveryRecipient}</strong> after confirmation.</p>
           <p role="status">{emailReview.delivery?.status === 'sent' ? `Accepted by the email provider for ${emailReview.delivery.recipient}${emailReview.delivery.sentAt ? ` ${new Date(emailReview.delivery.sentAt).toLocaleString()}` : ''}. Inbox delivery is not confirmed.` : emailReview.delivery?.status === 'queued' || emailReview.delivery?.status === 'sending' ? `Delivery is in progress for ${emailReview.delivery.recipient}.` : emailReview.delivery?.status === 'failed' || emailReview.delivery?.status === 'cancelled' ? 'The previous delivery failed or was cancelled. Review the recipient and resend only if appropriate.' : 'No recent delivery recorded.'}</p>
-          <div className="flex justify-end gap-2"><button type="button" className="btn-secondary" onClick={() => refreshEmailStatus(emailReview.invoiceId, emailReview.scopeId)}>Refresh status</button><button type="button" className="btn-primary" disabled={busyIds.includes(emailReview.invoiceId) || ['queued','sending'].includes(emailReview.delivery?.status)} onClick={() => email(invoices.find(row => row.id === emailReview.invoiceId))}>{emailReview.delivery?.recipient === emailReview.deliveryRecipient?.trim().toLowerCase() && ['sent','failed','cancelled'].includes(emailReview.delivery?.status) ? 'Resend invoice PDF' : 'Send invoice PDF'}</button></div>
+          {emailReview.pollTimedOut && <p role="status" className="text-amber-800">Automatic status checks stopped after three minutes. The request may still be processing; use Refresh status before sending again.</p>}
+          {emailReview.refreshing && <p role="status" className="text-sm">Checking the latest delivery status…</p>}
+          <div className="flex justify-end gap-2"><button type="button" className="btn-secondary" disabled={emailReview.refreshing} onClick={() => refreshEmailStatus(emailReview.invoiceId, emailReview.scopeId, emailReview.sessionId, emailReview.activeMailId)}>{emailReview.refreshing ? 'Checking…' : 'Refresh status'}</button><button type="button" className="btn-primary disabled:cursor-not-allowed disabled:opacity-50" disabled={busyIds.includes(emailReview.invoiceId) || ['queued','sending'].includes(emailReview.delivery?.status)} onClick={() => email(invoices.find(row => row.id === emailReview.invoiceId))}>{['queued','sending'].includes(emailReview.delivery?.status) || busyIds.includes(emailReview.invoiceId) ? 'Sending invoice…' : emailReview.delivery?.recipient === emailReview.deliveryRecipient?.trim().toLowerCase() && ['sent','failed','cancelled'].includes(emailReview.delivery?.status) ? 'Resend invoice PDF' : 'Send invoice PDF'}</button></div>
         </>}
       </div></div>}
       {replacementInvoice && replacementInvoice.scopeId === invoiceQuery.scopeId && <InvoiceCreationDialog key={`${replacementInvoice.scopeId}:${replacementInvoice.invoiceId}`} jobId={replacementInvoice.jobId} replacementOf={replacementInvoice.invoiceId} expectedRevision={replacementInvoice.revision}

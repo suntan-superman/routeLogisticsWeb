@@ -77,8 +77,8 @@ export default function InvoiceLedgerDialog({ invoice, invoices = [], onClose, o
         const value = entry.recordedAt?.seconds ? entry.recordedAt.seconds * 1000 : entry.recordedAt?._seconds ? entry.recordedAt._seconds * 1000 : entry.recordedAt;
         const date = new Date(value);
         const recorded = Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: company?.timeZone || 'America/Los_Angeles' }).format(date) : 'Date unavailable';
-        const methodLabel = { cash: 'Cash', check: 'Check', external_card: 'External card', bank_transfer: 'Bank transfer' }[entry.method] || 'Payment';
-        const label = entry.kind === 'record' ? `${methodLabel} payment` : entry.kind === 'credit' ? 'Credit' : `Reversal${entry.reversesKind ? ` of ${entry.reversesKind === 'credit' ? 'credit' : 'payment'}` : ''}`;
+        const methodLabel = { cash: 'Cash', check: 'Check', external_card: 'Card', bank_transfer: 'Bank transfer' }[entry.method];
+        const label = entry.kind === 'record' ? methodLabel ? `${methodLabel} payment` : 'Payment' : entry.kind === 'credit' ? 'Credit' : `Reversal of ${entry.reversesKind === 'credit' ? 'credit' : methodLabel ? `${methodLabel.toLowerCase()} payment` : 'payment'}`;
         return <li key={entry.id} className="flex items-start justify-between gap-3 rounded border p-2 text-sm"><div><strong>{label} — {money(entry.amountCents)}</strong><p>{recorded} · Recorded by {entry.actorName || 'User unavailable'}</p>{entry.paymentDate && <p>Payment date: {entry.paymentDate}</p>}{entry.reason && <p>Reason: {entry.reason}</p>}{entry.memo && <p>Reference: {entry.memo}</p>}</div>{entry.kind !== 'reverse' && !reversed.has(entry.receiptId) && <button type="button" disabled={busy} onClick={() => reverse(entry)} className="shrink-0 text-red-700 underline">Reverse</button>}</li>;
       })}</ul> : <p className="mt-2 text-sm text-gray-600">No payments or credits recorded.</p>}
     </div>

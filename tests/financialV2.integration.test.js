@@ -96,6 +96,9 @@ test('ledger supports split payments, credits, reversal, retry protection, and o
   assert.equal(activity.entries[0].memo, 'Synthetic check reference');
   assert.equal(activity.entries[0].actorName, 'Synthetic Manager');
   assert.equal(activity.entries[0].method, 'check');
+  const paymentRow = (await db.collection('rlFinancialLedger').where('invoiceId', '==', first.invoiceId).get()).docs.find(row => row.get('receiptId') === receipt.receiptId);
+  await paymentRow.ref.update({ method: null });
+  assert.equal((await f.ledger({ action: 'history', invoiceId: first.invoiceId }, 'manager')).entries.find(row => row.receiptId === receipt.receiptId).method, 'check', 'older ledger rows resolve the authorized receipt method');
   await assert.rejects(f.ledger({ ...payload, allocations: [{ invoiceId: first.invoiceId, amountCents: 4000 }] }, 'manager'), { code: 'already-exists' });
   await assert.rejects(f.ledger({ action: 'record', operationId: `${f.id}-overpay`, method: 'cash', allocations: [{ invoiceId: first.invoiceId, amountCents: 7001 }] }), { code: 'failed-precondition' });
   const credit = await f.ledger({ action: 'credit', operationId: `${f.id}-credit`, reason: 'Approved service adjustment', allocations: [{ invoiceId: first.invoiceId, amountCents: 7000 }] });
@@ -178,6 +181,7 @@ test('authorized invoice recipient override is delivery-only and survives worker
   assert.deepEqual((await db.doc(`customers/${f.customerId}`).get()).data(),before);
   const status=await handlers.emailInvoice({auth:f.auth('manager'),data:{action:'status',invoiceId:created.invoiceId}});
   assert.equal(status.recipient,saved);assert.equal(status.delivery.recipient,alternate);
+  assert.equal(status.delivery.id, sent.mailId);
   const repeated=await handlers.emailInvoice({auth:f.auth('manager'),data:{invoiceId:created.invoiceId,expectedRevision:invoice.revision,expectedRecipient:saved,recipientEmail:alternate}});assert.equal(repeated.existing,true);
   await assert.rejects(handlers.emailInvoice({auth:f.auth('manager'),data:{invoiceId:created.invoiceId,expectedRevision:invoice.revision,expectedRecipient:saved,recipientEmail:`second-${f.customerId}@example.invalid`}}),{code:'failed-precondition'});
   const id=invoiceMailId(created.invoiceId,Math.floor(Date.now()/86400_000),alternate);
@@ -185,6 +189,9 @@ test('authorized invoice recipient override is delivery-only and survives worker
   await deliverMail(db,db.doc(`rlMail/${id}`),{sendMail:async message=>{recipients.push(message.to);return {accepted:[message.to]};}},'notifications@example.invalid');
   assert.deepEqual(recipients,[alternate]);
   assert.equal((await db.doc(`rlMail/${id}`).get()).get('status'),'sent');
+  const accepted = await handlers.emailInvoice({auth:f.auth('manager'),data:{action:'status',invoiceId:created.invoiceId,mailId:sent.mailId}});
+  assert.equal(accepted.delivery.status,'sent');
+  assert.equal(accepted.delivery.recipient,alternate);
 });
 
 test('issued invoice resends the same PDF only on explicit, bounded and idempotent request', async () => {
@@ -207,6 +214,8 @@ test('issued invoice resends the same PDF only on explicit, bounded and idempote
   assert.equal(retry.existing, true);
   const queuedStatus = await handlers.emailInvoice({ ...request, data: { action: 'status', invoiceId: created.invoiceId } });
   assert.equal(queuedStatus.delivery.status, 'queued');
+  assert.equal(queuedStatus.delivery.id, first.mailId);
+  assert.equal((await handlers.emailInvoice({ ...request, data: { action: 'status', invoiceId: created.invoiceId, mailId: firstStatus.delivery.id } })).delivery.status, 'sent', 'an older delivery cannot replace the selected resend attempt');
   const mailId = (await db.doc(`invoices/${created.invoiceId}`).get()).get('invoiceEmailLastMailId');
   const mail = await db.doc(`rlMail/${mailId}`).get();
   assert.equal(mail.get('invoiceSnapshotFingerprint'), invoice.issuedSnapshot.fingerprint);

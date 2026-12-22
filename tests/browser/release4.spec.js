@@ -50,9 +50,14 @@ test('SAT-5 @smoke pricing columns align and Quick Start labels remain readable 
   await expect(quick.getByRole('link', { name: 'Customers' })).toBeVisible();
   expect(await quick.getByRole('link', { name: 'Customers' }).evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
   await expect(quick.getByRole('button', { name: 'Move Customers up' })).toHaveAttribute('title', 'Move Customers up');
+  const [shortcutBox, moveBox] = await Promise.all([quick.getByRole('link', { name: 'Customers' }).boundingBox(), quick.getByRole('button', { name: 'Move Customers up' }).boundingBox()]);
+  expect(shortcutBox && moveBox && Math.abs(shortcutBox.y - moveBox.y)).toBeLessThan(3);
   await page.goto('/estimates');
   await page.getByRole('button', { name: '+ New Estimate' }).click();
   await page.getByRole('tab', { name: /Scope & Pricing/ }).click();
+  const remove = page.getByRole('button', { name: 'Remove line 1' });
+  await expect(remove).toHaveAttribute('title', 'Remove line 1');
+  await expect(remove.locator('svg')).toHaveCount(1);
   for (const [width, height] of [[1366, 768], [1920, 1080]]) {
     await page.setViewportSize({ width, height });
     for (const [heading, field] of [['Quantity', 'Quantity for line 1'], ['Unit Price ($)', 'Unit price ($) for line 1'], ['Discount ($)', 'Discount ($) for line 1']]) {
@@ -63,5 +68,11 @@ test('SAT-5 @smoke pricing columns align and Quick Start labels remain readable 
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
     await page.screenshot({ path: `test-results/sat5-pricing-${width}.png` });
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const theme of ['light', 'dark']) {
+    await selectValue(page.getByRole('combobox', { name: 'Appearance', exact: true }), theme);
+    await expect(remove).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
   }
 });

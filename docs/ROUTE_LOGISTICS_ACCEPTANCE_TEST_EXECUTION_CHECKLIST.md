@@ -1,5 +1,9 @@
 # Route Logistics acceptance execution checklist
 
+## December 22 Release 8 physical regression finding
+
+The owner installed iOS 1.0.4 (8) and Android 1.0.4 (10). Both restored the authenticated workspace, cached assignments and saved work after an offline process restart, but displayed **Check Status** and prevented further work entry. RL-SAT-057 remains open. Release 8 restores the previously verified active shift from its scoped local record under the existing authorization limit; iOS 1.0.4 (9) and Android 1.0.4 (11) require physical acceptance before this finding can close.
+
 ## December 22 Release 7 formal owner session
 
 RL-SAT-045, 047, 048 and 053 passed the owner-observed portions described in [Release 7](ROUTE_LOGISTICS_SAT_CORRECTION_RELEASE_7.md). Automatic invoice refresh and Quick Start persistence retain only automated evidence where not separately observed. Technician web sign-in, protected-route denial, sign-out/Back denial and assigned-work scoping passed as observed UI checks; backend cross-tenant tests remain separate. Manager dashboard and invoice access passed; service-area edit authorization remains undecided. Scheduling overlap detection, alternatives, valid appointment, date-only reschedule, technician-only reassignment, Calendar and mobile updates passed. Owner saw two manager-authored audit entries, while the manager History tab was empty (RL-SAT-056). Android physical offline restart and recovery passed all eight checklist steps. iOS offline capture and reconnection passed, but previously assigned work was inaccessible after an offline restart (RL-SAT-057). In a separate iOS conflict run, stale work was denied with HTTP 403 and retained locally; the owner has not verified retained note-text recovery. Record installed build numbers from each device when retesting; source config is not device evidence. No new full-case PASS is assigned from these partial observations.
@@ -9,7 +13,7 @@ RL-SAT-045, 047, 048 and 053 passed the owner-observed portions described in [Re
 | RL-SAT-054 | New-job default selected a past 9:00 AM | Confirm next company-local eligible future time in deployed web |
 | RL-SAT-055 | Conflict blocked save but left enabled submit and trapped form navigation | Confirm disabled submit, all three tabs and retained values |
 | RL-SAT-056 | Owner sees two manager-authored revisions; manager sees empty history | Confirm same two entries in manager and owner views, with no technician history access |
-| RL-SAT-057 | Android offline restart passed; iOS offline restart blocked assigned work | Install corrected builds, then repeat offline restart and reconnection on iOS and focused Android regression |
+| RL-SAT-057 | Release 7 builds on both phones restored assigned work but lost the active shift indicator and blocked editing after offline restart | Install Release 8 builds; verify On Duty · Offline, continued note/checklist/photo/visit entry, reconnection and one accepted copy on both phones |
 
 ## December 22 Release 6 initial evidence and targeted retest (historical)
 

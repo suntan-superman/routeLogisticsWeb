@@ -3,7 +3,7 @@ import { ActivityIndicator, BackHandler, Linking, Pressable, Text, View } from '
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../theme/ThemeProvider';
 import { GlassCard, GlassButton, IconButton } from './Glass';
-import { enableBackgroundWorkTracking, refreshWorkShift, startWorkShift, stopShiftTracking, subscribeWorkTracking, workTrackingSnapshot } from '../services/workTracking';
+import { enableBackgroundWorkTracking, refreshWorkShift, restoreOfflineWorkShift, startWorkShift, stopShiftTracking, subscribeWorkTracking, workTrackingSnapshot } from '../services/workTracking';
 import { useJobResourceRefresh } from '../services/useJobResources';
 import { BoundedScrollView, useDialogScrollBounds } from './MobileUI';
 
@@ -55,6 +55,11 @@ export default function WorkLocation({ active = true, disabled = false, onIntera
   useEffect(() => {
     if (active && accessStatus !== 'ready') setCheck({ scope, status: 'unavailable' });
   }, [scope, accessStatus, active]);
+  useEffect(() => {
+    if (active && accessStatus === 'offline') void restoreOfflineWorkShift(user).catch(failure => {
+      if (alive.current && current.current.scope === scope) setError(failure.message || 'Saved shift status could not be restored. Reconnect to verify your shift.');
+    });
+  }, [scope, active, accessStatus, user?.lastAuthoritativeAt]);
   useJobResourceRefresh('shift', user?.id, readStatus, { enabled: active && !!user?.companyId && accessStatus === 'ready' });
   // A denied/stopped tracking session needs a fresh server duty status. This is
   // event driven; it adds no polling loop or repeated native tracking setup.
@@ -99,7 +104,8 @@ export default function WorkLocation({ active = true, disabled = false, onIntera
   };
   const onDuty = state.shift?.status === 'on-duty' && Date.parse(state.shift.expiresAt) > now;
   const known = check.scope === scope && check.status === 'ready';
-  const label = onDuty ? 'On Duty' : known ? 'Off Duty' : check.status === 'checking' ? 'Checking…' : 'Check Status';
+  const label = onDuty ? accessStatus === 'offline' ? 'On Duty · Offline' : 'On Duty'
+    : state.shift?.status === 'ending' ? 'End pending' : known ? 'Off Duty' : check.status === 'checking' ? 'Checking…' : 'Check Status';
   const lastFix = state.lastAcceptedAt, fresh = !!lastFix && now - Date.parse(lastFix) <= (state.policy.freshAfterSeconds || 300) * 1000;
   const attention = !!(error || state.error) || (onDuty && (!state.tracking || !fresh));
   const button = user?.companyId ? <Pressable testID="duty-status-button" accessibilityRole="button"
@@ -132,7 +138,7 @@ export default function WorkLocation({ active = true, disabled = false, onIntera
           <Text style={{ color: palette.secondary, fontSize: 13, lineHeight: 21 }}>Updates target every {state.policy.intervalMinutes} minutes. Permissions, connectivity and device scheduling can delay locations. Shifts expire after {state.policy.maxShiftHours || 12} hours.</Text>
           {!!(error || state.error) && <Text accessibilityRole="alert" style={{ color: palette.danger, lineHeight: 22 }}>{error || state.error}</Text>}
           {!onDuty && !known && <Text style={{ color: palette.secondary, lineHeight: 22 }}>Your current shift has not been verified. Reconnect and refresh its status before starting.</Text>}
-          {(onDuty || state.tracking) && <GlassButton title="End shift" busy={busy} disabled={busy} onPress={() => operate('end')} />}
+          {(onDuty || state.tracking || state.shift?.status === 'ending') && <GlassButton title="End shift" busy={busy} disabled={busy || accessStatus !== 'ready' && state.shift?.status === 'ending'} onPress={() => operate('end')} />}
           {onDuty && state.tracking && !state.background && <>
             <Text style={{ color: palette.secondary, lineHeight: 22 }}>Background sharing is off. You can enable it for this active shift without going off duty. Your current shift and saved GPS history are preserved.</Text>
             <GlassButton title="Enable background sharing" busy={busy} disabled={busy || accessStatus !== 'ready' || check.status === 'checking'} onPress={() => operate('background')} />

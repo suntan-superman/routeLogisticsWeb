@@ -12,7 +12,7 @@ const maximumSamples = 60, listeners = new Set();
 const defaultPolicy = { intervalMinutes: 3, retentionHours: 24, maxShiftHours: 12, freshAfterSeconds: 300 };
 let metadata = null, samples = [], loaded = false, loading, persistence = Promise.resolve();
 let generation = 0, shiftReadSequence = 0, timer, expiryTimer, capturing = null, sending = null, starting = false, upgradingBackground = false, initialized = false, pendingActive = null;
-const emptyView = () => ({ scopeKey: null, shift: null, policy: defaultPolicy, tracking: false, background: false, pendingCount: 0, lastCapturedAt: null, lastAcceptedAt: null, lastAccuracy: null, error: '', message: '' });
+const emptyView = () => ({ scopeKey: null, shift: null, shiftSource: null, policy: defaultPolicy, tracking: false, background: false, pendingCount: 0, lastCapturedAt: null, lastAcceptedAt: null, lastAccuracy: null, error: '', message: '' });
 let view = emptyView();
 let boundScope = null;
 const update = patch => { view = { ...view, ...patch }; listeners.forEach(listener => listener({ ...view })); };
@@ -75,7 +75,8 @@ export async function stopShiftTracking({ endShift = false, reason = 'Location s
   const previous = metadata, shiftId = previous?.shiftId || view.shift?.id;
   const expected = previous || boundScope, key = view.scopeKey, account = auth.currentUser;
   const ticket = ++generation; pendingActive?.(); metadata = null; samples = [];
-  update({ tracking: false, background: false, pendingCount: 0, message: reason });
+  update({ shift: endShift && shiftId ? { ...(view.shift || { id: shiftId }), status: 'ending' } : view.shift,
+    shiftSource: endShift ? null : view.shiftSource, tracking: false, background: false, pendingCount: 0, message: reason });
   const clearing = persist();
   let nativeFailure;
   try { await stopNative(); } catch (failure) { nativeFailure = failure; }
@@ -95,7 +96,7 @@ export async function stopShiftTracking({ endShift = false, reason = 'Location s
       // the newly bound workspace, even when the Firebase UID stays the same.
       if (expected) await verifiedAccount(expected);
       if (!currentRequest(ticket, key, account)) return;
-      update({ shift: result.shift, policy: policyFor(result.policy), error: '', message: 'Shift ended. Location sharing is off. Unsent GPS samples were removed from this device.' });
+      update({ shift: result.shift, shiftSource: 'server', policy: policyFor(result.policy), error: '', message: 'Shift ended. Location sharing is off. Unsent GPS samples were removed from this device.' });
     } catch (failure) {
       if (!currentRequest(ticket, key, account)) return;
       if (expected && denied(failure)) {
@@ -110,7 +111,7 @@ export async function stopShiftTracking({ endShift = false, reason = 'Location s
 }
 async function failClosed(failure) {
   await stopShiftTracking({ reason: code(failure) === 'permission-denied' ? 'Location permission or authorization changed. Sharing stopped.' : 'Location sharing stopped. Resume only after checking your shift and workspace access.' });
-  update({ error: failure.message || 'The current shift is no longer authorized.' });
+  update({ shift: null, shiftSource: null, error: failure.message || 'The current shift is no longer authorized.' });
 }
 function publishMetadata() {
   if (!metadata) return;
@@ -222,7 +223,7 @@ export async function startWorkShift(user, { trackingConsent = false, background
     current();
     const shift = result.shift;
     if (!shift || shift.status !== 'on-duty' || shift.trackingConsent !== true || expired(shift)) throw new Error('The server did not authorize an active shift. Refresh your workspace before trying again.');
-    update({ shift, policy: policyFor(result.policy) });
+    update({ shift, shiftSource: 'server', policy: policyFor(result.policy) });
     const response = await callWorkspace('rlUpdateWorkLocation', { action: 'start', shiftId: shift.id });
     await verifiedAccount(scope); current();
     if (typeof response.sessionId !== 'string' || !response.sessionId) throw new Error('The server did not authorize a tracking session. Refresh your shift and retry.');
@@ -313,7 +314,7 @@ export async function refreshWorkShift(user, { reconfigure = true } = {}) {
   }
   catch (failure) { if (!current()) return workTrackingSnapshot(user); if (metadata && denied(failure)) await failClosed(failure); throw failure; }
   if (!current()) return workTrackingSnapshot(user);
-  update({ shift: result.shift, policy: policyFor(result.policy), error: '' });
+  update({ shift: result.shift, shiftSource: 'server', policy: policyFor(result.policy), error: '' });
   if (metadata) {
     if (expired(metadata) || result.shift?.id !== metadata.shiftId || result.shift?.status !== 'on-duty' || result.shift?.trackingConsent !== true) await stopShiftTracking({ reason: 'Your shift is no longer active. Location sharing is off.' });
     else {
@@ -328,6 +329,39 @@ export async function refreshWorkShift(user, { reconfigure = true } = {}) {
       }
     }
   }
+  return workTrackingSnapshot(user);
+}
+// The verified start response and tracking session are already persisted as one
+// scoped record. An offline restart may restore that record only while the
+// authenticated workspace and its bounded authorization are still valid.
+export async function restoreOfflineWorkShift(user) {
+  await load();
+  const scope = userScope(user), account = auth.currentUser;
+  bindView(scope);
+  const age = Date.now() - Number(user?.lastAuthoritativeAt);
+  if (view.shift?.status === 'on-duty' && view.shiftSource === 'server' && metadata
+    && sameScope(metadata, scope) && account?.uid === scope.uid && account.emailVerified && !expired(metadata)
+    && (!user?.offline || Number.isFinite(age) && age >= 0 && age <= 24 * 60 * 60 * 1000)) return workTrackingSnapshot(user);
+  const reject = async reason => {
+    if (metadata) await stopShiftTracking({ reason });
+    update({ shift: null, shiftSource: null, tracking: false, error: reason });
+    return workTrackingSnapshot(user);
+  };
+  if (!user?.offline || !account?.emailVerified || account.uid !== scope.uid || !scope.companyId || !scope.membershipId
+    || !Number.isFinite(age) || age < 0 || age > 24 * 60 * 60 * 1000)
+    return reject('Offline workspace access needs verification. Reconnect before recording work.');
+  if (!metadata) return workTrackingSnapshot(user);
+  if (!sameScope(metadata, scope) || !metadata.shiftId || !metadata.sessionId || metadata.trackingConsent !== true || expired(metadata))
+    return reject('Saved shift access is unavailable or expired. Reconnect to verify your shift.');
+  const permission = await Location.getForegroundPermissionsAsync();
+  if (!permission.granted) return reject('Location permission changed. Reconnect and verify your shift before recording work.');
+  const current = metadata, ticket = generation;
+  update({ shift: { id: current.shiftId, status: 'on-duty', trackingConsent: true,
+    startedAt: current.startedAt, expiresAt: current.expiresAt }, shiftSource: 'cached',
+    policy: policyFor({ intervalMinutes: current.intervalMinutes, retentionHours: current.retentionHours }),
+    error: '', message: 'On duty from your saved shift. Server status will be checked when you reconnect.' });
+  try { await configureTracking(); }
+  catch (failure) { if (ticket === generation && metadata === current) update({ tracking: false, error: failure.message || 'Location sharing could not resume on this device.' }); }
   return workTrackingSnapshot(user);
 }
 export async function handleBackgroundWorkLocations({ data, error }) {

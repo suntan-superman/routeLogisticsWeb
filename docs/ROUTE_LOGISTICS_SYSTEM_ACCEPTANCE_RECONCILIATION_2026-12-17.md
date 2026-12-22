@@ -1,5 +1,9 @@
 # Route Logistics — system acceptance reconciliation
 
+## December 22 Release 8 focused owner finding
+
+On installed iOS 1.0.4 build 8 and Android 1.0.4 code 10, offline process restart restored identity, company workspace, cached appointments and saved work, but duty status became **Check Status** and editing remained blocked. This supersedes the narrower Release 7 iOS-only observation for RL-SAT-057. A shared mobile shift-state restoration correction is prepared in Release 8; neither physical platform has accepted the corrected build. M11, M12 and X09 remain PARTIAL. Formal totals remain **5 owner PASS, 4 automated PASS, 39 PARTIAL, 7 PENDING**.
+
 ## December 22 Release 7 owner evidence
 
 The owner accepted Release 6's Quick Start layout, cash payment and reversal labels, invoice email receipt and refresh, and estimate line-item removal. Quick Start persistence and automatic versus manual invoice refresh behavior were not separately observed; their automated evidence remains distinct. The owner also verified technician web navigation and direct-route denials, manager operational access, overlap detection and alternative times, date-only rescheduling, technician-only reassignment, Calendar and device synchronization, and owner-visible manager audit entries. These observations strengthen W01–W02, W10–W11, W13 and X01–X03, but do not complete their other named criteria. Manager history visibility is RL-SAT-056; conflict-form navigation is RL-SAT-055; future appointment defaults are RL-SAT-054. Service-area editing boundaries remain an owner policy decision.

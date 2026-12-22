@@ -66,6 +66,59 @@ const settle = async () => { for (let index = 0; index < 3; index++) await new P
 async function start(env, backgroundConsent = false) { await env.service.startWorkShift(env.user, { trackingConsent: true, backgroundConsent }); await settle(); }
 const positions = env => env.calls.filter(call => call.name === 'rlUpdateWorkLocation' && call.action === 'position');
 
+test('an offline process restart restores the verified shift into Home and allows the work guard to stay on duty', async () => {
+  const online = harness(); await start(online);
+  const restarted = harness([...online.store.entries()]);
+  restarted.accessStatus = 'offline';
+  restarted.user = { ...restarted.user, offline: true, lastAuthoritativeAt: Date.now() };
+  restarted.auth.currentUser.getIdTokenResult = async () => { throw new Error('Network unavailable'); };
+  restarted.statusFailure = new Error('Network unavailable');
+  const Component = restarted.load('components/WorkLocation.js').default; let tree;
+  await act(async () => { tree = create(React.createElement(Component)); }); await act(settle);
+  const restored = restarted.service.workTrackingSnapshot(restarted.user);
+  assert.equal(restored.shift?.status, 'on-duty');
+  assert.equal(restored.shiftSource, 'cached');
+  assert.match(tree.root.findByProps({ testID: 'duty-status-button' }).props.accessibilityLabel, /^On Duty · Offline/);
+  assert.equal(restarted.calls.filter(call => call.name === 'rlWorkShift' && call.action === 'start').length, 0);
+  assert.equal(restarted.calls.filter(call => call.name === 'rlWorkShift' && call.action === 'status').length, 0);
+  await act(async () => tree.unmount());
+  restarted.auth.currentUser.getIdTokenResult = async () => ({ claims: restarted.claims });
+  restarted.statusFailure = null;
+  restarted.shift = { ...restored.shift, status: 'off-duty' };
+  await restarted.service.refreshWorkShift(restarted.user);
+  assert.equal(restarted.service.workTrackingSnapshot(restarted.user).shift?.status, 'off-duty');
+  assert.equal(restarted.service.workTrackingSnapshot(restarted.user).shiftSource, 'server');
+});
+
+test('offline restart rejects absent, ended, foreign, expired, signed-out and permission-revoked shifts', async () => {
+  const online = harness(); await start(online);
+  const seed = [...online.store.entries()];
+  await online.service.stopShiftTracking({ endShift: true });
+  assert.equal([...online.store.keys()].some(key => key.startsWith('rl-work-tracking')), false);
+  for (const variation of ['absent', 'ended', 'foreign-user', 'foreign-tenant', 'expired-access', 'signed-out', 'permission-revoked']) {
+    const env = harness(variation === 'absent' ? [] : variation === 'ended' ? [...online.store.entries()] : seed);
+    env.user = { ...env.user, offline: true, lastAuthoritativeAt: variation === 'expired-access' ? Date.now() - 25 * 3600000 : Date.now() };
+    if (variation === 'foreign-user') { env.user.id = 'other'; env.auth.currentUser.uid = 'other'; }
+    if (variation === 'foreign-tenant') env.user.companyId = 'other';
+    if (variation === 'signed-out') env.auth.currentUser = null;
+    if (variation === 'permission-revoked') env.foreground = false;
+    const result = await env.service.restoreOfflineWorkShift(env.user);
+    assert.notEqual(result.shift?.status, 'on-duty', variation);
+  }
+});
+
+test('remote authorization denial after cached shift restoration removes duty access without deleting saved job evidence', async () => {
+  const online = harness(); await start(online);
+  const env = harness([...online.store.entries()]);
+  env.user = { ...env.user, offline: true, lastAuthoritativeAt: Date.now() };
+  env.store.set('job-queue', 'preserved evidence');
+  assert.equal((await env.service.restoreOfflineWorkShift(env.user)).shift?.status, 'on-duty');
+  env.statusFailure = Object.assign(new Error('Membership revoked'), { code: 'functions/permission-denied' });
+  await assert.rejects(env.service.refreshWorkShift(env.user), /Membership revoked/);
+  assert.equal(env.service.workTrackingSnapshot(env.user).shift, null);
+  assert.equal(env.store.get('job-queue'), 'preserved evidence');
+});
+
 test('module-scope task registration and login never start an unconsented shift', async () => {
   const env = harness(); env.load('services/backgroundTracking.js');
   assert.equal(env.task.name, env.service.WORK_TRACKING_TASK); await env.tokenListener(env.auth.currentUser); await settle();

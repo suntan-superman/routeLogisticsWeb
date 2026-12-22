@@ -24,6 +24,7 @@ function load(relative) {
     if (name === './Glass') return { GlassCard: ({ children }) => React.createElement('View', null, children), GlassButton: ({ title, onPress, disabled, busy }) => React.createElement('Pressable', { accessibilityLabel: title, disabled: disabled || busy, onPress }, React.createElement('Text', null, title)) };
     if (name === '@react-native-community/netinfo') return { addEventListener: listener => { networkListeners.add(listener); listener({ isConnected: true, isInternetReachable: true }); return () => networkListeners.delete(listener); } };
     if (name.endsWith('/offline')) return {
+      queuedPhotoError: row => row.error || '',
       queuedWork: async () => { if (readFailure) throw readFailure; return rows.map(row => ({ ...row })); },
       subscribeOffline: listener => { queueListeners.add(listener); return () => queueListeners.delete(listener); },
       flushOffline: async () => { flushes++; },

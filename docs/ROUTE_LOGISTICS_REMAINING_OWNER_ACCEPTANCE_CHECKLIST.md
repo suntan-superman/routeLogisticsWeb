@@ -1,5 +1,9 @@
 # Route Logistics — remaining owner acceptance
 
+## Release 9 photo and completion retest
+
+Install iOS 1.0.4 (10) and Android 1.0.4 (12) over the existing apps without clearing data. Inspect the retained Theo Brooks photo before retrying. If its same-ID file exists in current Documents, retry and confirm one upload, then one accepted completion and matching web status. If absent, keep the failed entry for review, capture a replacement only through the authorized job, and explicitly decide whether to discard the missing entry. Test a fresh offline photo and completion across restart and reconnection on each device. Keep RL-SAT-058 open until the owner verifies these results.
+
 ## Release 8 offline shift retest
 
 Install iOS 1.0.4 (9) and Android 1.0.4 (11) over the existing apps without clearing data. On each phone, sign in online, start a shift, open a fresh assigned synthetic job, then disconnect and save a note and photograph. Terminate and reopen offline. Confirm **On Duty · Offline**, the cached appointment and saved work, and the ability to enter another note, checklist response or visit event. Reconnect and confirm one accepted copy with original timestamps. Separately verify no-shift, End Shift, sign-out and expired authorization cases remain blocked. Do not discard the existing Priya conflict note.

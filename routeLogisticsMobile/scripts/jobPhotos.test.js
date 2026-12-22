@@ -31,6 +31,7 @@ function load(relative) {
     if (name.endsWith('/workspaceApi')) return { readWorkspace: (...args) => read(...args), callWorkspace: async (...args) => { calls.push(args); return { dataUri: 'data:image/jpeg;base64,AAAA' }; } };
     if (name.endsWith('/offline')) return {
       cachedRead: (_name, loader) => loader(), queuedWork: async () => rows,
+      queuedPhotoUri: row => row.localUri, queuedPhotoError: row => row.error || '',
       subscribeOffline: listener => { listeners.add(listener); return () => listeners.delete(listener); },
       savePhotoOffline: (...args) => { saves.push(args); return save(...args); },
       resolveOffline: async (id, action) => { retries.push({ id, action }); const row = rows.find(item => item.id === id); if (row) { row.state = 'pending'; row.error = ''; } },

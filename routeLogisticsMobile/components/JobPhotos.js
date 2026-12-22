@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { GlassButton as Button, GlassInput } from './Glass';
 import * as ImagePicker from 'expo-image-picker';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
-import { cachedRead, savePhotoOffline, queuedWork, subscribeOffline, resolveOffline } from '../services/offline';
+import { cachedRead, savePhotoOffline, queuedWork, subscribeOffline, resolveOffline, queuedPhotoUri, queuedPhotoError } from '../services/offline';
 import { beginNativeInteraction } from '../services/nativeInteraction';
 import { useTheme } from '../theme/ThemeProvider';
 import { useJobResourceRefresh } from '../services/useJobResources';
@@ -53,8 +53,8 @@ export default function JobPhotos({ job, onBusyChange, onDraftChange, onLocalSav
     const photoRows = local.status === 'fulfilled' ? local.value.filter(row => row.kind === 'photo' && row.jobId === id && row.state !== 'discarded') : [];
     const merged = [...remote.map(photo => {
       const operation = photoRows.find(row => `${row.attribution?.userId}_${row.id}` === photo.id && row.metadata?.referenceCategory);
-      return operation ? { ...photo, state: operation.state, metadata: operation.metadata, uploadedAt: operation.uploadedAt, error: operation.error } : photo;
-    }), ...photoRows.filter(row => row.state !== 'synced' && !remote.some(photo => photo.id === `${row.attribution?.userId}_${row.id}`)).map(row => ({ id: row.id, url: row.localUri, state: row.state, error: row.error, metadata: row.metadata, uploadedAt: row.uploadedAt }))];
+      return operation ? { ...photo, state: operation.state, metadata: operation.metadata, uploadedAt: operation.uploadedAt, error: queuedPhotoError(operation) } : photo;
+    }), ...photoRows.filter(row => row.state !== 'synced' && !remote.some(photo => photo.id === `${row.attribution?.userId}_${row.id}`)).map(row => ({ id: row.id, url: queuedPhotoUri(row), state: row.state, error: queuedPhotoError(row), metadata: row.metadata, uploadedAt: row.uploadedAt }))];
     setPhotos(merged);
     const states = merged.map(photo => photo.state).filter(Boolean);
     const syncState = states.find(state => ['failed','conflict'].includes(state)) || states.find(state => ['pending','syncing'].includes(state)) || 'synced';

@@ -4,7 +4,7 @@ import NetInfo from '@react-native-community/netinfo';
 import { useTheme } from '../theme/ThemeProvider';
 import { useAuth } from '../contexts/AuthContext';
 import { GlassCard, GlassButton } from './Glass';
-import { queuedWork, subscribeOffline, flushOffline, resolveOffline } from '../services/offline';
+import { queuedWork, subscribeOffline, flushOffline, resolveOffline, queuedPhotoError } from '../services/offline';
 
 const workName = row => row.kind === 'visit' ? `${({arrived:'Arrival',departed:'Departure','access-blocked':'Access-blocked'})[row.record?.type]||'Visit'} evidence` : row.kind === 'photo' ? 'Photo' : row.kind === 'application' ? 'Application record' : row.kind === 'service-form' ? 'Service report' : row.patch?.status === 'completed' ? 'Job completion' : row.patch?.notes !== undefined ? 'Work notes' : 'Job update';
 const reviewLabels = { status: 'Status', actualWorkDone: 'Work completed', actualHours: 'Actual hours', completionNotes: 'Completion notes', departureExceptionReason: 'Departure exception', notes: 'Work notes', completedAt: 'Completed at' };
@@ -74,7 +74,8 @@ export default function OfflineStatus({ onSynced }) {
       {!outstanding.length && <Text style={{ color: palette.secondary, lineHeight: 21 }}>All work synchronized.</Text>}
       {outstanding.map(row => <View key={row.id} style={{ borderTopWidth: 1, borderColor: palette.border, paddingTop: 12, gap: 8 }}>
         <Text style={{ color: palette.text, fontWeight: '600' }}>{workName(row)} · {row.state === 'conflict' ? 'Needs review' : row.state}</Text>
-        {!!row.error && <Text accessibilityRole="alert" style={{ color: palette.danger, lineHeight: 21 }}>{row.error}</Text>}
+        {row.kind === 'photo' && <Text style={{ color: palette.secondary, fontSize: 12 }}>Job {row.jobId} · saved photo {row.id}</Text>}
+        {!!row.error && <Text accessibilityRole="alert" style={{ color: palette.danger, lineHeight: 21 }}>{queuedPhotoError(row)}</Text>}
         {row.kind==='visit'&&<View style={{gap:5}}><Text style={{color:palette.secondary}}>Original visit: {new Date(row.record.occurredAt).toLocaleString()}</Text>{!!row.record.note&&<Text style={{color:palette.text}}>{row.record.note}</Text>}<Text style={{color:palette.secondary}}>{row.state==='conflict'?'Management attention is required. The original evidence and revision are retained.':'Saved on this device; server confirmation requires authorized synchronization.'}</Text></View>}
         {row.kind === 'service-form' && <View style={{ gap: 5 }}><Text style={{ color: palette.text }}>{row.template?.name || 'Service template'} · version {row.record.templateVersion}</Text>
           {row.template?.fields?.filter(field => row.record.answers?.[field.id] != null).map(field => <Text key={field.id} style={{ color: palette.secondary, fontSize: 14, lineHeight: 21 }}>{field.label}: {Array.isArray(row.record.answers[field.id]) ? row.record.answers[field.id].join(', ') : String(row.record.answers[field.id])}{field.unit ? ` ${field.unit}` : ''}</Text>)}

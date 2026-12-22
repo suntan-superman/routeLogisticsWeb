@@ -1,5 +1,9 @@
 # Route Logistics — system acceptance reconciliation
 
+## December 22 Release 9 owner finding
+
+Release 8 physical testing passed Android offline restart, On Duty · Offline restoration, further editing and synchronization. iOS restored workspace, shift and editing but a retained Theo Brooks photograph failed to read during upload, leaving completion pending and web Scheduled. RL-SAT-058 is open; the file's current physical availability is unverified. Release 9 corrects mobile media reference resolution and completion dependency handling for physical retest. No additional formal case is marked PASS from this partial sequence; M11, M12 and X09 remain PARTIAL and formal totals stay **5 owner PASS, 4 automated PASS, 39 PARTIAL, 7 PENDING**.
+
 ## December 22 Release 8 focused owner finding
 
 On installed iOS 1.0.4 build 8 and Android 1.0.4 code 10, offline process restart restored identity, company workspace, cached appointments and saved work, but duty status became **Check Status** and editing remained blocked. This supersedes the narrower Release 7 iOS-only observation for RL-SAT-057. A shared mobile shift-state restoration correction is prepared in Release 8; neither physical platform has accepted the corrected build. M11, M12 and X09 remain PARTIAL. Formal totals remain **5 owner PASS, 4 automated PASS, 39 PARTIAL, 7 PENDING**.

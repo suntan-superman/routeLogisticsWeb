@@ -1,5 +1,9 @@
 # Route Logistics acceptance execution checklist
 
+## December 22 Release 9 physical regression finding
+
+Release 8 restored offline shift state on both platforms. Android passed the owner's offline restart and synchronization check; iOS restored duty and work but the existing Theo Brooks photo could not be read during upload, leaving completion pending and web Scheduled. RL-SAT-058 is open pending physical confirmation with iOS 1.0.4 (10) and Android 1.0.4 (12). Preserve the original queued photo and the unrelated Priya Shah assignment-conflict evidence. See [Release 9](ROUTE_LOGISTICS_SAT_CORRECTION_RELEASE_9.md).
+
 ## December 22 Release 8 physical regression finding
 
 The owner installed iOS 1.0.4 (8) and Android 1.0.4 (10). Both restored the authenticated workspace, cached assignments and saved work after an offline process restart, but displayed **Check Status** and prevented further work entry. RL-SAT-057 remains open. Release 8 restores the previously verified active shift from its scoped local record under the existing authorization limit; iOS 1.0.4 (9) and Android 1.0.4 (11) require physical acceptance before this finding can close.

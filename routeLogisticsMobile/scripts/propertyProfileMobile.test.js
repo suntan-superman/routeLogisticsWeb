@@ -21,7 +21,7 @@ const mockRequire = name => {
   if (name === 'expo-file-system/legacy') return { documentDirectory: 'file:///docs/', getInfoAsync: async () => ({ exists: false }), makeDirectoryAsync: async () => {}, writeAsStringAsync: async () => {}, EncodingType: { Base64: 'base64' } };
   if (name === '@react-native-community/netinfo') return { fetch: async () => ({ isConnected: true }) };
   if (name.endsWith('/firebase')) return { auth: { currentUser: { uid: 'technician' } } };
-  if (name.endsWith('/offline')) return { cachedRead: (_key, loader) => loader(), propertyCacheAccountSegment: uid => uid, queuedWork: async () => pending, subscribeOffline: () => () => {} };
+  if (name.endsWith('/offline')) return { cachedRead: (_key, loader) => loader(), propertyCacheAccountSegment: uid => uid, queuedWork: async () => pending, subscribeOffline: () => () => {}, queuedPhotoUri: row => row.localUri || null, queuedPhotoError: row => row.error || '' };
   if (name.endsWith('/workspaceApi')) return { callWorkspace: async (_fn, input) => input.action === 'overview' ? { property: { label: 'Home', address: '10 Example Street' }, customer: { name: 'Synthetic person' }, alerts: [], plans: [], lastCompleted: null, upcoming: [], photos: [] } : input.action === 'listPhotos' ? (photoReads++, { photos: [
     { id: 'approved-ref', category: 'entrance', status: 'approved' },
     { id: 'pending-ref', category: 'exterior', status: 'proposed' },

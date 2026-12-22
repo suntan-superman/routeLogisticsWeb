@@ -230,6 +230,8 @@ export const savePhotoOffline = (job, uri, metadata = {}) => saveWork(async () =
   await FileSystem.makeDirectoryAsync(directory, { intermediates: true });
   const localUri = `${directory}${id}.jpg`;
   await FileSystem.copyAsync({ from: uri, to: localUri });
+  const copied = await FileSystem.getInfoAsync(localUri);
+  if (!copied.exists || copied.isDirectory || copied.size === 0) throw new Error('Photo could not be saved on this device. Capture it again before leaving this visit.');
   if (offlineScope() !== scope) throw new Error('Your workspace changed. Reopen the job before saving this photo.');
   const base = attribution.companyId ? `companies/${attribution.companyId}` : `users/${attribution.userId}`;
   const safeMetadata = Object.fromEntries(['source', 'fileName', 'mimeType'].filter(key => typeof metadata[key] === 'string').map(key => [key, metadata[key].slice(0, 255)]));
@@ -238,21 +240,58 @@ export const savePhotoOffline = (job, uri, metadata = {}) => saveWork(async () =
     safeMetadata.referenceCaption = String(metadata.referenceCaption || '').slice(0, 500);
   }
   for (const key of ['width', 'height']) if (Number.isFinite(metadata[key]) && metadata[key] > 0) safeMetadata[key] = metadata[key];
-  await queue(scope).add({ id, kind: 'photo', jobId: job.id, customerId: job.customerId || null, propertyId: job.servicePropertyId || job.serviceProperty?.propertyId || null, localUri, metadata: safeMetadata, attribution, storagePath: `${base}/jobs/${job.id}/${id}.jpg`, createdAt: Date.now() });
+  // A relative reference survives iOS application-container relocation. The
+  // operation ID is also the filename, so resolution never searches other jobs.
+  await queue(scope).add({ id, kind: 'photo', jobId: job.id, customerId: job.customerId || null, propertyId: job.servicePropertyId || job.serviceProperty?.propertyId || null, localUri: `rl-photos/${id}.jpg`, metadata: safeMetadata, attribution, storagePath: `${base}/jobs/${job.id}/${id}.jpg`, createdAt: Date.now() });
   recordOfflineTiming('photo','local-save',timing); void flushOffline().catch(() => {}); return id;
 });
+export function queuedPhotoUri(row) {
+  if (row?.kind !== 'photo' || !/^[A-Za-z0-9-]{16,100}$/.test(row.id || '')) return null;
+  const file = `rl-photos/${row.id}.jpg`;
+  // Accept only the exact historical path for this queue identity. Never read
+  // an arbitrary path from persisted data or another application directory.
+  if (row.localUri !== file && !(typeof row.localUri === 'string' && row.localUri.endsWith(`/${file}`)
+    && row.localUri.startsWith('file://') && row.localUri.includes('/Documents/rl-photos/'))) return null;
+  return `${FileSystem.documentDirectory}${file}`;
+}
+export function queuedPhotoError(row) {
+  if (row?.kind !== 'photo') return row?.error || '';
+  if (row.errorCode === 'photo-missing' || /File is not readable|readAsStringAsync|ENOENT/i.test(row.error || ''))
+    return 'Saved photo could not be located. Review or replace the photograph before completing this visit.';
+  if (row.errorCode === 'photo-unreadable') return 'Saved photo cannot be read. Review or replace the photograph before completing this visit.';
+  return row.error || '';
+}
+async function readablePhotoUri(row) {
+  const current = queuedPhotoUri(row);
+  if (!current) throw Object.assign(new Error('Saved photo reference is invalid. Review this job before retrying.'), { code: 'photo-invalid-reference' });
+  const candidates = [current];
+  if (row.localUri !== current && typeof row.localUri === 'string' && row.localUri.startsWith('file://')) candidates.push(row.localUri);
+  for (const candidate of candidates) {
+    const info = await FileSystem.getInfoAsync(candidate).catch(() => null);
+    if (info?.exists && !info.isDirectory) return candidate;
+  }
+  throw Object.assign(new Error('Saved photo could not be located. Review or replace the photograph before completing this visit.'), { code: 'photo-missing' });
+}
 async function sendPhoto(row, scope) {
   if (offlineScope() !== scope) throw new Error('Workspace changed.');
+  let uploadedFileUri = null;
   if (!row.uploadedAt) {
-    const base64 = await FileSystem.readAsStringAsync(row.localUri, { encoding: FileSystem.EncodingType.Base64 });
+    const localUri = await readablePhotoUri(row);
+    let base64;
+    try { base64 = await FileSystem.readAsStringAsync(localUri, { encoding: FileSystem.EncodingType.Base64 }); }
+    catch (failure) {
+      console.warn('Saved photo read failed', { operationId: row.id, cause: failure.message });
+      throw Object.assign(new Error('Saved photo cannot be read. Review or replace the photograph before completing this visit.'), { code: 'photo-unreadable', cause: failure });
+    }
     await callWorkspace('rlJobPhoto', { action: 'upload', operationId: row.id, jobId: row.jobId, base64 });
+    uploadedFileUri = localUri;
     await queue(scope).patch(row.id, { uploadedAt: Date.now() });
   }
   if (row.metadata?.referenceCategory) {
     if (!row.customerId || !row.propertyId) throw new Error('The photo was uploaded, but this job has no saved property for a reference proposal. The photo remains available to retry.');
     await callWorkspace('rlPropertyProfile', { action: 'propose', customerId: row.customerId, propertyId: row.propertyId, jobId: row.jobId, photoId: `${row.attribution.userId}_${row.id}`, operationId: row.id, category: row.metadata.referenceCategory, caption: row.metadata.referenceCaption || '' });
   }
-  return { status: 'synced' };
+  return { status: 'synced', uploadedFileUri };
 }
 export const saveApplicationOffline = (jobId, record) => saveWork(async () => {
   const timing = Date.now();
@@ -336,7 +375,10 @@ export function flushOffline() {
     // Photos do not advance the job revision chain, so drain other runnable
     // evidence first while retaining FIFO order within each class.
     const queued = await work.read();
-    const scheduled = [...queued.filter(row => row.kind === 'alert-ack'), ...queued.filter(row => row.kind !== 'photo' && row.kind !== 'alert-ack'), ...queued.filter(row => row.kind === 'photo')];
+    const completion = row => row.kind === 'job' && row.patch?.status === 'completed';
+    const scheduled = [...queued.filter(row => row.kind === 'alert-ack'),
+      ...queued.filter(row => row.kind !== 'photo' && row.kind !== 'alert-ack' && !completion(row)),
+      ...queued.filter(row => row.kind === 'photo'), ...queued.filter(completion)];
     for (const saved of scheduled) {
       const row = (await work.read()).find((entry) => entry.id === saved.id);
       if (!row) continue;
@@ -346,6 +388,10 @@ export function flushOffline() {
       // A saved critical acknowledgment must be accepted before dependent work.
       // Keep later evidence pending if it fails; the original queue entries remain intact.
       if (blockedByAlertAcknowledgment(row, ordered)) continue;
+      // Completion cannot overtake photos saved for this job. A
+      // missing photo remains reviewable while other jobs keep synchronizing.
+      if (row.kind === 'job' && row.patch?.status === 'completed' && ordered.some(other => other.kind === 'photo' && other.jobId === row.jobId
+        && !['synced', 'discarded'].includes(other.state))) continue;
       const earlier = ordered.slice(0, ordered.findIndex((entry) => entry.id === row.id)).find((other) => other.jobId === row.jobId && (revisionOperation(other) || row.patch?.status === 'completed' && other.kind === 'service-form') && !['synced', 'discarded'].includes(other.state));
       if (revisionOperation(row) && earlier) continue;
       if (row.versionDependency && !ordered.some(other => other.id === row.versionDependency && other.state === 'synced')) { await work.patch(row.id, { state:'conflict', error:'An earlier saved operation was changed or discarded. This evidence is retained for management review.', errorCode:'revision-chain-changed' }); continue; }
@@ -378,7 +424,10 @@ export function flushOffline() {
           }
         }
         if (result.status === 'synced' && row.kind === 'visit') { const bases=await readCache('job-bases',scope)||{}; if(bases[row.jobId]) { bases[row.jobId]={...bases[row.jobId],updatedAt:result.version}; await writeCache('job-bases',bases,scope); } }
-        if (result.status === 'synced' && row.kind === 'photo') await FileSystem.deleteAsync(row.localUri, { idempotent: true });
+        if (result.status === 'synced' && row.kind === 'photo') {
+          const localUri = result.uploadedFileUri || queuedPhotoUri(row);
+          if (localUri) await FileSystem.deleteAsync(localUri, { idempotent: true });
+        }
         if (result.status === 'synced' && row.kind === 'service-form') {
           const cached = await readCache(`service-form:${row.jobId}`, scope);
           if (cached?.form?.assignmentVersion === row.record.assignmentVersion) await writeCache(`service-form:${row.jobId}`, { ...cached, form: { ...cached.form, answers: row.record.answers, status: row.record.status, responseVersion: result.version } }, scope);
@@ -389,7 +438,7 @@ export function flushOffline() {
         const shiftRequired = error.details?.reason === 'shift-required';
         const attempts = row.attempts + 1, retryable = ['functions/unavailable', 'functions/deadline-exceeded', 'functions/internal', 'functions/resource-exhausted', 'storage/retry-limit-exceeded', 'unavailable'].includes(error.code) || await isOffline();
         const conflict = row.kind === 'visit' && ['permission-denied','unauthenticated','aborted','failed-precondition'].includes(String(error.code || '').split('/').pop());
-        await work.patch(row.id, { state: shiftRequired ? 'pending' : conflict ? 'conflict' : retryable && attempts < 5 ? 'pending' : 'failed', attempts: shiftRequired ? row.attempts : attempts, nextAttempt: shiftRequired ? Date.now() + 12 * 3600000 : Date.now() + retryDelay(attempts), error: shiftRequired ? 'Saved on this device. Start your shift to synchronize this work.' : error.message || 'Sync failed.', errorCode: shiftRequired ? 'shift-required' : error.code || null });
+        await work.patch(row.id, { state: shiftRequired ? 'pending' : conflict ? 'conflict' : retryable && attempts < 5 ? 'pending' : 'failed', attempts: shiftRequired ? row.attempts : attempts, nextAttempt: shiftRequired ? Date.now() + 12 * 3600000 : Date.now() + retryDelay(attempts), error: shiftRequired ? 'Saved on this device. Start your shift to synchronize this work.' : error.message || 'Photo could not be uploaded. Retry when connected.', errorCode: shiftRequired ? 'shift-required' : error.code || null });
       }
     }
     } finally { notify(); }
@@ -450,7 +499,7 @@ export async function purgeOfflineForAccount(uid) {
   const prefix = accountPrefix(uid), records = await accountQueues(uid);
   const directory = `${FileSystem.documentDirectory}rl-photos/`;
   // Never delete arbitrary picker/library paths or another account's photos.
-  const photos = new Set(records.flatMap(record => record.rows).filter(row => row.kind === 'photo' && typeof row.localUri === 'string' && row.localUri.startsWith(directory) && /^[A-Za-z0-9-]+\.jpg$/.test(row.localUri.slice(directory.length))).map(row => row.localUri));
+  const photos = new Set(records.flatMap(record => record.rows).filter(row => row.kind === 'photo').map(queuedPhotoUri).filter(uri => uri?.startsWith(directory)));
   await Promise.all([...photos].map(uri => FileSystem.deleteAsync(uri, { idempotent: true })));
   // Reference images are private account-scoped caches, separate from queued job evidence.
   if (uid) await FileSystem.deleteAsync(`${FileSystem.documentDirectory}rl-property-refs/${propertyCacheAccountSegment(uid)}/`, { idempotent: true });

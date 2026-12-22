@@ -7,8 +7,9 @@ const babel = require('@babel/core');
 const root = path.resolve(__dirname, '..');
 
 function fixture() {
-  const storage = new Map(), copies = [], calls = [], operations = new Map(), visitOperations=new Map(), modules = new Map();
-  let online = true, nextId = 0, syncError = null, proposalError = null, hold = null, storageError = null, storageReadHold=null, serviceResult = {status:'synced',version:1};
+  const storage = new Map(), files = new Map(), unreadable = new Set(), copies = [], calls = [], operations = new Map(), visitOperations=new Map(), modules = new Map();
+  let documentDirectory = 'file:///documents/';
+  let online = true, nextId = 0, syncError = null, photoError = null, proposalError = null, hold = null, storageError = null, storageReadHold=null, serviceResult = {status:'synced',version:1};
   const claims = { companyId: 'acme', role: 'technician', membershipId: 'member' };
   const auth = { currentUser: { uid: 'tech', emailVerified: true }, app: { options: { projectId: 'mi-factotum-field-service' } } };
   const job = { id: 'job', companyId: 'acme', assignedTo: 'member', status: 'in-progress', updatedAt: '2026-11-13T10:00:00.000Z' };
@@ -19,7 +20,7 @@ function fixture() {
   };
   const workspace = {
     readWorkspace: async (resource, data) => { assert.equal(resource, 'jobs'); assert.equal(data.id, job.id); assertAccess(); return { job: { ...job } }; },
-    callWorkspace: async (name, data) => { calls.push({ name, ...data }); if(name==='rlApplyJobOperation') return applyJob(data); assertAccess(); if (syncError) throw syncError; if (name === 'rlPropertyProfile' && proposalError) throw proposalError;
+    callWorkspace: async (name, data) => { calls.push({ name, ...data }); if(name==='rlApplyJobOperation') return applyJob(data); assertAccess(); if (syncError) throw syncError; if (name === 'rlJobPhoto' && photoError) throw photoError; if (name === 'rlPropertyProfile' && proposalError) throw proposalError;
       if(name==='rlJobVisit'){
         if(visitOperations.has(data.operationId))return visitOperations.get(data.operationId);
         if(['completed','cancelled','canceled'].includes(job.status))throw Object.assign(new Error('This job is closed.'),{code:'functions/failed-precondition'});
@@ -51,7 +52,11 @@ function fixture() {
       };
       if (name === '@react-native-community/netinfo') return { fetch: async () => ({ isConnected: online, isInternetReachable: online }) };
       if (name === 'expo-crypto') return { randomUUID: () => `00000000-0000-4000-8000-${String(++nextId).padStart(12, '0')}` };
-      if (name === 'expo-file-system/legacy') return { documentDirectory: 'file:///documents/', EncodingType:{Base64:'base64'}, makeDirectoryAsync: async () => {}, copyAsync: async data => copies.push(data), readAsStringAsync: async () => 'base64', deleteAsync: async () => {} };
+      if (name === 'expo-file-system/legacy') return { get documentDirectory(){return documentDirectory;}, EncodingType:{Base64:'base64'}, makeDirectoryAsync: async () => {},
+        copyAsync: async data => { copies.push(data); files.set(data.to, files.get(data.from) || 'base64'); },
+        getInfoAsync: async uri => ({ exists: files.has(uri), isDirectory: false }),
+        readAsStringAsync: async uri => { if (!files.has(uri) || unreadable.has(uri)) throw new Error('File is not readable'); return files.get(uri); },
+        deleteAsync: async uri => { files.delete(uri); } };
       if (name === '../constants/firebase') return { auth, functions: {} };
       if (name === 'react-native') return { AppState: { currentState: 'active' } };
       if (name === './tenancy') return { getClaims: () => claims, requireWorkspace: () => { if (!auth.currentUser || !claims.companyId) throw new Error('Accept your company invitation or refresh your workspace before continuing.'); }, tenantFields: () => ({ userId: auth.currentUser.uid, companyId: claims.companyId }) };
@@ -67,8 +72,10 @@ function fixture() {
     return module.exports;
   }
   const offline = load('services/offline.js'), completion = load('services/jobCompletion.js'), estimateVisits = load('services/estimateVisitOperations.js'), timings = load('services/offlineTimings.js');
-  return { ...offline, ...completion, ...estimateVisits, ...timings, job, claims, auth, copies, calls, operations, visitOperations, storage, restartOffline:()=>{modules.delete(path.resolve(root,'services/offline.js'));return load('services/offline.js');},
-    online: value => { online = value; }, failSync: value => { syncError = value; }, failProposal: value => { proposalError = value; }, holdSync: value => { hold = value; }, failStorage: value => { storageError = value; }, holdStorageRead:value=>{storageReadHold=value;},serviceResult:value=>{serviceResult=value;} };
+  return { ...offline, ...completion, ...estimateVisits, ...timings, job, claims, auth, files, unreadable, copies, calls, operations, visitOperations, storage,
+    relocateDocuments: uri => { const previous=documentDirectory; documentDirectory=uri; for(const [name,value] of [...files]) if(name.startsWith(previous)){files.delete(name);files.set(uri+name.slice(previous.length),value);} },
+    restartOffline:()=>{modules.delete(path.resolve(root,'services/offline.js'));return load('services/offline.js');},
+    online: value => { online = value; }, failSync: value => { syncError = value; }, failPhoto: value => { photoError = value; }, failProposal: value => { proposalError = value; }, holdSync: value => { hold = value; }, failStorage: value => { storageError = value; }, holdStorageRead:value=>{storageReadHold=value;},serviceResult:value=>{serviceResult=value;} };
 }
 const draft = { actualWorkDone: 'Applied treatment', actualHours: '1.5', completionNotes: 'Work documented.' };
 const visit = (type='arrived',extra={})=>({operationId:`offline-visit-${type}-00000001`,type,note:type==='access-blocked'?'Gate locked; attempted customer contact.':'Field evidence',occurredAt:new Date().toISOString(),...extra});
@@ -250,7 +257,7 @@ test('arrival, work notes, photo, departure and completion inherit only their ex
  const revisionCalls=f.calls.filter(call=>['rlJobVisit','rlApplyJobOperation'].includes(call.name));
  assert.deepEqual(revisionCalls.map(call=>call.name),['rlJobVisit','rlApplyJobOperation','rlJobVisit','rlApplyJobOperation']);
   const revisions=after.filter(row=>['job','visit'].includes(row.kind));for(let index=1;index<revisions.length;index++)assert.equal(revisionCalls[index].expectedVersion,revisions[index-1].serverVersion);
-  assert.equal(f.calls.filter(call=>call.name==='rlJobPhoto').length,1);assert.equal(f.calls.at(-1).name,'rlJobPhoto','slow photo uploads must not block visit/completion synchronization');
+  assert.equal(f.calls.filter(call=>call.name==='rlJobPhoto').length,1);assert.equal(f.calls.at(-2).name,'rlJobPhoto','queued job evidence must upload before dependent completion');
  const timingRows=f.readOfflineTimings();
  for(const kind of ['arrival','notes','photo','departure','completion']){
    assert.ok(timingRows.some(row=>row.kind===kind&&row.phase==='local-save'),`${kind} local save was not measured`);
@@ -438,11 +445,107 @@ test('photo queue preserves metadata, copied file and scoped operation when offl
   const row = await f.getQueuedOperation(id);
   assert.equal(row.jobId, 'job'); assert.equal(row.state, 'pending'); assert.equal(row.attribution.companyId, 'acme');
   assert.deepEqual(row.metadata, { source: 'library', fileName: 'evidence.jpg', mimeType: 'image/jpeg', width: 800, height: 600 });
-  assert.match(row.localUri, /^file:\/\/\/documents\/rl-photos\//);
+  assert.equal(row.localUri, `rl-photos/${id}.jpg`);
   f.failStorage(new Error('Storage full.'));
   await assert.rejects(f.savePhotoOffline({ ...f.job }, 'file:///selected-still-available.jpg'), /Storage full/);
   assert.equal(f.copies.at(-1).from, 'file:///selected-still-available.jpg');
   assert.equal((await f.queuedWork()).length, 1);
+});
+
+test('a queued photo survives an offline restart and a relocated Documents container without duplicate upload', async () => {
+  const f=fixture();f.online(false);
+  const id=await f.savePhotoOffline({...f.job},'file:///camera.jpg',{source:'camera'});
+  const before=await f.getQueuedOperation(id);
+  assert.equal(before.localUri,`rl-photos/${id}.jpg`);
+  f.relocateDocuments('file:///new-container/Documents/');
+  const restarted=f.restartOffline();
+  assert.equal(restarted.queuedPhotoUri(before),`file:///new-container/Documents/rl-photos/${id}.jpg`);
+  f.online(true);await restarted.flushOffline();await restarted.flushOffline();
+  assert.equal((await restarted.getQueuedOperation(id)).state,'synced');
+  assert.equal(f.calls.filter(call=>call.name==='rlJobPhoto'&&call.operationId===id).length,1);
+});
+
+test('a legacy absolute photo path is recovered only by its same-ID file in the current Documents directory', async () => {
+  const f=fixture();f.online(false);const id=await f.savePhotoOffline({...f.job},'file:///camera.jpg');
+  const key=[...f.storage.keys()].find(value=>value.endsWith(':queue'));
+  const rows=JSON.parse(f.storage.get(key));rows[0].localUri=`file:///old-container/Documents/rl-photos/${id}.jpg`;f.storage.set(key,JSON.stringify(rows));
+  f.relocateDocuments('file:///new-container/Documents/');
+  const restarted=f.restartOffline();f.online(true);await restarted.flushOffline();
+  assert.equal((await restarted.getQueuedOperation(id)).state,'synced');
+  assert.equal(f.calls.filter(call=>call.name==='rlJobPhoto').length,1);
+  assert.equal(restarted.queuedPhotoUri({...rows[0],localUri:'file:///other-job.jpg'}),null);
+});
+
+test('missing photo remains reviewable, blocks its completion, and does not block another job operation', async () => {
+  const f=fixture();f.online(false);
+  const id=await f.savePhotoOffline({...f.job},'file:///camera.jpg');
+  const completion=await f.completeJob({...f.job},draft);
+  await f.saveApplicationOffline('unrelated-job',{purpose:'synthetic'});
+  f.files.delete(`file:///documents/rl-photos/${id}.jpg`);
+  f.online(true);await f.flushOffline();
+  const photo=await f.getQueuedOperation(id),done=await f.getQueuedOperation(completion.operationId);
+  assert.equal(photo.state,'failed');assert.equal(photo.errorCode,'photo-missing');
+  assert.match(photo.error,/Saved photo could not be located/);
+  assert.equal(done.state,'pending');assert.equal(f.job.status,'in-progress');
+  assert.equal((await f.queuedWork()).find(row=>row.kind==='application').state,'synced');
+  assert.equal(f.calls.filter(call=>call.name==='rlApplyJobOperation'&&call.patch?.status==='completed').length,0);
+});
+
+test('an existing but unreadable photo shows actionable guidance and retains the original queue entry', async () => {
+  const f=fixture();f.online(false);const id=await f.savePhotoOffline({...f.job},'file:///camera.jpg');
+  const completion=await f.completeJob({...f.job},draft);
+  f.unreadable.add(`file:///documents/rl-photos/${id}.jpg`);f.online(true);await f.flushOffline();
+  const photo=await f.getQueuedOperation(id);
+  assert.equal(photo.state,'failed');assert.equal(photo.errorCode,'photo-unreadable');
+  assert.match(photo.error,/Saved photo cannot be read/);
+  assert.equal((await f.getQueuedOperation(completion.operationId)).state,'pending');
+  assert.equal(f.files.has(`file:///documents/rl-photos/${id}.jpg`),true);
+});
+
+test('restored photo retries with its original ID and then releases one dependent completion', async () => {
+  const f=fixture();f.online(false);const id=await f.savePhotoOffline({...f.job},'file:///camera.jpg');
+  const completion=await f.completeJob({...f.job},draft);
+  const saved=f.files.get(`file:///documents/rl-photos/${id}.jpg`);
+  f.files.delete(`file:///documents/rl-photos/${id}.jpg`);f.online(true);await f.flushOffline();
+  f.files.set(`file:///documents/rl-photos/${id}.jpg`,saved);
+  await f.resolveOffline(id,'retry');await f.flushOffline();await f.flushOffline();
+  assert.equal((await f.getQueuedOperation(id)).state,'synced');
+  assert.equal((await f.getQueuedOperation(completion.operationId)).state,'synced');
+  assert.equal(f.calls.filter(call=>call.name==='rlJobPhoto'&&call.operationId===id).length,1);
+  assert.equal(f.operations.size,1);
+});
+
+test('a replacement photo captured after pending completion still uploads before completion', async () => {
+  const f=fixture();f.online(false);const lost=await f.savePhotoOffline({...f.job},'file:///old.jpg');
+  const completion=await f.completeJob({...f.job},draft);
+  f.files.delete(`file:///documents/rl-photos/${lost}.jpg`);
+  const replacement=await f.savePhotoOffline({...f.job},'file:///replacement.jpg');
+  await f.resolveOffline(lost,'discard');f.online(true);await f.flushOffline();
+  assert.equal((await f.getQueuedOperation(lost)).state,'discarded');
+  assert.equal((await f.getQueuedOperation(replacement)).state,'synced');
+  assert.equal((await f.getQueuedOperation(completion.operationId)).state,'synced');
+  assert.equal(f.calls.at(-2).name,'rlJobPhoto');
+  assert.equal(f.calls.at(-1).name,'rlApplyJobOperation');
+});
+
+test('interrupted upload keeps the photo and completion pending until a same-ID retry succeeds', async () => {
+  const f=fixture();f.online(false);const id=await f.savePhotoOffline({...f.job},'file:///camera.jpg');
+  const completion=await f.completeJob({...f.job},draft);
+  f.failPhoto(Object.assign(new Error('Network interrupted'),{code:'functions/unavailable'}));f.online(true);await f.flushOffline();
+  assert.equal((await f.getQueuedOperation(id)).state,'pending');
+  assert.equal((await f.getQueuedOperation(completion.operationId)).state,'pending');
+  assert.equal(f.files.has(`file:///documents/rl-photos/${id}.jpg`),true);
+  f.failPhoto(null);await f.resolveOffline(id,'retry');await f.flushOffline();
+  assert.equal((await f.getQueuedOperation(id)).state,'synced');
+  assert.equal((await f.getQueuedOperation(completion.operationId)).state,'synced');
+  assert.equal(f.operations.size,1);
+  assert.ok(f.calls.filter(call=>call.name==='rlJobPhoto').every(call=>call.operationId===id));
+});
+
+test('historical native photo errors are presented as recovery guidance without changing retained evidence', async () => {
+  const f=fixture();const row={kind:'photo',id:'00000000-0000-4000-8000-000000000001',error:"Calling the 'readAsStringAsync' function has failed: File is not readable"};
+  assert.match(f.queuedPhotoError(row),/Saved photo could not be located/);
+  assert.match(row.error,/readAsStringAsync/);
 });
 
 test('offline property reference proposal retains the job photo and stable operation across restart', async () => {

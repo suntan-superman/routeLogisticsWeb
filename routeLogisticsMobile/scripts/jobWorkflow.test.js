@@ -344,6 +344,32 @@ test('Release 10 review shows queued contents and offers job-specific recovery, 
   assert.equal(closes, 1);
 });
 
+test('actual review screen resumes a saved completion with an unrelated failed photo and reaches server-confirmed state', async () => {
+  saved.set('theo-completion', { id: 'theo-completion', kind: 'job', jobId: 'assigned', state: 'pending', patch: { status: 'completed', actualWorkDone: 'Completed pest treatment', actualHours: 1, completionNotes: 'Entry points checked' } });
+  saved.set('missing-photo', { id: 'missing-photo', kind: 'photo', jobId: 'assigned', state: 'failed', errorCode: 'photo-missing' });
+  await render(job({ status: 'scheduled' }));
+  await press('Review and completion');
+  assert.match(displayed(), /Saved completion on this device/);
+  assert.match(displayed(), /photograph needs attention/);
+  assert.ok(control('Resume saved completion'));
+  loader = async () => ({ status: 'synced', operationId: 'theo-completion' });
+  await press('Resume saved completion');
+  assert.equal(calls.at(-1).options.retryOperationId, 'theo-completion');
+  assert.equal(calls.at(-1).draft.actualWorkDone, 'Completed pest treatment');
+  assert.equal(calls.at(-1).draft.completionNotes, 'Entry points checked');
+  assert.equal(changes, 1);
+});
+
+test('saved completion recovery action remains visible on the Android review screen', async () => {
+  native.Platform.OS = 'android';
+  saved.set('theo-completion', { id: 'theo-completion', kind: 'job', jobId: 'assigned', state: 'pending', patch: { status: 'completed', actualWorkDone: 'Completed pest treatment', actualHours: 1, completionNotes: 'Entry points checked' } });
+  saved.set('missing-photo', { id: 'missing-photo', kind: 'photo', jobId: 'assigned', state: 'failed', errorCode: 'photo-missing' });
+  await render(job({ status: 'scheduled' }));
+  await press('Review and completion');
+  assert.ok(control('Resume saved completion'));
+  assert.ok(control('Recover photograph in Photos'));
+});
+
 test('pending completion always provides a direct Photos path even before photo failure classification settles', async () => {
   saved.set('pending-one', { id: 'pending-one', kind: 'job', jobId: 'assigned', state: 'pending', patch: { status: 'completed', actualWorkDone: 'Treated entry points', actualHours: 1, completionNotes: 'Gate closed' } });
   saved.set('pending-photo', { id: 'pending-photo', kind: 'photo', jobId: 'assigned', state: 'pending' });

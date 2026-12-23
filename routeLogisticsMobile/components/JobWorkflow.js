@@ -611,8 +611,9 @@ export default function JobWorkflow({ job, visible = true, onClose, onChanged, o
               <Text style={{ color: palette.text, ...tokens.type.support }}>Labor hours: {savedCompletion.patch?.actualHours ?? 'Not entered'}</Text>
               <Text style={{ color: palette.text, ...tokens.type.support }}>Completion notes: {savedCompletion.patch?.completionNotes || 'None'}</Text>
               {!!savedCompletion.patch?.departureExceptionReason && <Text style={{ color: palette.text, ...tokens.type.support }}>Departure exception: {savedCompletion.patch.departureExceptionReason}</Text>}
-              {!!failedPhotos && <Text style={{ color: palette.danger, ...tokens.type.support }}>{failedPhotos} failed photograph{failedPhotos === 1 ? '' : 's'} must be retried, replaced, or explicitly removed if optional.</Text>}
+              {!!failedPhotos && <Text style={{ color: palette.danger, ...tokens.type.support }}>{failedPhotos} photograph{failedPhotos === 1 ? '' : 's'} {failedPhotos === 1 ? 'needs' : 'need'} attention. A photo outside an existing finalized report will not block completion after the server verifies the report and accepted evidence.</Text>}
               <GlassButton secondary title="Review work details and checklist" disabled={busy} onPress={() => openStage('work')} />
+              <GlassButton title="Resume saved completion" disabled={busy || workReadOnly || missingCritical.length > 0} onPress={() => { const saved = savedDraft(savedCompletion); setDraft(saved); setRetryOperationId(savedCompletion.id); void submit(saved, savedCompletion.id); }} />
               <GlassButton secondary title="Use saved completion details" disabled={busy} onPress={resumeSaved} />
               <GlassButton secondary title={failedPhotos ? 'Recover photograph in Photos' : 'Review photos and evidence'} disabled={busy} onPress={() => openStage('photos')} />
               <GlassButton secondary title="Update saved completion with these details" disabled={busy || workReadOnly || retryOperationId !== savedCompletion.id} onPress={updateSaved} />

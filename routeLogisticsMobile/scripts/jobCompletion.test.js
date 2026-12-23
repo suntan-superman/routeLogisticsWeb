@@ -9,7 +9,7 @@ const root = path.resolve(__dirname, '..');
 function fixture() {
   const storage = new Map(), files = new Map(), unreadable = new Set(), copies = [], calls = [], operations = new Map(), visitOperations=new Map(), modules = new Map(), remotePhotos = [];
   let documentDirectory = 'file:///documents/';
-  let online = true, nextId = 0, syncError = null, photoError = null, proposalError = null, hold = null, storageError = null, storageReadHold=null, serviceResult = {status:'synced',version:1};
+  let online = true, nextId = 0, syncError = null, photoError = null, proposalError = null, hold = null, storageError = null, storageReadHold=null, serviceResult = {status:'synced',version:1}, serviceView = { form: null, reports: [] };
   const claims = { companyId: 'acme', role: 'technician', membershipId: 'member' };
   const auth = { currentUser: { uid: 'tech', emailVerified: true }, app: { options: { projectId: 'mi-factotum-field-service' } } };
   const job = { id: 'job', companyId: 'acme', assignedTo: 'member', status: 'in-progress', updatedAt: '2026-11-13T10:00:00.000Z' };
@@ -21,6 +21,7 @@ function fixture() {
   const workspace = {
     readWorkspace: async (resource, data) => { assert.ok(['jobs','photos'].includes(resource)); assert.equal(resource === 'jobs' ? data.id : data.jobId, job.id); assertAccess(); return resource === 'photos' ? { photos: [...remotePhotos] } : { job: { ...job } }; },
     callWorkspace: async (name, data) => { calls.push({ name, ...data }); if(name==='rlApplyJobOperation') return applyJob(data); assertAccess(); if (syncError) throw syncError; if (name === 'rlJobPhoto' && photoError) throw photoError; if (name === 'rlPropertyProfile' && proposalError) throw proposalError;
+      if (name === 'rlServiceForms' && data.action === 'read') return structuredClone(serviceView);
       if (name === 'rlJobPhoto' && data.action === 'upload') { const id = `tech_${data.operationId}`; if (!remotePhotos.some(photo => photo.id === id)) remotePhotos.push({ id, jobId: data.jobId }); return { status: 'synced' }; }
       if(name==='rlJobVisit'){
         if(visitOperations.has(data.operationId))return visitOperations.get(data.operationId);
@@ -76,7 +77,7 @@ function fixture() {
   return { ...offline, ...completion, ...estimateVisits, ...timings, job, claims, auth, files, unreadable, copies, calls, operations, visitOperations, remotePhotos, storage,
     relocateDocuments: uri => { const previous=documentDirectory; documentDirectory=uri; for(const [name,value] of [...files]) if(name.startsWith(previous)){files.delete(name);files.set(uri+name.slice(previous.length),value);} },
     restartOffline:()=>{modules.delete(path.resolve(root,'services/offline.js'));return load('services/offline.js');},
-    online: value => { online = value; }, failSync: value => { syncError = value; }, failPhoto: value => { photoError = value; }, failProposal: value => { proposalError = value; }, holdSync: value => { hold = value; }, failStorage: value => { storageError = value; }, holdStorageRead:value=>{storageReadHold=value;},serviceResult:value=>{serviceResult=value;} };
+    online: value => { online = value; }, failSync: value => { syncError = value; }, failPhoto: value => { photoError = value; }, failProposal: value => { proposalError = value; }, holdSync: value => { hold = value; }, failStorage: value => { storageError = value; }, holdStorageRead:value=>{storageReadHold=value;},serviceResult:value=>{serviceResult=value;},serviceView:value=>{serviceView=value;} };
 }
 const draft = { actualWorkDone: 'Applied treatment', actualHours: '1.5', completionNotes: 'Work documented.' };
 const visit = (type='arrived',extra={})=>({operationId:`offline-visit-${type}-00000001`,type,note:type==='access-blocked'?'Gate locked; attempted customer contact.':'Field evidence',occurredAt:new Date().toISOString(),...extra});
@@ -488,8 +489,57 @@ test('missing photo remains reviewable, blocks its completion, and does not bloc
   assert.equal(photo.state,'failed');assert.equal(photo.errorCode,'photo-missing');
   assert.match(photo.error,/Saved photo could not be located/);
   assert.equal(done.state,'pending');assert.equal(f.job.status,'in-progress');
+  assert.match(done.error, /service report is not finalized/);
   assert.equal((await f.queuedWork()).find(row=>row.kind==='application').state,'synced');
   assert.equal(f.calls.filter(call=>call.name==='rlApplyJobOperation'&&call.patch?.status==='completed').length,0);
+});
+
+test('finalized report permits the saved completion despite an unrelated missing optional photo', async () => {
+  const f = fixture(); f.job.status = 'scheduled'; f.online(false);
+  f.serviceView({
+    form: { status: 'completed', responseVersion: 1, template: { fields: [{ id: 'photos', type: 'photos', required: false }] }, answers: {} },
+    reports: [{ status: 'completed', responseVersion: 1 }],
+  });
+  f.remotePhotos.push({ id: 'tech_accepted-photo-a', jobId: f.job.id }, { id: 'tech_accepted-photo-b', jobId: f.job.id });
+  const photoId = await f.savePhotoOffline({ ...f.job }, 'file:///camera.jpg');
+  const completion = await f.completeJob({ ...f.job }, draft);
+  f.files.delete(`file:///documents/rl-photos/${photoId}.jpg`);
+  f.online(true); await f.flushOffline();
+  assert.equal((await f.getQueuedOperation(photoId)).state, 'failed');
+  assert.equal((await f.getQueuedOperation(completion.operationId)).state, 'synced');
+  assert.equal(f.job.status, 'completed');
+  assert.equal(f.remotePhotos.length, 2);
+  assert.equal(f.calls.filter(call => call.name === 'rlApplyJobOperation' && call.patch?.status === 'completed').length, 1);
+  assert.equal(f.calls.filter(call => call.name === 'rlServiceForms' && call.action !== 'read').length, 0);
+  assert.equal(f.operations.size, 1);
+});
+
+test('server-accepted photo reconciles a missing local upload without a duplicate upload', async () => {
+  const f = fixture(); f.online(false);
+  const photoId = await f.savePhotoOffline({ ...f.job }, 'file:///camera.jpg');
+  const completion = await f.completeJob({ ...f.job }, draft);
+  f.files.delete(`file:///documents/rl-photos/${photoId}.jpg`);
+  f.remotePhotos.push({ id: `tech_${photoId}`, jobId: f.job.id });
+  f.online(true); await f.flushOffline();
+  assert.equal((await f.getQueuedOperation(photoId)).state, 'synced');
+  assert.equal((await f.getQueuedOperation(completion.operationId)).state, 'synced');
+  assert.equal(f.remotePhotos.length, 1);
+  assert.equal(f.calls.filter(call => call.name === 'rlJobPhoto' && call.action === 'upload').length, 0);
+});
+
+test('selected report photo remains a completion dependency when its upload is missing', async () => {
+  const f = fixture(); f.online(false);
+  const photoId = await f.savePhotoOffline({ ...f.job }, 'file:///camera.jpg');
+  f.serviceView({
+    form: { status: 'completed', responseVersion: 1, template: { fields: [{ id: 'photos', type: 'photos', required: false }] }, answers: { photos: [`tech_${photoId}`] } },
+    reports: [{ status: 'completed', responseVersion: 1 }],
+  });
+  const completion = await f.completeJob({ ...f.job }, draft);
+  f.files.delete(`file:///documents/rl-photos/${photoId}.jpg`);
+  f.online(true); await f.flushOffline();
+  assert.equal((await f.getQueuedOperation(completion.operationId)).state, 'pending');
+  assert.match((await f.getQueuedOperation(completion.operationId)).error, /selected for the finalized report/);
+  assert.equal(f.job.status, 'in-progress');
 });
 
 test('an older pending photo with a missing local file is recoverable before an upload error is recorded', async () => {

@@ -378,6 +378,31 @@ async function sendPhoto(row, scope) {
   }
   return { status: 'synced', uploadedFileUri };
 }
+// A finalized report is validated by the server against its selected photos.
+// An unrelated failed capture must remain reviewable without indefinitely
+// blocking the separately saved job completion. Recheck live server state; a
+// cached report or a locally claimed upload is never sufficient.
+async function completionPhotoReady(scope, work, completionRow, outstanding) {
+  const jobId = completionRow.jobId;
+  const remote = await readWorkspace('photos', { jobId });
+  if (offlineScope() !== scope) return { ready: false, reason: 'Your workspace changed. Reopen the work order before retrying completion.' };
+  const accepted = new Set((remote.photos || []).map(photo => photo.id));
+  for (const photo of outstanding) {
+    if (!photo.metadata?.referenceCategory && accepted.has(`${photo.attribution?.userId}_${photo.id}`)) {
+      await work.patch(photo.id, { state: 'synced', uploadedAt: photo.uploadedAt || Date.now(), error: '', errorCode: null, reconciledAt: Date.now() });
+    }
+  }
+  const remaining = (await work.read()).filter(photo => photo.kind === 'photo' && photo.jobId === jobId && !['synced', 'discarded'].includes(photo.state));
+  if (!remaining.length) return { ready: true };
+  const report = await callWorkspace('rlServiceForms', { action: 'read', jobId });
+  if (offlineScope() !== scope) return { ready: false, reason: 'Your workspace changed. Reopen the work order before retrying completion.' };
+  if (report?.form?.status !== 'completed' || !report.reports?.some(item => item.status === 'completed' && item.responseVersion === report.form.responseVersion))
+    return { ready: false, reason: 'A photograph is still waiting to upload, and the service report is not finalized on the server. Recover the photo or finalize the report before retrying completion.' };
+  const selected = new Set((report.form.template?.fields || []).filter(field => field.type === 'photos').flatMap(field => report.form.answers?.[field.id] || []));
+  if (remaining.some(photo => selected.has(`${photo.attribution?.userId}_${photo.id}`)))
+    return { ready: false, reason: 'A photograph selected for the finalized report is still waiting to upload. Recover that photograph before retrying completion.' };
+  return { ready: true };
+}
 export const saveApplicationOffline = (jobId, record) => saveWork(async () => {
   const timing = Date.now();
   const scope = offlineScope(), id = Crypto.randomUUID();
@@ -473,10 +498,21 @@ export function flushOffline() {
       // A saved critical acknowledgment must be accepted before dependent work.
       // Keep later evidence pending if it fails; the original queue entries remain intact.
       if (blockedByAlertAcknowledgment(row, ordered)) continue;
-      // Completion cannot overtake photos saved for this job. A
-      // missing photo remains reviewable while other jobs keep synchronizing.
-      if (row.kind === 'job' && row.patch?.status === 'completed' && ordered.some(other => other.kind === 'photo' && other.jobId === row.jobId
-        && !['synced', 'discarded'].includes(other.state))) continue;
+      // Reconcile server-accepted photos and the finalized report before
+      // deciding whether an outstanding local photo is a real dependency.
+      if (row.kind === 'job' && row.patch?.status === 'completed') {
+        const outstanding = ordered.filter(other => other.kind === 'photo' && other.jobId === row.jobId && !['synced', 'discarded'].includes(other.state));
+        if (outstanding.length) {
+          let result = null;
+          try { result = await completionPhotoReady(scope, work, row, outstanding); }
+          catch (error) { await work.patch(row.id, { error: `Could not verify photo and finalized-report status: ${error.message || 'Reconnect and retry.'}`, errorCode: 'photo-reconciliation-unavailable' }); }
+          if (!result?.ready) {
+            if (result?.reason) await work.patch(row.id, { error: result.reason, errorCode: 'photo-awaiting-recovery' });
+            continue;
+          }
+          if (row.errorCode === 'photo-awaiting-recovery' || row.errorCode === 'photo-reconciliation-unavailable') await work.patch(row.id, { error: '', errorCode: null });
+        }
+      }
       const earlier = ordered.slice(0, ordered.findIndex((entry) => entry.id === row.id)).find((other) => other.jobId === row.jobId && (revisionOperation(other) || row.patch?.status === 'completed' && other.kind === 'service-form') && !['synced', 'discarded'].includes(other.state));
       if (revisionOperation(row) && earlier) continue;
       if (row.versionDependency && !ordered.some(other => other.id === row.versionDependency && other.state === 'synced')) { await work.patch(row.id, { state:'conflict', error:'An earlier saved operation was changed or discarded. This evidence is retained for management review.', errorCode:'revision-chain-changed' }); continue; }

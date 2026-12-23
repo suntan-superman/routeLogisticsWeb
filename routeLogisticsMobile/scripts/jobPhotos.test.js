@@ -42,6 +42,7 @@ function load(relative) {
       retireFailedPhoto: async (jobId, id) => { retries.push({ id, action: 'retire', jobId }); const row = rows.find(item => item.id === id); if (row) row.state = 'discarded'; },
     };
     if (name.endsWith('/nativeInteraction')) return { beginNativeInteraction: () => { interactions++; let released = false; return () => { if (!released) { released = true; interactions--; } }; } };
+    if (name.endsWith('/constants/firebase')) return { auth: { currentUser: { uid: 'tech' } } };
     if (name.endsWith('/ThemeProvider')) return { useTheme: () => ({ palette: { text: '#fff', secondary: '#ccc', danger: '#f66' } }) };
     throw new Error(`Unexpected dependency ${name}`);
   };
@@ -98,30 +99,36 @@ test('job evidence is the default and property reference capture requires an exp
   assert.match(text(), /property reference proposal saved on this device/);
 });
 test('an existing retained or uploaded photo restores the completed evidence step after restart', async () => {
-  remote = [{ id: 'existing-photo', jobId: 'job-one' }]; await render();
+  remote = [{ id: 'tech_existing-photo', jobId: 'job-one' }]; await render();
   assert.deepEqual(progressEvents.at(-1), { hasPhotos: true, count: 1, syncState: 'synced' });
 });
 
 test('an uploaded photo requires confirmation before removal and refreshes the job evidence list', async () => {
-  remote = [{ id: 'existing-photo', jobId: 'job-one' }]; await render();
+  remote = [{ id: 'tech_existing-photo', jobId: 'job-one' }]; await render();
   await press('Remove uploaded photo');
   assert.equal(remote.length, 1);
   await press('Keep photo'); assert.equal(remote.length, 1);
   await press('Remove uploaded photo'); await press('Confirm photo removal');
   assert.equal(remote.length, 0);
-  assert.ok(calls.some(call => call[0] === 'rlJobPhoto' && call[1]?.action === 'delete' && call[1].photoId === 'existing-photo'));
+  assert.ok(calls.some(call => call[0] === 'rlJobPhoto' && call[1]?.action === 'delete' && call[1].photoId === 'tech_existing-photo'));
   assert.match(text(), /Uploaded photo removed/);
 });
 
 test('read-only job evidence never offers uploaded-photo removal', async () => {
-  remote = [{ id: 'existing-photo', jobId: 'job-one' }];
+  remote = [{ id: 'tech_existing-photo', jobId: 'job-one' }];
   await render('job-one', {}, { readOnly: true });
   assert.equal(button('Remove uploaded photo'), undefined);
 });
 
 test('a finalized report hides uploaded-photo removal even when the job still says scheduled', async () => {
-  finalizedReport = true; remote = [{ id: 'existing-photo', jobId: 'job-one' }];
+  finalizedReport = true; remote = [{ id: 'tech_existing-photo', jobId: 'job-one' }];
   await render('job-one', { status: 'scheduled' });
+  assert.equal(button('Remove uploaded photo'), undefined);
+});
+
+test('a technician does not see removal for another photographer', async () => {
+  remote = [{ id: 'other_existing-photo', jobId: 'job-one' }];
+  await render();
   assert.equal(button('Remove uploaded photo'), undefined);
 });
 

@@ -10,6 +10,7 @@ import { beginNativeInteraction } from '../services/nativeInteraction';
 import { useTheme } from '../theme/ThemeProvider';
 import { useJobResourceRefresh } from '../services/useJobResources';
 import { ActionDialog } from './MobileUI';
+import { auth } from '../constants/firebase';
 
 const accessDenied = error => ['functions/permission-denied', 'functions/unauthenticated', 'functions/not-found'].includes(error?.code);
 const photoState = photo => {
@@ -46,13 +47,15 @@ export default function JobPhotos({ job, onBusyChange, onDraftChange, onLocalSav
     const id = target.current?.id, ticket = generation.current, request = ++loading.current;
     if (!id) return;
     if (force) deniedRead.current = null;
-    const [saved, local, report] = await Promise.allSettled([
+    const [saved, local] = await Promise.allSettled([
       deniedRead.current ? Promise.reject(deniedRead.current) : cachedRead(`photos:${id}`, async () => (await readWorkspace('photos', { jobId: id })).photos), Promise.resolve().then(() => queuedWork()),
-      callWorkspace('rlServiceForms', { action: 'read', jobId: id }),
     ]);
     if (!current(ticket, id) || request !== loading.current) return;
-    setCanRemoveUploaded(report.status === 'fulfilled' && report.value?.form?.status !== 'completed'
-      && !report.value?.reports?.some(item => item.status === 'completed'));
+    setCanRemoveUploaded(false);
+    void callWorkspace('rlServiceForms', { action: 'read', jobId: id }).then(report => {
+      if (current(ticket, id) && request === loading.current) setCanRemoveUploaded(report?.form?.status !== 'completed'
+        && !report?.reports?.some(item => item.status === 'completed'));
+    }).catch(() => {});
     if (saved.status === 'rejected' && accessDenied(saved.reason)) {
       deniedRead.current = saved.reason;
       setPhotos([]); setLoadError(saved.reason.message); if (query) throw saved.reason; return;
@@ -209,7 +212,7 @@ export default function JobPhotos({ job, onBusyChange, onDraftChange, onLocalSav
         {(photo.uploadedAt || photo.metadata?.referenceCategory) && <Text style={{ color: palette.secondary }}>This photo may already be on the server or proposed as a property reference. Retry synchronization or ask management to review it.</Text>}
       </View>)}
     </View>}
-    {!!photos.length && <><Text style={{ color: palette.text, fontWeight: '700' }}>Job photos · {photos.length}</Text><View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>{photos.map((photo, index) => <View key={photo.id} style={{ width: '47%', minWidth: 116, maxWidth: 180, gap: 4 }}>{photoNeedsRecovery(photo) && /could not be located|cannot be read|invalid/i.test(photo.error || '') ? <View style={{ width: '100%', height: 106, borderRadius: 9, borderWidth: 1, borderColor: palette.border, justifyContent: 'center', alignItems: 'center', padding: 8 }}><Text style={{ color: palette.secondary, textAlign: 'center' }}>Photo unavailable</Text></View> : <PrivatePhoto photo={photo} label={`Open job photo ${index + 1}`} onOpen={uri => setViewer({ uri, label: photo.metadata?.referenceCaption || `Job photo ${index + 1}` })} style={{ width: '100%', height: 106, borderRadius: 9 }} />}<Text style={{ color: palette.secondary, fontSize: 12 }}>{photo.metadata?.referenceCategory ? `${photo.metadata.referenceCategory} · ` : ''}{photoState(photo)}</Text>{photo.serverRecord && !readOnly && canRemoveUploaded && <Button title="Remove uploaded photo" secondary disabled={busy || criticalPending} onPress={() => setRemoveUploadedTarget(photo.id)} />}</View>)}</View></>}
+    {!!photos.length && <><Text style={{ color: palette.text, fontWeight: '700' }}>Job photos · {photos.length}</Text><View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>{photos.map((photo, index) => <View key={photo.id} style={{ width: '47%', minWidth: 116, maxWidth: 180, gap: 4 }}>{photoNeedsRecovery(photo) && /could not be located|cannot be read|invalid/i.test(photo.error || '') ? <View style={{ width: '100%', height: 106, borderRadius: 9, borderWidth: 1, borderColor: palette.border, justifyContent: 'center', alignItems: 'center', padding: 8 }}><Text style={{ color: palette.secondary, textAlign: 'center' }}>Photo unavailable</Text></View> : <PrivatePhoto photo={photo} label={`Open job photo ${index + 1}`} onOpen={uri => setViewer({ uri, label: photo.metadata?.referenceCaption || `Job photo ${index + 1}` })} style={{ width: '100%', height: 106, borderRadius: 9 }} />}<Text style={{ color: palette.secondary, fontSize: 12 }}>{photo.metadata?.referenceCategory ? `${photo.metadata.referenceCategory} · ` : ''}{photoState(photo)}</Text>{photo.serverRecord && photo.id.startsWith(`${auth.currentUser?.uid}_`) && !readOnly && canRemoveUploaded && <Button title="Remove uploaded photo" secondary disabled={busy || criticalPending} onPress={() => setRemoveUploadedTarget(photo.id)} />}</View>)}</View></>}
     {!!removeTarget && <ActionDialog title="Remove failed optional photo?" message="The saved image cannot be uploaded. Remove only if this photograph is optional. Required evidence must be replaced first. This does not remove any photo already accepted by the server." tone="error" busy={busy} onClose={() => !busy && setRemoveTarget(null)}><Button title="Remove failed photo" disabled={busy} onPress={removeFailed} /><Button title="Keep photo" secondary disabled={busy} onPress={() => setRemoveTarget(null)} /></ActionDialog>}
     {!!removeUploadedTarget && <ActionDialog title="Remove uploaded photo?" message="Remove this uploaded job photo? This action is audited. Photos attached to a finalized service report, protected property references, and completed jobs cannot be removed." tone="error" busy={busy} onClose={() => !busy && setRemoveUploadedTarget(null)}><Button title="Confirm photo removal" disabled={busy || readOnly || criticalPending || !canRemoveUploaded} onPress={removeUploaded} /><Button title="Keep photo" secondary disabled={busy} onPress={() => setRemoveUploadedTarget(null)} /></ActionDialog>}
     <Modal visible={!!viewer} transparent animationType="fade" onRequestClose={() => setViewer(null)}><SafeAreaView style={{ flex: 1, backgroundColor: '#07120ff2', padding: 20, gap: 12 }}><Button title="Close photo" secondary onPress={() => setViewer(null)} /><Text style={{ color: '#fff', textAlign: 'center' }}>{viewer?.label}</Text>{viewer?.uri && <Image source={{ uri: viewer.uri }} resizeMode="contain" style={{ width: '100%', flex: 1 }} />}</SafeAreaView></Modal>

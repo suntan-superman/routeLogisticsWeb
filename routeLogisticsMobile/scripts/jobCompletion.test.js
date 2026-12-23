@@ -662,6 +662,7 @@ test('Photos screen replacement releases the previously saved completion without
     if (name === '../services/offline') return f;
     if (name === '../services/workspaceApi') return { readWorkspace: async () => ({ photos: [...f.remotePhotos] }), callWorkspace: async () => ({ dataUri: 'data:image/jpeg;base64,AAAA' }) };
     if (name === '../services/nativeInteraction') return { beginNativeInteraction: () => () => {} };
+    if (name === '../constants/firebase') return { auth: { currentUser: { uid: 'tech' } } };
     if (name === '../theme/ThemeProvider') return { useTheme: () => ({ palette: { text: '#fff', secondary: '#bbb', danger: '#f99' } }) };
     if (name === '../services/useJobResources') return { useJobResourceRefresh: (_key, id, load, { enabled }) => { React.useEffect(() => { if (enabled) void load({ query: true }); }, [id, enabled]); return { refetch: () => load() }; } };
     if (name === 'expo-image-picker') return { UIImagePickerPresentationStyle: { FULL_SCREEN: 'fullScreen' }, launchImageLibraryAsync: async () => ({ canceled: false, assets: [{ uri: 'file:///replacement.jpg', width: 800, height: 600 }] }) };

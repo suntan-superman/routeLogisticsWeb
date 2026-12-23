@@ -13,6 +13,20 @@ import { recordOfflineTiming } from './offlineTimings';
 const queues = new Map(), draining = new Map(), listeners = new Set();
 const pausedAccounts = new Set(), writing = new Map();
 const noteDraftStores = new Map();
+// Diagnostics contain queue metadata and decisions only. Never record patches,
+// report answers, photo bytes, credentials, or callable request bodies.
+const syncDecisions = new Map();
+export function recordSyncDecision(scope, jobId, decision, details = {}) {
+  const entries = syncDecisions.get(scope) || [];
+  entries.push({ at: new Date().toISOString(), jobId: jobId || null, decision, ...details });
+  if (entries.length > 80) entries.splice(0, entries.length - 80);
+  syncDecisions.set(scope, entries);
+}
+const networkDecision = async () => {
+  const net = await NetInfo.fetch();
+  return { isConnected: net.isConnected ?? null, isInternetReachable: net.isInternetReachable ?? null,
+    offline: net.isConnected !== true || net.isInternetReachable !== true };
+};
 const timingKind = row => {
   if (row.kind === 'job' && row.patch?.status === 'completed') return 'completion';
   if (row.kind === 'job' && Object.hasOwn(row.patch || {}, 'notes')) return 'notes';
@@ -35,7 +49,16 @@ function saveWork(change) {
   return trackWrite(uid, task);
 }
 export const offlineVersion = (v) => v instanceof Date ? v.toISOString() : v?.toDate ? v.toDate().toISOString() : v?.seconds != null ? new Date(v.seconds * 1000 + (v.nanoseconds || 0) / 1e6).toISOString() : v || null;
-export const isOffline = async () => { const net = await NetInfo.fetch(); return net.isConnected !== true || net.isInternetReachable !== true; };
+export const isOffline = async (diagnostic = null) => {
+  try {
+    const network = await networkDecision();
+    if (diagnostic?.scope && diagnostic?.jobId) recordSyncDecision(diagnostic.scope, diagnostic.jobId, diagnostic.phase || 'connectivity-check', network);
+    return network.offline;
+  } catch (error) {
+    if (diagnostic?.scope && diagnostic?.jobId) recordSyncDecision(diagnostic.scope, diagnostic.jobId, 'connectivity-check-error', { errorCode: error.code || 'unknown' });
+    throw error;
+  }
+};
 export function offlineScope() {
   requireWorkspace();
   const claims = getClaims();
@@ -47,6 +70,40 @@ function notify() { listeners.forEach((callback) => { try { callback()?.catch?.(
 function queue(scope = offlineScope()) { if (!queues.has(scope)) queues.set(scope, createQueue(AsyncStorage, `${scope}:queue`, notify)); return queues.get(scope); }
 export const queuedWork = () => queue().read();
 export const getQueuedOperation = async id => (await queuedWork()).find(row => row.id === id) || null;
+export async function completionSyncDiagnostics(jobId) {
+  const scope = offlineScope(), rows = await queue(scope).read();
+  const claims = getClaims();
+  const completion = [...rows].reverse().find(row => row.jobId === jobId && row.kind === 'job' && row.patch?.status === 'completed' && row.state !== 'discarded');
+  const index = completion ? rows.findIndex(row => row.id === completion.id) : -1;
+  const earlier = index < 0 ? null : rows.slice(0, index).find(row => row.jobId === jobId && (revisionOperation(row) || row.kind === 'service-form') && !['synced', 'discarded'].includes(row.state));
+  const dependency = completion?.versionDependency ? rows.find(row => row.id === completion.versionDependency) : null;
+  const network = await networkDecision().catch(() => ({ isConnected: null, isInternetReachable: null, offline: true, checkError: 'NetInfo fetch failed' }));
+  const photos = await Promise.all(rows.filter(row => row.jobId === jobId && row.kind === 'photo').map(async row => {
+    const uri = queuedPhotoUri(row);
+    const localFile = uri ? await FileSystem.getInfoAsync(uri).catch(() => null) : null;
+    return { id: row.id, state: row.state, attempts: row.attempts || 0, uploadedAt: row.uploadedAt || null,
+      errorCode: row.errorCode || null, referenceProposal: !!row.metadata?.referenceCategory,
+      localFilePresent: uri ? !!localFile?.exists && !localFile.isDirectory : false };
+  }));
+  return {
+    diagnosticVersion: 1, capturedAt: new Date().toISOString(), jobId, appState: AppState.currentState,
+    workspace: { companyId: claims?.companyId || null, role: claims?.role || null,
+      membershipId: claims?.membershipId || null, emailVerified: !!auth.currentUser?.emailVerified },
+    network, worker: { running: draining.has(scope), accountPaused: pausedScope(scope) },
+    completion: completion ? { id: completion.id, state: completion.state, attempts: completion.attempts || 0,
+      createdAt: completion.createdAt || null, submittedAt: completion.submittedAt || null,
+      lastAttemptAt: completion.lastAttemptAt || null, lastResultAt: completion.lastResultAt || null,
+      lastResultCode: completion.lastResultCode || null,
+      nextAttempt: completion.nextAttempt || 0, retryEligible: completion.state === 'pending' && (completion.nextAttempt || 0) <= Date.now(),
+      expectedVersion: completion.expectedVersion || null, versionDependency: completion.versionDependency || null,
+      errorCode: completion.errorCode || null } : null,
+    blockers: completion ? { criticalAcknowledgment: blockedByAlertAcknowledgment(completion, rows),
+      earlierOperation: earlier ? { id: earlier.id, kind: earlier.kind, state: earlier.state, errorCode: earlier.errorCode || null } : null,
+      versionDependencyState: completion.versionDependency ? dependency?.state || 'missing' : null } : null,
+    photos,
+    decisions: (syncDecisions.get(scope) || []).filter(entry => !entry.jobId || entry.jobId === jobId).slice(-24),
+  };
+}
 export const photoNeedsRecovery = row => row?.kind === 'photo' && !['synced', 'discarded'].includes(row.state)
   && (['failed', 'conflict'].includes(row.state) || ['photo-missing', 'photo-unreadable', 'photo-invalid-reference'].includes(row.errorCode)
     || /Saved photo could not be located|Saved photo cannot be read|File is not readable|readAsStringAsync|ENOENT/i.test(row.error || ''));
@@ -393,15 +450,18 @@ async function completionPhotoReady(scope, work, completionRow, outstanding) {
     }
   }
   const remaining = (await work.read()).filter(photo => photo.kind === 'photo' && photo.jobId === jobId && !['synced', 'discarded'].includes(photo.state));
-  if (!remaining.length) return { ready: true };
+  if (!remaining.length) return { ready: true, acceptedPhotoCount: accepted.size, remainingPhotoCount: 0 };
   const report = await callWorkspace('rlServiceForms', { action: 'read', jobId });
   if (offlineScope() !== scope) return { ready: false, reason: 'Your workspace changed. Reopen the work order before retrying completion.' };
   if (report?.form?.status !== 'completed' || !report.reports?.some(item => item.status === 'completed' && item.responseVersion === report.form.responseVersion))
-    return { ready: false, reason: 'A photograph is still waiting to upload, and the service report is not finalized on the server. Recover the photo or finalize the report before retrying completion.' };
+    return { ready: false, reason: 'A photograph is still waiting to upload, and the service report is not finalized on the server. Recover the photo or finalize the report before retrying completion.',
+      acceptedPhotoCount: accepted.size, remainingPhotoCount: remaining.length, reportStatus: report?.form?.status || 'missing', reportVersion: report?.form?.responseVersion || null };
   const selected = new Set((report.form.template?.fields || []).filter(field => field.type === 'photos').flatMap(field => report.form.answers?.[field.id] || []));
   if (remaining.some(photo => selected.has(`${photo.attribution?.userId}_${photo.id}`)))
-    return { ready: false, reason: 'A photograph selected for the finalized report is still waiting to upload. Recover that photograph before retrying completion.' };
-  return { ready: true };
+    return { ready: false, reason: 'A photograph selected for the finalized report is still waiting to upload. Recover that photograph before retrying completion.',
+      acceptedPhotoCount: accepted.size, remainingPhotoCount: remaining.length, reportStatus: report.form.status, reportVersion: report.form.responseVersion, pendingPhotoSelected: true };
+  return { ready: true, acceptedPhotoCount: accepted.size, remainingPhotoCount: remaining.length,
+    reportStatus: report.form.status, reportVersion: report.form.responseVersion, pendingPhotoSelected: false };
 }
 export const saveApplicationOffline = (jobId, record) => saveWork(async () => {
   const timing = Date.now();
@@ -461,12 +521,19 @@ export async function purgeOtherRoleCaches(uid, currentScope) {
 }
 export function flushOffline() {
   const scope = offlineScope(), work = queue(scope);
-  if (pausedScope(scope)) return Promise.resolve();
-  if (draining.has(scope)) return draining.get(scope);
+  recordSyncDecision(scope, null, 'worker-invoked', { appState: AppState.currentState });
+  if (pausedScope(scope)) { recordSyncDecision(scope, null, 'worker-stopped-account-paused'); return Promise.resolve(); }
+  if (draining.has(scope)) { recordSyncDecision(scope, null, 'worker-joined-existing-run'); return draining.get(scope); }
   const task = (async () => {
-    if (await isOffline()) return;
+    let startNetwork;
+    try { startNetwork = await networkDecision(); }
+    catch (error) { recordSyncDecision(scope, null, 'worker-connectivity-error', { errorCode: error.code || 'unknown' }); throw error; }
+    recordSyncDecision(scope, null, 'worker-connectivity', startNetwork);
+    if (startNetwork.offline) { recordSyncDecision(scope, null, 'worker-stopped-offline'); return; }
+    let workerPhase = 'read-job-bases';
     try {
     const bases = await readCache('job-bases', scope) || {};
+    workerPhase = 'prepare-queue';
     await work.edit((rows) => {
       restoreLegacyDependencies(rows);
       rows.forEach((row) => { if (row.state === 'syncing') row.state = 'pending'; });
@@ -484,20 +551,36 @@ export function flushOffline() {
     // A photo upload can be much slower than a Firestore/callable operation.
     // Photos do not advance the job revision chain, so drain other runnable
     // evidence first while retaining FIFO order within each class.
+    workerPhase = 'read-queue';
     const queued = await work.read();
     const completion = row => row.kind === 'job' && row.patch?.status === 'completed';
     const scheduled = [...queued.filter(row => row.kind === 'alert-ack'),
       ...queued.filter(row => row.kind !== 'photo' && row.kind !== 'alert-ack' && !completion(row)),
       ...queued.filter(row => row.kind === 'photo'), ...queued.filter(completion)];
     for (const saved of scheduled) {
+      workerPhase = 'evaluate-queue-row';
       const row = (await work.read()).find((entry) => entry.id === saved.id);
       if (!row) continue;
-      if (pausedScope(scope) || AppState.currentState !== 'active' || offlineScope() !== scope || await isOffline()) break;
-      if (row.state !== 'pending' || row.nextAttempt > Date.now()) continue;
+      const isCompletion = row.kind === 'job' && row.patch?.status === 'completed';
+      const currentNetwork = await networkDecision();
+      const scopeChanged = offlineScope() !== scope;
+      if (pausedScope(scope) || AppState.currentState !== 'active' || scopeChanged || currentNetwork.offline) {
+        recordSyncDecision(scope, isCompletion ? row.jobId : null, 'worker-stopped-before-row', { operationId: isCompletion ? row.id : null,
+          accountPaused: pausedScope(scope), appState: AppState.currentState, scopeChanged, ...currentNetwork });
+        break;
+      }
+      if (row.state !== 'pending' || row.nextAttempt > Date.now()) {
+        if (isCompletion) recordSyncDecision(scope, row.jobId, 'completion-skipped-state-or-retry', { operationId: row.id, state: row.state,
+          nextAttempt: row.nextAttempt || 0, retryEligible: row.state === 'pending' && (row.nextAttempt || 0) <= Date.now() });
+        continue;
+      }
       const ordered = await work.read();
       // A saved critical acknowledgment must be accepted before dependent work.
       // Keep later evidence pending if it fails; the original queue entries remain intact.
-      if (blockedByAlertAcknowledgment(row, ordered)) continue;
+      if (blockedByAlertAcknowledgment(row, ordered)) {
+        if (isCompletion) recordSyncDecision(scope, row.jobId, 'completion-waiting-critical-acknowledgment', { operationId: row.id });
+        continue;
+      }
       // Reconcile server-accepted photos and the finalized report before
       // deciding whether an outstanding local photo is a real dependency.
       if (row.kind === 'job' && row.patch?.status === 'completed') {
@@ -505,7 +588,14 @@ export function flushOffline() {
         if (outstanding.length) {
           let result = null;
           try { result = await completionPhotoReady(scope, work, row, outstanding); }
-          catch (error) { await work.patch(row.id, { error: `Could not verify photo and finalized-report status: ${error.message || 'Reconnect and retry.'}`, errorCode: 'photo-reconciliation-unavailable' }); }
+          catch (error) {
+            recordSyncDecision(scope, row.jobId, 'completion-photo-reconciliation-error', { operationId: row.id, errorCode: error.code || 'unknown' });
+            await work.patch(row.id, { error: `Could not verify photo and finalized-report status: ${error.message || 'Reconnect and retry.'}`, errorCode: 'photo-reconciliation-unavailable' });
+          }
+          if (result) recordSyncDecision(scope, row.jobId, result.ready ? 'completion-photo-reconciled' : 'completion-photo-blocked', {
+            operationId: row.id, ready: result.ready, acceptedPhotoCount: result.acceptedPhotoCount ?? null,
+            remainingPhotoCount: result.remainingPhotoCount ?? null, reportStatus: result.reportStatus || null,
+            reportVersion: result.reportVersion ?? null, pendingPhotoSelected: result.pendingPhotoSelected ?? null });
           if (!result?.ready) {
             if (result?.reason) await work.patch(row.id, { error: result.reason, errorCode: 'photo-awaiting-recovery' });
             continue;
@@ -514,9 +604,17 @@ export function flushOffline() {
         }
       }
       const earlier = ordered.slice(0, ordered.findIndex((entry) => entry.id === row.id)).find((other) => other.jobId === row.jobId && (revisionOperation(other) || row.patch?.status === 'completed' && other.kind === 'service-form') && !['synced', 'discarded'].includes(other.state));
-      if (revisionOperation(row) && earlier) continue;
-      if (row.versionDependency && !ordered.some(other => other.id === row.versionDependency && other.state === 'synced')) { await work.patch(row.id, { state:'conflict', error:'An earlier saved operation was changed or discarded. This evidence is retained for management review.', errorCode:'revision-chain-changed' }); continue; }
-      await work.patch(row.id, { state: 'syncing', submittedAt: row.submittedAt || Date.now() });
+      if (revisionOperation(row) && earlier) {
+        if (isCompletion) recordSyncDecision(scope, row.jobId, 'completion-waiting-earlier-operation', { operationId: row.id,
+          blockingOperationId: earlier.id, blockingKind: earlier.kind, blockingState: earlier.state, blockingErrorCode: earlier.errorCode || null });
+        continue;
+      }
+      if (row.versionDependency && !ordered.some(other => other.id === row.versionDependency && other.state === 'synced')) {
+        if (isCompletion) recordSyncDecision(scope, row.jobId, 'completion-version-dependency-missing', { operationId: row.id, versionDependency: row.versionDependency });
+        await work.patch(row.id, { state:'conflict', error:'An earlier saved operation was changed or discarded. This evidence is retained for management review.', errorCode:'revision-chain-changed' }); continue;
+      }
+      await work.patch(row.id, { state: 'syncing', submittedAt: row.submittedAt || Date.now(), ...(isCompletion ? { lastAttemptAt: Date.now() } : {}) });
+      if (isCompletion) recordSyncDecision(scope, row.jobId, 'completion-request-started', { operationId: row.id, endpoint: 'rlApplyJobOperation' });
       const syncTiming = Date.now();
       try {
         const result = row.kind === 'alert-ack' ? await callWorkspace('rlOperationalAlerts', { action: 'acknowledge', jobId: row.jobId, alertKey: row.alertKey, operationId: row.id, occurredAt: row.occurredAt })
@@ -527,9 +625,13 @@ export function flushOffline() {
         if(row.kind==='visit'&&(!['synced','conflict'].includes(result?.status)||result.status==='synced'&&(!result.event?.id||result.event.type!==row.record.type||!['manual','manual-gps'].includes(result.event.source)||!Number.isFinite(Date.parse(result.event.recordedAt))))) throw Object.assign(new Error('The server did not confirm a saved manual visit report. The durable event remains available to retry with the same identity.'),{code:'functions/internal'});
         await work.edit((rows) => {
           const current = rows.find((entry) => entry.id === row.id);
-          Object.assign(current, { state: result.status, server: result.server || null, serverVersion: result.version || null, event:result.event || null, error: result.status === 'conflict' ? result.message || 'This job changed online. Evidence is retained; management attention is required.' : '' });
+          Object.assign(current, { state: result.status, server: result.server || null, serverVersion: result.version || null, event:result.event || null,
+            ...(isCompletion ? { lastResultAt: Date.now(), lastResultCode: result.status || 'unknown' } : {}),
+            error: result.status === 'conflict' ? result.message || 'This job changed online. Evidence is retained; management attention is required.' : '' });
           if (result.status === 'synced') advanceRevision(rows, row, result.version);
         });
+        if (isCompletion) recordSyncDecision(scope, row.jobId, 'completion-server-result', { operationId: row.id,
+          resultStatus: result.status || 'unknown', serverVersionPresent: !!result.version });
         if (result.status === 'synced' && row.kind === 'job') {
           const patch = { ...row.patch }; if (Object.hasOwn(patch,'notes')) delete patch.notes;
           const bases = await readCache('job-bases', scope) || {}, base = bases[row.jobId];
@@ -555,15 +657,20 @@ export function flushOffline() {
         }
         recordOfflineTiming(timingKind(row), 'sync', syncTiming, result.status === 'conflict' ? 'conflict' : 'ok');
       } catch (error) {
+        if (isCompletion) recordSyncDecision(scope, row.jobId, 'completion-request-error', { operationId: row.id, errorCode: error.code || 'unknown' });
         recordOfflineTiming(timingKind(row), 'sync', syncTiming, 'failed');
         const shiftRequired = error.details?.reason === 'shift-required';
         const attempts = row.attempts + 1, retryable = ['functions/unavailable', 'functions/deadline-exceeded', 'functions/internal', 'functions/resource-exhausted', 'storage/retry-limit-exceeded', 'unavailable'].includes(error.code) || await isOffline();
         const conflict = row.kind === 'visit' && ['permission-denied','unauthenticated','aborted','failed-precondition'].includes(String(error.code || '').split('/').pop());
         const missingEvidence = row.kind === 'photo' && ['photo-missing', 'photo-unreadable', 'photo-invalid-reference'].includes(error.code);
-        await work.patch(row.id, { state: shiftRequired ? 'pending' : missingEvidence ? 'failed' : conflict ? 'conflict' : retryable && attempts < 5 ? 'pending' : 'failed', attempts: shiftRequired ? row.attempts : attempts, nextAttempt: shiftRequired ? Date.now() + 12 * 3600000 : Date.now() + retryDelay(attempts), error: shiftRequired ? 'Saved on this device. Start your shift to synchronize this work.' : error.message || 'Photo could not be uploaded. Retry when connected.', errorCode: shiftRequired ? 'shift-required' : error.code || null });
+        await work.patch(row.id, { state: shiftRequired ? 'pending' : missingEvidence ? 'failed' : conflict ? 'conflict' : retryable && attempts < 5 ? 'pending' : 'failed', attempts: shiftRequired ? row.attempts : attempts, nextAttempt: shiftRequired ? Date.now() + 12 * 3600000 : Date.now() + retryDelay(attempts), error: shiftRequired ? 'Saved on this device. Start your shift to synchronize this work.' : error.message || 'Photo could not be uploaded. Retry when connected.', errorCode: shiftRequired ? 'shift-required' : error.code || null,
+          ...(isCompletion ? { lastResultAt: Date.now(), lastResultCode: shiftRequired ? 'shift-required' : error.code || 'unknown' } : {}) });
       }
     }
-    } finally { notify(); }
+    } catch (error) {
+      recordSyncDecision(scope, null, 'worker-error', { phase: workerPhase, errorCode: error.code || 'unknown' });
+      throw error;
+    } finally { notify(); recordSyncDecision(scope, null, 'worker-finished'); }
   })().finally(() => { draining.delete(scope); });
   draining.set(scope, task);
   return task;

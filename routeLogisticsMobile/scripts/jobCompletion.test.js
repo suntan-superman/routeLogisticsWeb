@@ -9,7 +9,7 @@ const root = path.resolve(__dirname, '..');
 function fixture() {
   const storage = new Map(), files = new Map(), unreadable = new Set(), copies = [], calls = [], operations = new Map(), visitOperations=new Map(), modules = new Map(), remotePhotos = [];
   let documentDirectory = 'file:///documents/';
-  let online = true, nextId = 0, syncError = null, photoError = null, proposalError = null, hold = null, storageError = null, storageReadHold=null, serviceResult = {status:'synced',version:1}, serviceView = { form: null, reports: [] };
+  let online = true, netOverride = null, nextId = 0, syncError = null, photoError = null, proposalError = null, hold = null, storageError = null, storageReadHold=null, serviceResult = {status:'synced',version:1}, serviceView = { form: null, reports: [] };
   const claims = { companyId: 'acme', role: 'technician', membershipId: 'member' };
   const auth = { currentUser: { uid: 'tech', emailVerified: true }, app: { options: { projectId: 'mi-factotum-field-service' } } };
   const job = { id: 'job', companyId: 'acme', assignedTo: 'member', status: 'in-progress', updatedAt: '2026-11-13T10:00:00.000Z' };
@@ -52,7 +52,7 @@ function fixture() {
         setItem: async (key, value) => { if (storageError) throw storageError; storage.set(key, value); },
         getAllKeys: async () => [...storage.keys()], multiRemove: async keys => keys.forEach(key => storage.delete(key)),
       };
-      if (name === '@react-native-community/netinfo') return { fetch: async () => ({ isConnected: online, isInternetReachable: online }) };
+      if (name === '@react-native-community/netinfo') return { fetch: async () => netOverride || ({ isConnected: online, isInternetReachable: online }) };
       if (name === 'expo-crypto') return { randomUUID: () => `00000000-0000-4000-8000-${String(++nextId).padStart(12, '0')}` };
       if (name === 'expo-file-system/legacy') return { get documentDirectory(){return documentDirectory;}, EncodingType:{Base64:'base64'}, makeDirectoryAsync: async () => {},
         copyAsync: async data => { copies.push(data); files.set(data.to, files.get(data.from) || 'base64'); },
@@ -77,10 +77,37 @@ function fixture() {
   return { ...offline, ...completion, ...estimateVisits, ...timings, job, claims, auth, files, unreadable, copies, calls, operations, visitOperations, remotePhotos, storage,
     relocateDocuments: uri => { const previous=documentDirectory; documentDirectory=uri; for(const [name,value] of [...files]) if(name.startsWith(previous)){files.delete(name);files.set(uri+name.slice(previous.length),value);} },
     restartOffline:()=>{modules.delete(path.resolve(root,'services/offline.js'));return load('services/offline.js');},
-    online: value => { online = value; }, failSync: value => { syncError = value; }, failPhoto: value => { photoError = value; }, failProposal: value => { proposalError = value; }, holdSync: value => { hold = value; }, failStorage: value => { storageError = value; }, holdStorageRead:value=>{storageReadHold=value;},serviceResult:value=>{serviceResult=value;},serviceView:value=>{serviceView=value;} };
+    online: value => { online = value; netOverride = null; }, network: value => { netOverride = value; }, failSync: value => { syncError = value; }, failPhoto: value => { photoError = value; }, failProposal: value => { proposalError = value; }, holdSync: value => { hold = value; }, failStorage: value => { storageError = value; }, holdStorageRead:value=>{storageReadHold=value;},serviceResult:value=>{serviceResult=value;},serviceView:value=>{serviceView=value;} };
 }
 const draft = { actualWorkDone: 'Applied treatment', actualHours: '1.5', completionNotes: 'Work documented.' };
 const visit = (type='arrived',extra={})=>({operationId:`offline-visit-${type}-00000001`,type,note:type==='access-blocked'?'Gate locked; attempted customer contact.':'Field evidence',occurredAt:new Date().toISOString(),...extra});
+
+test('runtime diagnostics identify unknown internet reachability as the actual pre-submission guard', async () => {
+  const f = fixture(); f.online(false);
+  const first = await f.completeJob({ ...f.job }, draft);
+  assert.equal(first.status, 'queued');
+  f.network({ isConnected: true, isInternetReachable: null });
+  const resumed = await f.completeJob({ ...f.job }, draft, { retryOperationId: first.operationId });
+  assert.equal(resumed.status, 'queued');
+  const diagnostic = await f.completionSyncDiagnostics(f.job.id);
+  assert.equal(diagnostic.network.isConnected, true);
+  assert.equal(diagnostic.network.isInternetReachable, null);
+  assert.equal(diagnostic.network.offline, true);
+  assert.equal(diagnostic.completion.id, first.operationId);
+  assert.equal(diagnostic.completion.retryEligible, true);
+  assert.equal(diagnostic.completion.lastAttemptAt, null);
+  assert.ok(diagnostic.decisions.some(event => event.decision === 'resume-worker-skipped-offline' && event.operationId === first.operationId));
+  assert.equal(f.calls.some(call => call.name === 'rlApplyJobOperation'), false);
+  assert.equal((await f.getQueuedOperation(first.operationId)).state, 'pending');
+  f.network({ isConnected: true, isInternetReachable: true });
+  await f.flushOffline();
+  const completed = await f.completionSyncDiagnostics(f.job.id);
+  assert.ok(completed.decisions.some(event => event.decision === 'completion-request-started' && event.operationId === first.operationId));
+  assert.ok(completed.decisions.some(event => event.decision === 'completion-server-result' && event.resultStatus === 'synced'));
+  assert.ok(completed.completion.lastAttemptAt);
+  assert.equal(completed.completion.lastResultCode, 'synced');
+  assert.equal(f.job.status, 'completed');
+});
 
 test('work saved offline remains pending after shift ends and resumes on the next shift', async () => {
  const f=fixture();f.online(false);
@@ -510,6 +537,9 @@ test('finalized report permits the saved completion despite an unrelated missing
   assert.equal(f.job.status, 'completed');
   assert.equal(f.remotePhotos.length, 2);
   assert.equal(f.calls.filter(call => call.name === 'rlApplyJobOperation' && call.patch?.status === 'completed').length, 1);
+  const diagnostic = await f.completionSyncDiagnostics(f.job.id);
+  assert.ok(diagnostic.decisions.some(event => event.decision === 'completion-photo-reconciled' && event.acceptedPhotoCount === 2
+    && event.remainingPhotoCount === 1 && event.reportStatus === 'completed' && event.pendingPhotoSelected === false));
   assert.equal(f.calls.filter(call => call.name === 'rlServiceForms' && call.action !== 'read').length, 0);
   assert.equal(f.operations.size, 1);
 });

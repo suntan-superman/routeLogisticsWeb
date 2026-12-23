@@ -16,6 +16,7 @@ import { completeJob, reviseSavedCompletion } from '../services/jobCompletion';
 import { completionProblem } from '../services/completionValidation';
 import { getQueuedOperation, queuedWork, resolveOffline, readJobAlerts, saveAlertAcknowledgmentOffline, subscribeOffline, alertKey, photoNeedsRecovery } from '../services/offline';
 import NoteAudience from './NoteAudience';
+import CompletionSyncDiagnostics from './CompletionSyncDiagnostics';
 import { tokensForDensity, touchTarget } from '../theme/designTokens';
 import { subscribeWorkTracking, workTrackingSnapshot } from '../services/workTracking';
 
@@ -75,6 +76,7 @@ export default function JobWorkflow({ job, visible = true, onClose, onChanged, o
   const [requestBusy,setRequestBusy]=useState(false),[requestDraft,setRequestDraft]=useState(false);
   const [retryOperationId, setRetryOperationId] = useState(null), [savedChange, setSavedChange] = useState(null);
   const [savedCompletion, setSavedCompletion] = useState(null);
+  const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   const [failedPhotos, setFailedPhotos] = useState(0);
   const lastRecoveryState = useRef(null);
   const [submitted, setSubmitted] = useState(null), [closeRequested, setCloseRequested] = useState(false);
@@ -171,7 +173,7 @@ export default function JobWorkflow({ job, visible = true, onClose, onChanged, o
     setWorkBusy(false); setWorkDraft(false); workBusyRef.current = false; workDraftRef.current = false;
     setServiceBusy(false); setServiceDraft(false); serviceBusyRef.current = false; serviceDraftRef.current = false;
     setRequestBusy(false);setRequestDraft(false);requestBusyRef.current=false;requestDraftRef.current=false;
-    setRetryOperationId(null); setSavedChange(null); setSubmitted(null); setCloseRequested(false);
+    setRetryOperationId(null); setSavedChange(null); setSubmitted(null); setCloseRequested(false); setDiagnosticsOpen(false);
     draftAction.current = null; setCompletionDialog(null); setResolvingDrafts(false);
   }, [job?.id]);
   useEffect(() => {
@@ -624,6 +626,10 @@ export default function JobWorkflow({ job, visible = true, onClose, onChanged, o
               <GlassButton secondary title="Use saved completion details" disabled={busy} onPress={resumeSaved} />
               <GlassButton secondary title={failedPhotos ? 'Recover photograph in Photos' : 'Review photos and evidence'} disabled={busy} onPress={() => openStage('photos')} />
               <GlassButton secondary title="Update saved completion with these details" disabled={busy || workReadOnly || retryOperationId !== savedCompletion.id} onPress={updateSaved} />
+              <GlassButton secondary title={diagnosticsOpen ? 'Hide synchronization diagnostics' : 'Show synchronization diagnostics'}
+                accessibilityLabel={diagnosticsOpen ? 'Hide synchronization diagnostics' : 'Show synchronization diagnostics'}
+                onPress={() => setDiagnosticsOpen(value => !value)} />
+              {diagnosticsOpen && <CompletionSyncDiagnostics jobId={job.id} />}
             </InlineNotice>}
             {estimateVisit&&<View style={{gap:8}}><SectionHeader title="Visit outcome" subtitle="Quote needed is selected by default. Customer delivery remains a management action."/>{Object.entries(ESTIMATE_OUTCOMES).filter(([value])=>value!=='estimate_pending').map(([value,label])=><GlassButton key={value} secondary={completionEstimateOutcome(displayJob,draft.estimateOutcome)!==value} title={label} accessibilityLabel={`Completion outcome: ${label}`} disabled={saving || workReadOnly} onPress={()=>setDraft(current=>({...current,estimateOutcome:value}))}/>)}</View>}
             {!!suggestedCompletion && <GlassButton secondary title="Use checklist answers as work summary" disabled={saving || workReadOnly} onPress={() => setDraft(current => ({ ...current, actualWorkDone: suggestedCompletion }))} />}

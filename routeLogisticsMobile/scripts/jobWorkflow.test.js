@@ -9,7 +9,7 @@ const { workspacePermissions } = require('../services/workspacePolicy');
 global.IS_REACT_ACT_ENVIRONMENT = true;
 let account, tree, photoProps, workProps, checklistProps, requestProps, photoMounts, photoUnmounts, calls, loader, savedRead, alertRead, reads, changes, closes, interactions, discarded, navigationCalls, scrollCommands;
 let workDrafts, checklistDrafts, savedDraftCalls, discardedDraftCalls, saveWorkDrafts, saveChecklistDrafts, discardWorkDrafts, visitStatus, departureOpened;
-let shiftSnapshot;
+let shiftSnapshot, copiedDiagnostics;
 const shiftListeners = new Set();
 const saved = new Map();
 const native = Object.fromEntries(['View', 'Text', 'Pressable', 'ScrollView', 'ActivityIndicator'].map(name => [name, name]));
@@ -48,6 +48,24 @@ function load() {
       return { Card: panel, ScreenHeader: panel, SectionHeader: panel, InlineNotice: panel, ConfirmationPanel: panel, ActionDialog: panel, KeyboardAwareScrollView, StatusBadge: ({ status, syncState }) => React.createElement('Text', null, status || syncState) };
     }
     if (specifier === './JobPhotos') return Photos;
+    if (specifier === './CompletionSyncDiagnostics') {
+      const diagnosticFile = path.resolve(__dirname, '../components/CompletionSyncDiagnostics.js'), diagnosticModule = { exports: {} };
+      const diagnosticSource = babel.transformSync(fs.readFileSync(diagnosticFile, 'utf8'), { filename: diagnosticFile, configFile: false, babelrc: false,
+        presets: [[require.resolve('babel-preset-expo'), { jsxRuntime: 'classic' }]], plugins: [require.resolve('@babel/plugin-transform-modules-commonjs')] }).code;
+      const diagnosticRequire = name => {
+        if (name === 'expo-clipboard') return { setStringAsync: async value => { copiedDiagnostics = value; } };
+        if (name === '../services/offline') return { subscribeOffline: () => () => {}, completionSyncDiagnostics: async jobId => {
+          const completion = [...saved.values()].find(row => row.jobId === jobId && row.kind === 'job' && row.patch?.status === 'completed');
+          return { capturedAt: '2026-12-23T18:09:27.000Z', jobId, appState: 'active', workspace: { companyId: 'acme', role: 'technician', membershipId: 'member', emailVerified: true },
+            network: { isConnected: true, isInternetReachable: null, offline: true }, worker: { running: false, accountPaused: false },
+            completion: completion ? { id: completion.id, state: completion.state, attempts: 0, nextAttempt: 0, retryEligible: true } : null,
+            blockers: { criticalAcknowledgment: false, earlierOperation: null }, photos: [], decisions: [{ at: '2026-12-23T18:09:27.000Z', decision: 'resume-worker-skipped-offline' }] };
+        } };
+        return requireMock(name);
+      };
+      new Function('require', 'module', 'exports', diagnosticSource)(diagnosticRequire, diagnosticModule, diagnosticModule.exports);
+      return diagnosticModule.exports.default;
+    }
     if (specifier === './PropertyProfileMobile') return props => React.createElement('PropertyProfilePanel', { jobId: props.job.id });
     if (specifier === './NoteAudience') return () => React.createElement('Text', null, 'Internal — management and assigned technicians');
     if (specifier === './JobReassignmentRequest') return props => {requestProps=props;return null;};
@@ -91,7 +109,7 @@ beforeEach(() => {
   const user = { id: 'technician', companyId: 'acme', membershipId: 'member', role: 'technician', emailVerified: true, workspace: { status: 'company' } };
   account = { user, permissions: workspacePermissions(user.workspace, user) };
   shiftSnapshot = { shift: { status: 'on-duty', expiresAt: new Date(Date.now() + 3600000).toISOString() } };
-  tree = null; photoProps = workProps = requestProps = null; navigationCalls = []; scrollCommands = []; photoMounts = photoUnmounts = changes = closes = 0; calls = []; interactions = []; discarded = []; reads = []; saved.clear(); savedRead = async id => saved.get(id);
+  tree = null; photoProps = workProps = requestProps = null; navigationCalls = []; scrollCommands = []; photoMounts = photoUnmounts = changes = closes = 0; calls = []; interactions = []; discarded = []; reads = []; saved.clear(); savedRead = async id => saved.get(id); copiedDiagnostics = null;
   loader = async selected => ({ status: 'synced', operationId: 'operation', jobId: selected.id, message: 'Job completed and synchronized.' });
   alertRead = async alerts => ({ alerts, acknowledgments: [], local: [] }); native.Platform.OS = 'ios';
   workDrafts = checklistDrafts = undefined; savedDraftCalls = []; discardedDraftCalls = []; checklistProps = null;
@@ -368,6 +386,24 @@ test('saved completion recovery action remains visible on the Android review scr
   await press('Review and completion');
   assert.ok(control('Resume saved completion'));
   assert.ok(control('Recover photograph in Photos'));
+});
+
+test('pending completion exposes diagnostics from the actual review screen on iOS and Android', async () => {
+  for (const platform of ['ios', 'android']) {
+    native.Platform.OS = platform;
+    saved.set('theo-completion', { id: 'theo-completion', kind: 'job', jobId: 'assigned', state: 'pending', patch: { status: 'completed', actualWorkDone: 'Done', actualHours: 1 } });
+    await render(job({ status: 'scheduled' }));
+    await press('Review and completion');
+    assert.ok(control('Show synchronization diagnostics'));
+    await press('Show synchronization diagnostics');
+    assert.equal(tree.root.findAll(node => node.props.testID === 'completion-sync-diagnostics' && visible(node)).length, 1);
+    assert.match(displayed(), /internet reachable null/);
+    await press('Copy synchronization diagnostics');
+    assert.equal(JSON.parse(copiedDiagnostics).completion.id, 'theo-completion');
+    await press('Hide synchronization diagnostics');
+    assert.equal(tree.root.findAll(node => node.props.testID === 'completion-sync-diagnostics').length, 0);
+    await act(async () => tree.unmount()); tree = null; saved.clear();
+  }
 });
 
 test('resuming saved completion asks before replacing newly typed completion details', async () => {

@@ -2,7 +2,7 @@ import * as Crypto from 'expo-crypto';
 import { auth } from '../constants/firebase';
 import { getClaims, requireWorkspace } from './tenancy';
 import { readWorkspace } from './workspaceApi';
-import { offlineScope, isOffline, readCache, writeCache, saveJobOffline, queuedWork, getQueuedOperation, resolveOffline, flushOffline, updateQueuedCompletion } from './offline';
+import { offlineScope, isOffline, readCache, writeCache, saveJobOffline, queuedWork, getQueuedOperation, resolveOffline, flushOffline, updateQueuedCompletion, recordSyncDecision } from './offline';
 import { isEstimateVisit, completionEstimateOutcome } from './estimateVisitPolicy';
 import { completionProblem } from './completionValidation';
 
@@ -36,11 +36,12 @@ async function outcome(operationId, jobId) {
 }
 export function completeJob(job, draft, options = {}) {
   const scope = offlineScope(), key = `${scope}:${job?.id}`;
-  if (active.has(key)) return active.get(key);
+  if (active.has(key)) { recordSyncDecision(scope, job?.id, 'resume-already-running'); return active.get(key); }
   const promise = (async () => {
+    recordSyncDecision(scope, job?.id, 'resume-selected', { operationId: options.retryOperationId || null });
     let fields = completionFields(draft, job);
     validateJob(job, !!options.retryOperationId);
-    const offline = await isOffline();
+    const offline = await isOffline({ scope, jobId: job.id, phase: 'resume-connectivity' });
     const current = offline ? job : (await readWorkspace('jobs', { id: job.id })).job;
     validateJob(current, !!options.retryOperationId);
     if (isEstimateVisit(current) !== isEstimateVisit(job)) throw fail('This appointment type changed. Reopen the visit before completing it.');
@@ -69,11 +70,18 @@ export function completeJob(job, draft, options = {}) {
       }
     }
     if (!offline) {
+      recordSyncDecision(scope, job.id, 'resume-waking-worker', { operationId });
       try { await flushOffline(); }
       catch (error) { throw fail(error.message || 'Completion was saved, but synchronization could not finish. Check saved work and retry.', error.code || 'sync-failed', operationId); }
+    } else {
+      recordSyncDecision(scope, job.id, 'resume-worker-skipped-offline', { operationId });
     }
     return outcome(operationId, job.id);
-  })().finally(() => { active.delete(key); });
+  })().catch(error => {
+    recordSyncDecision(scope, job?.id, 'resume-error', { operationId: error.operationId || options.retryOperationId || null,
+      errorCode: error.code || 'unknown' });
+    throw error;
+  }).finally(() => { active.delete(key); });
   active.set(key, promise);
   return promise;
 }

@@ -7,6 +7,8 @@ import { auth } from '../constants/firebase';
 import { AppState } from 'react-native';
 import { getClaims, tenantFields, requireWorkspace } from './tenancy';
 import { createQueue, retryDelay, revisionOperation, blockedByAlertAcknowledgment, compatibleJobState, linkRevision, advanceRevision, restoreLegacyDependencies, repairCompletionAfterDeparture, prepareAutomaticRecovery } from './offlineQueueCore';
+import { conflictOperationSummary } from './offlineConflictDiagnostics';
+import { reviewJobConflict, applyReviewedJobConflict } from './jobConflictRecoveryCore';
 import { createWorkNoteDraftStore } from './workNoteDraftCore';
 import { recordOfflineTiming } from './offlineTimings';
 
@@ -70,6 +72,43 @@ function notify() { listeners.forEach((callback) => { try { callback()?.catch?.(
 function queue(scope = offlineScope()) { if (!queues.has(scope)) queues.set(scope, createQueue(AsyncStorage, `${scope}:queue`, notify)); return queues.get(scope); }
 export const queuedWork = () => queue().read();
 export const getQueuedOperation = async id => (await queuedWork()).find(row => row.id === id) || null;
+export async function reviewBlockingJobConflict(jobId, completionId) {
+  const scope = offlineScope();
+  if (draining.has(scope)) await draining.get(scope);
+  if (await isOffline()) throw new Error('Connect to review the current server work order. Saved work remains on this device.');
+  const rows = await queue(scope).read(), completion = rows.find(row => row.id === completionId && row.jobId === jobId);
+  const blocker = rows.find(row => row.id === completion?.versionDependency);
+  if (!blocker || blocker.kind !== 'job' || blocker.state !== 'conflict') throw new Error('The blocking operation changed. Refresh the saved completion.');
+  const current = (await readWorkspace('jobs', { id: jobId })).job;
+  if (offlineScope() !== scope) throw new Error('Your workspace changed. Reopen this job.');
+  if (!auth.currentUser?.emailVerified) throw new Error('Verify your account before resolving saved work.');
+  return reviewJobConflict(blocker, completion, current, getClaims(), auth.currentUser.uid);
+}
+export const resolveBlockingJobConflict = (jobId, completionId, action, reviewed) => saveWork(async () => {
+  const scope = offlineScope();
+  if (draining.has(scope)) await draining.get(scope);
+  if (!reviewed || reviewed.completionId !== completionId) throw new Error('Review the saved change and latest online work before continuing.');
+  const currentReview = await reviewBlockingJobConflict(jobId, completionId);
+  if (currentReview.operationId !== reviewed.operationId || currentReview.serverVersion !== reviewed.serverVersion
+    || JSON.stringify(currentReview.fields) !== JSON.stringify(reviewed.fields))
+    throw new Error('The server or saved change changed since your review. Refresh and review it again.');
+  if (action === 'satisfied' && !currentReview.allSatisfied) throw new Error('Some saved changes are not on the server. Review them before continuing.');
+  if (action === 'resubmit' && currentReview.allSatisfied) throw new Error('The saved change is already on the server. Reconcile it instead.');
+  const work = queue(scope), replacementId = action === 'resubmit' ? Crypto.randomUUID() : null;
+  let result;
+  await work.edit(rows => { result = applyReviewedJobConflict(rows, currentReview, action, replacementId); });
+  if (result.reconciled) {
+    const original = (await work.read()).find(row => row.id === result.operationId);
+    if (original?.workNoteDraft?.revision) {
+      try { await noteStore(scope, jobId).compareAndSet(original.workNoteDraft.revision, draft => ({ ...draft, state: 'synced', dirty: false, serverVersion: currentReview.serverVersion })); }
+      catch { recordSyncDecision(scope, jobId, 'reviewed-job-note-draft-refresh-failed', { operationId: result.operationId }); }
+    }
+  }
+  recordSyncDecision(scope, jobId, result.reconciled ? 'reviewed-job-operation-already-satisfied' : 'reviewed-job-operation-resubmitted',
+    { operationId: result.operationId, completionId });
+  void flushOffline().catch(() => {});
+  return result;
+});
 export async function completionSyncDiagnostics(jobId) {
   const scope = offlineScope(), rows = await queue(scope).read();
   const claims = getClaims();
@@ -86,7 +125,7 @@ export async function completionSyncDiagnostics(jobId) {
       localFilePresent: uri ? !!localFile?.exists && !localFile.isDirectory : false };
   }));
   return {
-    diagnosticVersion: 1, capturedAt: new Date().toISOString(), jobId, appState: AppState.currentState,
+    diagnosticVersion: 2, capturedAt: new Date().toISOString(), jobId, appState: AppState.currentState,
     workspace: { companyId: claims?.companyId || null, role: claims?.role || null,
       membershipId: claims?.membershipId || null, emailVerified: !!auth.currentUser?.emailVerified },
     network, worker: { running: draining.has(scope), accountPaused: pausedScope(scope) },
@@ -98,7 +137,7 @@ export async function completionSyncDiagnostics(jobId) {
       expectedVersion: completion.expectedVersion || null, versionDependency: completion.versionDependency || null,
       errorCode: completion.errorCode || null } : null,
     blockers: completion ? { criticalAcknowledgment: blockedByAlertAcknowledgment(completion, rows),
-      earlierOperation: earlier ? { id: earlier.id, kind: earlier.kind, state: earlier.state, errorCode: earlier.errorCode || null } : null,
+      earlierOperation: earlier ? (conflictOperationSummary(earlier) || { id: earlier.id, kind: earlier.kind, state: earlier.state, errorCode: earlier.errorCode || null }) : null,
       versionDependencyState: completion.versionDependency ? dependency?.state || 'missing' : null } : null,
     photos,
     decisions: (syncDecisions.get(scope) || []).filter(entry => !entry.jobId || entry.jobId === jobId).slice(-24),
@@ -690,6 +729,8 @@ export const resolveOffline = async (id, action) => {
     let operationId = id;
     await work.edit((rows) => {
       const row = rows.find((entry) => entry.id === id); if (!row) return;
+      if (row.kind === 'job' && row.state === 'conflict' && rows.some(next => next.versionDependency === row.id && next.state === 'pending'))
+        throw new Error('This saved change blocks a completion. Open that job’s Review and completion stage to review both changes together.');
       if (row.kind === 'visit' && action === 'discard') throw new Error('Saved visit evidence is retained for management reconciliation. It cannot be discarded from the device queue.');
       if (action === 'discard') { row.state = 'discarded'; return; }
       const repaired = repairCompletionAfterDeparture(rows, id, Crypto.randomUUID());

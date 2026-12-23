@@ -82,6 +82,74 @@ function fixture() {
 const draft = { actualWorkDone: 'Applied treatment', actualHours: '1.5', completionNotes: 'Work documented.' };
 const visit = (type='arrived',extra={})=>({operationId:`offline-visit-${type}-00000001`,type,note:type==='access-blocked'?'Gate locked; attempted customer contact.':'Field evidence',occurredAt:new Date().toISOString(),...extra});
 
+test('physical conflict chain: reviewed matching job work releases original completion without another mutation', async () => {
+  const f = fixture(); f.online(false);
+  const earlier = await f.saveJobOffline('job', { notes: 'Saved technician work' }, { baseJob: { ...f.job } });
+  const completion = await f.completeJob({ ...f.job }, draft);
+  let rows = await f.queuedWork();
+  assert.equal(rows.find(row => row.id === completion.operationId).versionDependency, earlier.operationId);
+  f.job.updatedAt = '2026-11-13T10:00:30.000Z'; f.job.workNotes = 'Saved technician work';
+  f.online(true); await f.flushOffline();
+  rows = await f.queuedWork();
+  assert.equal(rows.find(row => row.id === earlier.operationId).state, 'conflict');
+  assert.equal(rows.find(row => row.id === completion.operationId).state, 'pending');
+  assert.equal(rows.find(row => row.id === completion.operationId).attempts, 0);
+  const review = await f.reviewBlockingJobConflict('job', completion.operationId);
+  assert.equal(review.allSatisfied, true);
+  const result = await f.resolveBlockingJobConflict('job', completion.operationId, 'satisfied', review);
+  assert.equal(result.reconciled, true);
+  await f.flushOffline();
+  assert.equal(f.job.status, 'completed');
+  assert.equal((await f.getQueuedOperation(completion.operationId)).state, 'synced');
+  assert.equal(f.operations.size, 1); // Completion only; earlier change was already present.
+});
+
+test('physical conflict chain: explicitly resubmitted work ACKs before the same saved completion', async () => {
+  const f = fixture(); f.online(false);
+  const earlier = await f.saveJobOffline('job', { notes: 'Unsynchronized technician work' }, { baseJob: { ...f.job } });
+  const completion = await f.completeJob({ ...f.job }, draft);
+  f.job.updatedAt = '2026-11-13T10:00:30.000Z';
+  f.online(true); await f.flushOffline();
+  const review = await f.reviewBlockingJobConflict('job', completion.operationId);
+  assert.equal(review.allSatisfied, false);
+  const result = await f.resolveBlockingJobConflict('job', completion.operationId, 'resubmit', review);
+  await f.flushOffline();
+  const rows = await f.queuedWork();
+  assert.equal(rows.find(row => row.id === earlier.operationId).state, 'discarded');
+  assert.equal(rows.find(row => row.id === earlier.operationId).supersededBy, result.operationId);
+  assert.equal(rows.find(row => row.id === result.operationId).state, 'synced');
+  assert.equal(rows.find(row => row.id === completion.operationId).state, 'synced');
+  assert.equal(f.job.status, 'completed'); assert.equal(f.operations.size, 2);
+  assert.equal(f.calls.filter(call => call.name === 'rlApplyJobOperation' && call.operationId === completion.operationId).length, 1);
+  await assert.rejects(f.resolveBlockingJobConflict('job', completion.operationId, 'resubmit', review), /blocking operation changed|dependency changed/);
+});
+
+test('physical conflict chain: reassignment denies recovery and retains both queue entries', async () => {
+  const f = fixture(); f.online(false);
+  const earlier = await f.saveJobOffline('job', { notes: 'Retained technician work' }, { baseJob: { ...f.job } });
+  const completion = await f.completeJob({ ...f.job }, draft);
+  f.job.updatedAt = '2026-11-13T10:00:30.000Z';
+  f.online(true); await f.flushOffline();
+  f.job.assignedTo = 'another-member';
+  await assert.rejects(f.reviewBlockingJobConflict('job', completion.operationId), /no longer assigned/);
+  assert.equal((await f.getQueuedOperation(earlier.operationId)).state, 'conflict');
+  assert.equal((await f.getQueuedOperation(completion.operationId)).state, 'pending');
+});
+
+test('physical conflict chain: newer server revision requires another review and generic retry cannot bypass dependency', async () => {
+  const f = fixture(); f.online(false);
+  const earlier = await f.saveJobOffline('job', { notes: 'Retained technician work' }, { baseJob: { ...f.job } });
+  const completion = await f.completeJob({ ...f.job }, draft);
+  f.job.updatedAt = '2026-11-13T10:00:30.000Z';
+  f.online(true); await f.flushOffline();
+  const review = await f.reviewBlockingJobConflict('job', completion.operationId);
+  f.job.updatedAt = '2026-11-13T10:00:31.000Z';
+  await assert.rejects(f.resolveBlockingJobConflict('job', completion.operationId, 'resubmit', review), /changed since your review/);
+  await assert.rejects(f.resolveOffline(earlier.operationId, 'retry'), /blocks a completion/);
+  assert.equal((await f.getQueuedOperation(earlier.operationId)).state, 'conflict');
+  assert.equal((await f.getQueuedOperation(completion.operationId)).state, 'pending');
+});
+
 test('runtime diagnostics identify unknown internet reachability as the actual pre-submission guard', async () => {
   const f = fixture(); f.online(false);
   const first = await f.completeJob({ ...f.job }, draft);

@@ -48,6 +48,7 @@ function load() {
       return { Card: panel, ScreenHeader: panel, SectionHeader: panel, InlineNotice: panel, ConfirmationPanel: panel, ActionDialog: panel, KeyboardAwareScrollView, StatusBadge: ({ status, syncState }) => React.createElement('Text', null, status || syncState) };
     }
     if (specifier === './JobPhotos') return Photos;
+    if (specifier === './JobConflictRecovery') return props => React.createElement('ConflictRecoveryPanel', { jobId: props.jobId, completionId: props.completionId });
     if (specifier === './CompletionSyncDiagnostics') {
       const diagnosticFile = path.resolve(__dirname, '../components/CompletionSyncDiagnostics.js'), diagnosticModule = { exports: {} };
       const diagnosticSource = babel.transformSync(fs.readFileSync(diagnosticFile, 'utf8'), { filename: diagnosticFile, configFile: false, babelrc: false,
@@ -139,6 +140,17 @@ test('guided workflow shows one focused stage, returns after durable saves and r
  await press('Departure');await act(async()=>workProps.onLocalSave('departed',{state:'pending'}));assert.ok(control('Departure, completed, Departure saved'));
  await press('Review and completion');assert.ok(control('Complete Visit'));await press('Back to Visit Workflow');
  await press('Arrival, completed, Arrival saved');assert.equal(workProps.section,'arrival');assert.equal(photoMounts,1);assert.equal(photoUnmounts,0);
+});
+
+test('pending completion with a conflicting earlier job change mounts the recovery panel in Review and completion', async () => {
+  saved.set('earlier-job', { id: 'earlier-job', kind: 'job', jobId: 'assigned', state: 'conflict', patch: { notes: 'Retained work' } });
+  saved.set('saved-completion', { id: 'saved-completion', kind: 'job', jobId: 'assigned', state: 'pending',
+    versionDependency: 'earlier-job', patch: { status: 'completed', actualWorkDone: 'Done', actualHours: 1, completionNotes: '' } });
+  await render();
+  await press('Review and completion');
+  const panels = tree.root.findAll(node => node.type === 'ConflictRecoveryPanel');
+  assert.equal(panels.length, 1);
+  assert.equal(panels[0].props.completionId, 'saved-completion');
 });
 
 test('current critical alert blocks normal stages until a durable local acknowledgment is saved', async () => {

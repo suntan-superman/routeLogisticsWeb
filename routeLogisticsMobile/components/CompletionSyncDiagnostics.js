@@ -58,6 +58,13 @@ export default function CompletionSyncDiagnostics({ jobId }) {
         {line('Completion error code', snapshot.completion.errorCode || 'None')}
         {line('Critical acknowledgment blocks', snapshot.blockers?.criticalAcknowledgment)}
         {line('Earlier operation', snapshot.blockers?.earlierOperation ? `${snapshot.blockers.earlierOperation.kind} ${snapshot.blockers.earlierOperation.id} · ${snapshot.blockers.earlierOperation.state} · ${snapshot.blockers.earlierOperation.errorCode || 'no error code'}` : 'None')}
+        {!!snapshot.blockers?.earlierOperation?.patchFields && <>
+          {line('Earlier change fields', snapshot.blockers.earlierOperation.patchFields.join(', ') || 'None')}
+          {line('Earlier intended status', snapshot.blockers.earlierOperation.intendedStatus || 'Unchanged')}
+          {line('Earlier submitted', time(snapshot.blockers.earlierOperation.submittedAt))}
+          {line('Earlier revisions', `expected ${present(snapshot.blockers.earlierOperation.expectedVersion)} · server ${present(snapshot.blockers.earlierOperation.serverVersion)}`)}
+          {line('Fields already matching server', JSON.stringify(snapshot.blockers.earlierOperation.serverMatches))}
+        </>}
         {line('Version dependency', snapshot.completion.versionDependency ? `${snapshot.completion.versionDependency} · ${snapshot.blockers?.versionDependencyState}` : 'None')}
       </>}
       {line('Saved photo operations', snapshot.photos?.length || 0)}

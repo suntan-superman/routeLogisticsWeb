@@ -17,6 +17,7 @@ import { completionProblem } from '../services/completionValidation';
 import { getQueuedOperation, queuedWork, resolveOffline, readJobAlerts, saveAlertAcknowledgmentOffline, subscribeOffline, alertKey, photoNeedsRecovery } from '../services/offline';
 import NoteAudience from './NoteAudience';
 import CompletionSyncDiagnostics from './CompletionSyncDiagnostics';
+import JobConflictRecovery from './JobConflictRecovery';
 import { tokensForDensity, touchTarget } from '../theme/designTokens';
 import { subscribeWorkTracking, workTrackingSnapshot } from '../services/workTracking';
 
@@ -76,6 +77,7 @@ export default function JobWorkflow({ job, visible = true, onClose, onChanged, o
   const [requestBusy,setRequestBusy]=useState(false),[requestDraft,setRequestDraft]=useState(false);
   const [retryOperationId, setRetryOperationId] = useState(null), [savedChange, setSavedChange] = useState(null);
   const [savedCompletion, setSavedCompletion] = useState(null);
+  const [blockingJobOperation, setBlockingJobOperation] = useState(null);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   const [failedPhotos, setFailedPhotos] = useState(0);
   const lastRecoveryState = useRef(null);
@@ -170,6 +172,7 @@ export default function JobWorkflow({ job, visible = true, onClose, onChanged, o
     generation.current++; submitting.current = null; reviewPending.current = null; scrollLayouts.current = {}; scrollBounds.current = { content: 0, viewport: 0 }; scrollOffset.current = 0; pendingScroll.current = 'overview';
     setMode('details'); setActiveStep(null); setStepProgress({ arrival: !!job?.visitEvidence?.arrivedAt, departure: !!job?.visitEvidence?.departedAt, work: !!job?.workNotes, review: job?.status === 'completed' }); setLocalSteps({}); setServiceStatus(null); setFieldError(null); setExpandedAlerts({}); setAlertDetailsOpen(false); setSummaryOpen(false); setReassignmentOpen(false); setInstructionsExpanded(false); setDraft(emptyDraft()); setError(''); setNotice(''); setSaving(false); setReviewing(false);
     setPhotoBusy(false); setPhotoDraft(false); photoBusyRef.current = false; photoDraftRef.current = false;
+    setBlockingJobOperation(null);
     setWorkBusy(false); setWorkDraft(false); workBusyRef.current = false; workDraftRef.current = false;
     setServiceBusy(false); setServiceDraft(false); serviceBusyRef.current = false; serviceDraftRef.current = false;
     setRequestBusy(false);setRequestDraft(false);requestBusyRef.current=false;requestDraftRef.current=false;
@@ -190,6 +193,7 @@ export default function JobWorkflow({ job, visible = true, onClose, onChanged, o
       }
       lastRecoveryState.current = latest?.state || null;
       setSavedCompletion(saved);
+      setBlockingJobOperation(saved?.versionDependency ? rows.find(row => row.id === saved.versionDependency && row.kind === 'job' && row.state === 'conflict') || null : null);
       setFailedPhotos(rows.filter(row => row.jobId === job.id && photoNeedsRecovery(row)).length);
     };
     void refresh().catch(() => {});
@@ -424,9 +428,13 @@ export default function JobWorkflow({ job, visible = true, onClose, onChanged, o
       if (!mounted.current || generation.current !== ticket) return;
       const completedDraft = { ...completionDraft };
       setSubmitted({ ...result, jobId: selected.id, draft: completedDraft, baseVersion: selected.updatedAt });
-      setNotice(result.message || (result.status === 'synced' ? 'Job completed and synchronized.' : 'Completion is saved on this device and awaiting authorized synchronization.'));
-      setCompletionDialog({ kind: 'success', title: result.status === 'queued' ? 'Saved on Device — Awaiting Synchronization' : 'Visit Completed', tone: 'success',
-        message: result.status === 'queued' ? 'Your visit is safely saved on this device. Keep the app open after reconnecting so synchronization can finish.' : 'This visit is saved to the server.' });
+      const completionOperation = result.status === 'queued' ? await getQueuedOperation(result.operationId) : null;
+      const blocked = completionOperation?.versionDependency
+        ? (await getQueuedOperation(completionOperation.versionDependency))?.state === 'conflict' : false;
+      setNotice(blocked ? 'Completion is blocked by an earlier saved job change. Review the conflict in this visit.'
+        : result.message || (result.status === 'synced' ? 'Job completed and synchronized.' : 'Completion is saved on this device and awaiting authorized synchronization.'));
+      setCompletionDialog({ kind: result.status === 'queued' && blocked ? 'blocked' : 'success', title: result.status === 'queued' ? blocked ? 'Completion Needs Conflict Review' : 'Saved on Device — Awaiting Synchronization' : 'Visit Completed', tone: blocked ? 'error' : 'success',
+        message: result.status === 'queued' ? blocked ? 'An earlier saved job change conflicts with the current server record. Open Review and completion to resolve it; your completion remains saved.' : 'Your visit is safely saved on this device. Keep the app open after reconnecting so synchronization can finish.' : 'This visit is saved to the server.' });
       setDraft(emptyDraft()); setRetryOperationId(null); setSavedChange(null); setMode('details'); setActiveStep(null); requestScroll('overview');
       setStepProgress(previous => ({ ...previous, review: true })); setLocalSteps(previous => ({ ...previous, review: result.status === 'queued' ? 'pending' : 'synced' }));
       try { await onChanged?.(); }
@@ -607,22 +615,24 @@ export default function JobWorkflow({ job, visible = true, onClose, onChanged, o
             {!!displayJob.completedAt&&<Text style={{color:palette.secondary,fontSize:14,lineHeight:22}}>Completed: {new Date(displayJob.completedAt).toLocaleString(undefined, { timeZone: user?.companyTimeZone || user?.timeZone || 'America/Los_Angeles' })}</Text>}
             {submitted?.status==='queued'&&<InlineNotice message="Saved on Device — Awaiting Synchronization"/>}
           </View> : <View style={{gap:12}}>
-            {!!savedCompletion && <InlineNotice tone={['failed', 'conflict'].includes(savedCompletion.state) ? 'error' : 'info'}>
-              <SectionHeader title="Saved completion on this device" subtitle={`Status: ${savedCompletion.state === 'failed' || savedCompletion.state === 'conflict' ? 'Needs attention' : 'Awaiting synchronization'}`} />
+            {!!savedCompletion && <InlineNotice tone={blockingJobOperation || ['failed', 'conflict'].includes(savedCompletion.state) ? 'error' : 'info'}>
+              <SectionHeader title="Saved completion on this device" subtitle={`Status: ${blockingJobOperation ? 'Blocked by an earlier conflicting job change' : savedCompletion.state === 'failed' || savedCompletion.state === 'conflict' ? 'Needs attention' : 'Awaiting synchronization'}`} />
               <Text style={{ color: palette.text, ...tokens.type.support }}>Work completed: {savedCompletion.patch?.actualWorkDone || 'Not entered'}</Text>
               <Text style={{ color: palette.text, ...tokens.type.support }}>Labor hours: {savedCompletion.patch?.actualHours ?? 'Not entered'}</Text>
               <Text style={{ color: palette.text, ...tokens.type.support }}>Completion notes: {savedCompletion.patch?.completionNotes || 'None'}</Text>
+              {!!blockingJobOperation && <JobConflictRecovery jobId={job.id} completionId={savedCompletion.id} disabled={busy || workReadOnly}
+                onResolved={() => { setNotice('Earlier saved work reviewed. Synchronization is continuing.'); void onChanged?.(); }} />}
               {!!savedCompletion.patch?.departureExceptionReason && <Text style={{ color: palette.text, ...tokens.type.support }}>Departure exception: {savedCompletion.patch.departureExceptionReason}</Text>}
               {!!failedPhotos && <Text style={{ color: palette.danger, ...tokens.type.support }}>{failedPhotos} photograph{failedPhotos === 1 ? '' : 's'} {failedPhotos === 1 ? 'needs' : 'need'} attention. A photo outside an existing finalized report will not block completion after the server verifies the report and accepted evidence.</Text>}
               <GlassButton secondary title="Review work details and checklist" disabled={busy} onPress={() => openStage('work')} />
-              <GlassButton title="Resume saved completion" disabled={busy || workReadOnly || missingCritical.length > 0} onPress={() => {
+              {!blockingJobOperation && <GlassButton title="Resume saved completion" disabled={busy || workReadOnly || missingCritical.length > 0} onPress={() => {
                 const saved = savedDraft(savedCompletion);
                 if (hasCompletionDraft && JSON.stringify(draft) !== JSON.stringify(saved)) {
                   setCompletionDialog({ kind: 'recovery', title: 'Review your completion edits', tone: 'info', message: 'The details on this screen differ from the earlier saved completion. Review the saved details or explicitly update that completion before retrying.' });
                   return;
                 }
                 setDraft(saved); setRetryOperationId(savedCompletion.id); void submit(saved, savedCompletion.id);
-              }} />
+              }} />}
               <GlassButton secondary title="Use saved completion details" disabled={busy} onPress={resumeSaved} />
               <GlassButton secondary title={failedPhotos ? 'Recover photograph in Photos' : 'Review photos and evidence'} disabled={busy} onPress={() => openStage('photos')} />
               <GlassButton secondary title="Update saved completion with these details" disabled={busy || workReadOnly || retryOperationId !== savedCompletion.id} onPress={updateSaved} />
@@ -655,6 +665,7 @@ export default function JobWorkflow({ job, visible = true, onClose, onChanged, o
       <GlassButton secondary title="Discard draft and close" disabled={busy||!inspectDrafts().canDiscard} onPress={discardAndClose}/>
     </ActionDialog>}
     {!!completionDialog && <ActionDialog testID="completion-action-dialog" title={completionDialog.title} message={completionDialog.message} tone={completionDialog.tone} busy={busy} onClose={() => { if (!busy) setCompletionDialog(null); }}>
+      {completionDialog.kind === 'blocked' && <GlassButton title="Open conflict review" disabled={busy} onPress={() => { setCompletionDialog(null); setMode('details'); setActiveStep('review'); requestScroll('stage:review'); }} />}
       {!!savedCompletion && !['success','departure'].includes(completionDialog.kind) && <>
         <GlassButton title="Review saved completion" disabled={busy} onPress={resumeSaved} />
         <GlassButton secondary title={failedPhotos ? 'Recover photograph' : 'Review photos and evidence'} disabled={busy} onPress={() => { setCompletionDialog(null); openStage('photos'); }} />

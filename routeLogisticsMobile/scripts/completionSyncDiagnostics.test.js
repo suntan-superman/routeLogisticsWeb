@@ -16,7 +16,9 @@ test('pending completion diagnostics render real snapshot fields and copy only s
     worker: { running: false, accountPaused: false },
     completion: { id: 'saved-operation', state: 'pending', attempts: 0, nextAttempt: 0, retryEligible: true,
       submittedAt: null, versionDependency: null, errorCode: null },
-    blockers: { criticalAcknowledgment: false, earlierOperation: null, versionDependencyState: null },
+    blockers: { criticalAcknowledgment: false, earlierOperation: { id: 'earlier-job', kind: 'job', state: 'conflict', errorCode: null,
+      patchFields: ['notes', 'status'], intendedStatus: 'in-progress', expectedVersion: 'v1', serverVersion: 'v2',
+      submittedAt: 123, serverMatches: { notes: false, status: false } }, versionDependencyState: 'conflict' },
     photos: [{ id: 'failed-photo', state: 'failed', attempts: 1, uploadedAt: null, errorCode: 'photo-missing' }],
     decisions: [{ at: '2026-12-23T18:09:27.000Z', jobId: 'synthetic-job', decision: 'resume-worker-skipped-offline', operationId: 'saved-operation' }],
   };
@@ -45,6 +47,9 @@ test('pending completion diagnostics render real snapshot fields and copy only s
   assert.match(rendered, /saved-operation/);
   assert.match(rendered, /internet reachable null/);
   assert.match(rendered, /resume-worker-skipped-offline/);
+  assert.match(rendered, /Earlier change fields/);
+  assert.match(rendered, /in-progress/);
+  assert.match(rendered, /Fields already matching server/);
   const copy = screen.root.findAll(node => node.type === 'Button' && node.props.accessibilityLabel === 'Copy synchronization diagnostics')[0];
   assert.ok(copy && !copy.props.disabled);
   await act(async () => copy.props.onPress());

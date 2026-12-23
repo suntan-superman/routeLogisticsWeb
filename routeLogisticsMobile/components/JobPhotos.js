@@ -32,6 +32,8 @@ export default function JobPhotos({ job, onBusyChange, onDraftChange, onLocalSav
   const [referenceCategory, setReferenceCategory] = useState(''), [referenceCaption, setReferenceCaption] = useState(''), [referenceMode, setReferenceMode] = useState(false);
   const [viewer, setViewer] = useState(null);
   const [removeTarget, setRemoveTarget] = useState(null);
+  const [removeUploadedTarget, setRemoveUploadedTarget] = useState(null);
+  const [canRemoveUploaded, setCanRemoveUploaded] = useState(false);
   const [ready, setReady] = useState(null), refresh = useRef(null);
   const mounted = useRef(false), generation = useRef(0), loading = useRef(0), locked = useRef(false), selected = useRef(null), retrying = useRef(new Set());
   const deniedRead = useRef(null);
@@ -44,10 +46,13 @@ export default function JobPhotos({ job, onBusyChange, onDraftChange, onLocalSav
     const id = target.current?.id, ticket = generation.current, request = ++loading.current;
     if (!id) return;
     if (force) deniedRead.current = null;
-    const [saved, local] = await Promise.allSettled([
+    const [saved, local, report] = await Promise.allSettled([
       deniedRead.current ? Promise.reject(deniedRead.current) : cachedRead(`photos:${id}`, async () => (await readWorkspace('photos', { jobId: id })).photos), Promise.resolve().then(() => queuedWork()),
+      callWorkspace('rlServiceForms', { action: 'read', jobId: id }),
     ]);
     if (!current(ticket, id) || request !== loading.current) return;
+    setCanRemoveUploaded(report.status === 'fulfilled' && report.value?.form?.status !== 'completed'
+      && !report.value?.reports?.some(item => item.status === 'completed'));
     if (saved.status === 'rejected' && accessDenied(saved.reason)) {
       deniedRead.current = saved.reason;
       setPhotos([]); setLoadError(saved.reason.message); if (query) throw saved.reason; return;
@@ -57,7 +62,7 @@ export default function JobPhotos({ job, onBusyChange, onDraftChange, onLocalSav
     if (!current(ticket, id) || request !== loading.current) return;
     const merged = [...remote.map(photo => {
       const operation = photoRows.find(row => `${row.attribution?.userId}_${row.id}` === photo.id && row.metadata?.referenceCategory);
-      return operation ? { ...photo, kind: 'photo', state: operation.state, metadata: operation.metadata, uploadedAt: operation.uploadedAt, error: queuedPhotoError(operation), errorCode: operation.errorCode } : photo;
+      return operation ? { ...photo, serverRecord: true, kind: 'photo', state: operation.state, metadata: operation.metadata, uploadedAt: operation.uploadedAt, error: queuedPhotoError(operation), errorCode: operation.errorCode } : { ...photo, serverRecord: true };
     }), ...photoRows.filter(row => row.state !== 'synced' && !remote.some(photo => photo.id === `${row.attribution?.userId}_${row.id}`)).map(row => ({ id: row.id, kind: 'photo', url: queuedPhotoUri(row), state: row.state, error: queuedPhotoError(row), errorCode: row.errorCode, metadata: row.metadata, uploadedAt: row.uploadedAt }))];
     setPhotos(merged);
     const states = merged.map(photo => photo.state).filter(Boolean);
@@ -71,7 +76,7 @@ export default function JobPhotos({ job, onBusyChange, onDraftChange, onLocalSav
   const resource = useJobResourceRefresh('photos', job?.id, load, { enabled: ready === job?.id && active }); refresh.current = resource.refetch;
   useEffect(() => {
     mounted.current = true; generation.current++; locked.current = false; selected.current = null; deniedRead.current = null;
-    setPhotos([]); setDraft(null); setViewer(null); setRemoveTarget(null); setBusy(false); setActionError(''); setLoadError(''); setMessage(''); setReferenceMode(false); setReferenceCategory(''); setReferenceCaption('');
+    setPhotos([]); setDraft(null); setViewer(null); setRemoveTarget(null); setRemoveUploadedTarget(null); setCanRemoveUploaded(false); setBusy(false); setActionError(''); setLoadError(''); setMessage(''); setReferenceMode(false); setReferenceCategory(''); setReferenceCaption('');
     callbacks.current.onBusyChange?.(false); callbacks.current.onDraftChange?.(false); callbacks.current.onProgressChange?.({ hasPhotos: false, count: 0 });
     setReady(job?.id);
     const unsubscribe = subscribeOffline(() => refresh.current?.());
@@ -158,6 +163,17 @@ export default function JobPhotos({ job, onBusyChange, onDraftChange, onLocalSav
     catch (failure) { if (current(ticket, workId)) setActionError(failure.message || 'Could not remove this failed photo.'); }
     finally { if (current(ticket, workId)) activity(false); }
   };
+  const removeUploaded = async () => {
+    const id = removeUploadedTarget;
+    if (!id || locked.current || readOnly || criticalPending || !canRemoveUploaded) return;
+    const workId = target.current?.id, ticket = generation.current;
+    activity(true); setActionError('');
+    try {
+      await callWorkspace('rlJobPhoto', { action: 'delete', photoId: id });
+      if (current(ticket, workId)) { setRemoveUploadedTarget(null); setMessage('Uploaded photo removed. The removal was recorded in the job audit.'); await load({ force: true }); }
+    } catch (failure) { if (current(ticket, workId)) setActionError(failure.message || 'Could not remove this uploaded photo.'); }
+    finally { if (current(ticket, workId)) activity(false); }
+  };
   if (!job?.id) return null;
   const error = [actionError, loadError].filter(Boolean).join('\n');
   const recoverable = photos.filter(photoNeedsRecovery);
@@ -193,8 +209,9 @@ export default function JobPhotos({ job, onBusyChange, onDraftChange, onLocalSav
         {(photo.uploadedAt || photo.metadata?.referenceCategory) && <Text style={{ color: palette.secondary }}>This photo may already be on the server or proposed as a property reference. Retry synchronization or ask management to review it.</Text>}
       </View>)}
     </View>}
-    {!!photos.length && <><Text style={{ color: palette.text, fontWeight: '700' }}>Job photos · {photos.length}</Text><View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>{photos.map((photo, index) => <View key={photo.id} style={{ width: '47%', minWidth: 116, maxWidth: 180, gap: 4 }}>{photoNeedsRecovery(photo) && /could not be located|cannot be read|invalid/i.test(photo.error || '') ? <View style={{ width: '100%', height: 106, borderRadius: 9, borderWidth: 1, borderColor: palette.border, justifyContent: 'center', alignItems: 'center', padding: 8 }}><Text style={{ color: palette.secondary, textAlign: 'center' }}>Photo unavailable</Text></View> : <PrivatePhoto photo={photo} label={`Open job photo ${index + 1}`} onOpen={uri => setViewer({ uri, label: photo.metadata?.referenceCaption || `Job photo ${index + 1}` })} style={{ width: '100%', height: 106, borderRadius: 9 }} />}<Text style={{ color: palette.secondary, fontSize: 12 }}>{photo.metadata?.referenceCategory ? `${photo.metadata.referenceCategory} · ` : ''}{photoState(photo)}</Text></View>)}</View></>}
+    {!!photos.length && <><Text style={{ color: palette.text, fontWeight: '700' }}>Job photos · {photos.length}</Text><View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>{photos.map((photo, index) => <View key={photo.id} style={{ width: '47%', minWidth: 116, maxWidth: 180, gap: 4 }}>{photoNeedsRecovery(photo) && /could not be located|cannot be read|invalid/i.test(photo.error || '') ? <View style={{ width: '100%', height: 106, borderRadius: 9, borderWidth: 1, borderColor: palette.border, justifyContent: 'center', alignItems: 'center', padding: 8 }}><Text style={{ color: palette.secondary, textAlign: 'center' }}>Photo unavailable</Text></View> : <PrivatePhoto photo={photo} label={`Open job photo ${index + 1}`} onOpen={uri => setViewer({ uri, label: photo.metadata?.referenceCaption || `Job photo ${index + 1}` })} style={{ width: '100%', height: 106, borderRadius: 9 }} />}<Text style={{ color: palette.secondary, fontSize: 12 }}>{photo.metadata?.referenceCategory ? `${photo.metadata.referenceCategory} · ` : ''}{photoState(photo)}</Text>{photo.serverRecord && !readOnly && canRemoveUploaded && <Button title="Remove uploaded photo" secondary disabled={busy || criticalPending} onPress={() => setRemoveUploadedTarget(photo.id)} />}</View>)}</View></>}
     {!!removeTarget && <ActionDialog title="Remove failed optional photo?" message="The saved image cannot be uploaded. Remove only if this photograph is optional. Required evidence must be replaced first. This does not remove any photo already accepted by the server." tone="error" busy={busy} onClose={() => !busy && setRemoveTarget(null)}><Button title="Remove failed photo" disabled={busy} onPress={removeFailed} /><Button title="Keep photo" secondary disabled={busy} onPress={() => setRemoveTarget(null)} /></ActionDialog>}
+    {!!removeUploadedTarget && <ActionDialog title="Remove uploaded photo?" message="Remove this uploaded job photo? This action is audited. Photos attached to a finalized service report, protected property references, and completed jobs cannot be removed." tone="error" busy={busy} onClose={() => !busy && setRemoveUploadedTarget(null)}><Button title="Confirm photo removal" disabled={busy || readOnly || criticalPending || !canRemoveUploaded} onPress={removeUploaded} /><Button title="Keep photo" secondary disabled={busy} onPress={() => setRemoveUploadedTarget(null)} /></ActionDialog>}
     <Modal visible={!!viewer} transparent animationType="fade" onRequestClose={() => setViewer(null)}><SafeAreaView style={{ flex: 1, backgroundColor: '#07120ff2', padding: 20, gap: 12 }}><Button title="Close photo" secondary onPress={() => setViewer(null)} /><Text style={{ color: '#fff', textAlign: 'center' }}>{viewer?.label}</Text>{viewer?.uri && <Image source={{ uri: viewer.uri }} resizeMode="contain" style={{ width: '100%', flex: 1 }} />}</SafeAreaView></Modal>
   </View>;
 }

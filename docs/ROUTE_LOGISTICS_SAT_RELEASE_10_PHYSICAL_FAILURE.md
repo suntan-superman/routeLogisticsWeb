@@ -2,6 +2,14 @@
 
 RL-SAT-058 and RL-SAT-059 remain **open** pending owner physical acceptance.
 
+## December 22 owner follow-up
+
+The owner clarified the reproducible sequence: capture a photo without connectivity, restore connectivity, then the failed photo upload blocks the saved completion. With a successful photo upload, completion synchronizes normally. A new iOS screenshot of Theo Brooks → Photos and evidence shows two **Uploaded photo** thumbnails and no failed photo row. Therefore that screen currently has no failed row on which to show **Replace photo**. Read-only production records show the job still Scheduled, while a finalized service report and two uploaded job photos exist. The device-private pending completion cannot be diagnosed from Firestore alone. No Theo photo or report was changed.
+
+The owner also authorized removal of photos before job completion, but confirmed that a finalized service report must prevent deletion. The local implementation adds confirmation for an assigned technician to remove their own uploaded job photo while on duty, and retains management removal. The server rejects deletion for a finalized report, completed or cancelled job, or protected property reference, and audits a permitted removal. The mobile and web controls are hidden when a finalized report is known; the server remains authoritative. Existing failed local optional-photo removal remains available with its evidence checks. Theo's two uploaded photos cannot be deleted because his finalized service report is protected, despite the job's Scheduled status.
+
+Focused validation for this addition: 87 mobile photo/completion tests passed; the Firestore emulator access suite passed 12/12, including manager and technician denial after report finalization, assigned-photographer removal before finalization, cross-photographer denial, and an audit entry; Functions passed 263 tests with one existing skip. Web lint and the production build passed. The iOS and Android JavaScript exports passed after the photo UI change. No native build or owner physical recovery test has yet validated the new controls. The current Theo queue state remains device-private, and neither RL-SAT-058 nor RL-SAT-059 is closed.
+
 ## Rendering investigation after failed physical acceptance
 
 The Release 10 Android code 13 APK included the replacement strings. The connected Android device now has code 14; its installed APK hash exactly matches the locally built code 14 APK and contains **Photo needs attention** and **Replace photo**. That device is signed in to the separate pest-control demonstration company, so it cannot expose Theo Brooks's device-private photo queue. The iOS build 11 binary is unavailable on this workstation and its embedded JavaScript has not been independently verified.

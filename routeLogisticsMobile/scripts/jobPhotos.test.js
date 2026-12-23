@@ -8,7 +8,7 @@ const babel = require('@babel/core');
 global.IS_REACT_ACT_ENVIRONMENT = true;
 const root = path.resolve(__dirname, '..');
 const modules = new Map(), listeners = new Set();
-let tree, rows, remote, pickerResult, picker, permission, saves, manipulations, calls, retries, busyEvents, draftEvents, progressEvents, interactions, save, compress, read;
+let tree, rows, remote, finalizedReport, pickerResult, picker, permission, saves, manipulations, calls, retries, busyEvents, draftEvents, progressEvents, interactions, save, compress, read;
 const asset = { uri: 'file:///selected.HEIC', width: 6000, height: 4000, fileName: 'IMG_123.HEIC', mimeType: 'image/heic', assetId: 'asset-123' };
 const chosen = () => ({ canceled: false, assets: [{ ...asset }] });
 function load(relative) {
@@ -29,7 +29,7 @@ function load(relative) {
       launchImageLibraryAsync: options => { calls.push({ source: 'library', options }); return picker(); },
     };
     if (name === 'expo-image-manipulator') return { SaveFormat: { JPEG: 'jpeg' }, manipulateAsync: (...args) => { manipulations.push(args); return compress(...args); } };
-    if (name.endsWith('/workspaceApi')) return { readWorkspace: (...args) => read(...args), callWorkspace: async (...args) => { calls.push(args); return { dataUri: 'data:image/jpeg;base64,AAAA' }; } };
+    if (name.endsWith('/workspaceApi')) return { readWorkspace: (...args) => read(...args), callWorkspace: async (...args) => { if (args[0] === 'rlServiceForms' && args[1]?.action === 'read') return { form: { status: finalizedReport ? 'completed' : 'draft' }, reports: finalizedReport ? [{ status: 'completed' }] : [] }; calls.push(args); if (args[1]?.action === 'delete') { remote = remote.filter(photo => photo.id !== args[1].photoId); return { deleted: true }; } return { dataUri: 'data:image/jpeg;base64,AAAA' }; } };
     if (name.endsWith('/offline')) return {
       photoNeedsRecovery: row => row?.kind === 'photo' && !['synced', 'discarded'].includes(row.state) && (['failed', 'conflict'].includes(row.state) || ['photo-missing', 'photo-unreadable', 'photo-invalid-reference'].includes(row.errorCode) || /Saved photo could not be located|Saved photo cannot be read|File is not readable|readAsStringAsync|ENOENT/i.test(row.error || '')),
       inspectQueuedPhoto: async row => row.missing ? { ...row, errorCode: 'photo-missing', error: 'Saved photo could not be located. Review or replace the photograph before completing this visit.' } : row,
@@ -58,7 +58,7 @@ async function settle() { for (let turn = 0; turn < 4; turn++) await act(async (
 async function render(id = 'job-one', extra = {}, componentProps = {}) { await act(async () => { tree = create(React.createElement(Photos, { ...props(id), job: { ...job(id), ...extra }, ...componentProps })); }); await settle(); }
 async function press(title) { const target = button(title); assert.ok(target, `Button ${title} exists`); await act(async () => target.props.onPress()); await settle(); }
 beforeEach(() => {
-  tree = null; rows = []; remote = []; pickerResult = chosen(); permission = { granted: true }; calls = []; saves = []; manipulations = []; retries = []; busyEvents = []; draftEvents = []; progressEvents = []; interactions = 0;
+  tree = null; rows = []; remote = []; finalizedReport = false; pickerResult = chosen(); permission = { granted: true }; calls = []; saves = []; manipulations = []; retries = []; busyEvents = []; draftEvents = []; progressEvents = []; interactions = 0;
   picker = async () => pickerResult;
   compress = async () => ({ uri: 'file:///compressed.jpg', width: 1600, height: 1067 });
   read = async () => ({ photos: remote });
@@ -100,6 +100,29 @@ test('job evidence is the default and property reference capture requires an exp
 test('an existing retained or uploaded photo restores the completed evidence step after restart', async () => {
   remote = [{ id: 'existing-photo', jobId: 'job-one' }]; await render();
   assert.deepEqual(progressEvents.at(-1), { hasPhotos: true, count: 1, syncState: 'synced' });
+});
+
+test('an uploaded photo requires confirmation before removal and refreshes the job evidence list', async () => {
+  remote = [{ id: 'existing-photo', jobId: 'job-one' }]; await render();
+  await press('Remove uploaded photo');
+  assert.equal(remote.length, 1);
+  await press('Keep photo'); assert.equal(remote.length, 1);
+  await press('Remove uploaded photo'); await press('Confirm photo removal');
+  assert.equal(remote.length, 0);
+  assert.ok(calls.some(call => call[0] === 'rlJobPhoto' && call[1]?.action === 'delete' && call[1].photoId === 'existing-photo'));
+  assert.match(text(), /Uploaded photo removed/);
+});
+
+test('read-only job evidence never offers uploaded-photo removal', async () => {
+  remote = [{ id: 'existing-photo', jobId: 'job-one' }];
+  await render('job-one', {}, { readOnly: true });
+  assert.equal(button('Remove uploaded photo'), undefined);
+});
+
+test('a finalized report hides uploaded-photo removal even when the job still says scheduled', async () => {
+  finalizedReport = true; remote = [{ id: 'existing-photo', jobId: 'job-one' }];
+  await render('job-one', { status: 'scheduled' });
+  assert.equal(button('Remove uploaded photo'), undefined);
 });
 
 test('two consecutive camera captures remain visible as distinct queued thumbnails without reopening', async () => {

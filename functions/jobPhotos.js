@@ -1,6 +1,6 @@
 const { HttpsError } = require('firebase-functions/v2/https');
 const { getStorage } = require('firebase-admin/storage');
-const { requireCapability, checkJob } = require('./access');
+const { requireCapability, checkJob, hasCapability } = require('./access');
 const { documentId, rateLimit } = require('./security');
 const { requireTechnicianOnDuty } = require('./shared/workDuty');
 const MAX_BYTES = 2 * 1024 * 1024;
@@ -9,7 +9,6 @@ function jobPhotoHandler(db, bucketProvider = () => getStorage().bucket()) {
     const scope = await requireCapability(db, request, 'jobs.work'), data = request.data || {};
     await rateLimit(db, 'job-photo', scope.uid, 60);
     if (data.action === 'read' || data.action === 'delete') {
-      if (data.action === 'delete') await requireCapability(db, request, 'jobs.schedule');
       const photo = await db.doc(`photos/${documentId(data.photoId)}`).get();
       if (!photo.exists) throw new HttpsError('not-found', 'Photo unavailable.');
       const job = await db.doc(`jobs/${documentId(photo.get('jobId'))}`).get();
@@ -22,9 +21,36 @@ function jobPhotoHandler(db, bucketProvider = () => getStorage().bucket()) {
       if (typeof path !== 'string' || (!path.startsWith(legacyPrefix) && !path.startsWith(privatePrefix) && !(migratedPrefix && path.startsWith(migratedPrefix)))) throw new HttpsError('permission-denied', 'Photo path unavailable.');
       const file = bucketProvider().file(path);
       if (data.action === 'delete') {
+        const managesPhotos = hasCapability(scope.role, 'jobs.schedule');
+        if (!managesPhotos && (scope.role !== 'technician' || photo.get('userId') !== scope.uid))
+          throw new HttpsError('permission-denied', 'Only management or the assigned photographer can remove this photo.');
+        if (['completed', 'cancelled', 'canceled'].includes(String(job.get('status') || '').toLowerCase()))
+          throw new HttpsError('failed-precondition', 'Photographs cannot be deleted after this job is completed or cancelled.');
         if ((photo.get('propertyReferenceIds') || []).length) throw new HttpsError('failed-precondition', 'This job photo is also a property reference. Archive the reference; retain original job evidence.');
-        await db.collection('rlAudit').add({ action: 'photo.delete', photoId: photo.id, jobId: job.id, companyId: scope.companyId, actorId: scope.uid, createdAt: new Date().toISOString() });
-        await file.delete({ ignoreNotFound: true }); await photo.ref.delete(); return { deleted: true };
+        const formRef = db.doc(`rlJobServiceForms/${job.id}`);
+        await db.runTransaction(async tx => {
+          const [currentPhoto, currentJob, form, finalized] = await Promise.all([
+            tx.get(photo.ref), tx.get(job.ref), tx.get(formRef),
+            tx.get(formRef.collection('reports').where('status', '==', 'completed').limit(1)),
+          ]);
+          if (!currentPhoto.exists) throw new HttpsError('not-found', 'Photo unavailable.');
+          checkJob(scope, currentJob.data());
+          if (currentPhoto.get('jobId') !== job.id || currentPhoto.get('companyId') !== scope.companyId || currentPhoto.get('storagePath') !== path)
+            throw new HttpsError('permission-denied', 'Photo unavailable.');
+          if (!managesPhotos) {
+            if (currentPhoto.get('userId') !== scope.uid) throw new HttpsError('permission-denied', 'Only the assigned photographer can remove this photo.');
+            await requireTechnicianOnDuty(db, scope, tx);
+          }
+          if (['completed', 'cancelled', 'canceled'].includes(String(currentJob.get('status') || '').toLowerCase()))
+            throw new HttpsError('failed-precondition', 'Photographs cannot be deleted after this job is completed or cancelled.');
+          if (form.get('status') === 'completed' || !finalized.empty)
+            throw new HttpsError('failed-precondition', 'A finalized service report exists for this job. Its photographs cannot be deleted.');
+          if ((currentPhoto.get('propertyReferenceIds') || []).length)
+            throw new HttpsError('failed-precondition', 'This job photo is also a property reference. Archive the reference; retain original job evidence.');
+          tx.delete(photo.ref);
+          tx.create(db.collection('rlAudit').doc(), { action: 'photo.delete', photoId: photo.id, jobId: job.id, companyId: scope.companyId, actorId: scope.uid, createdAt: new Date().toISOString() });
+        });
+        await file.delete({ ignoreNotFound: true }); return { deleted: true };
       }
       const [metadata] = await file.getMetadata();
       if (Number(metadata.size) > 10 * 1024 * 1024 || !['image/jpeg', 'image/png', 'image/webp'].includes(metadata.contentType)) throw new HttpsError('failed-precondition', 'Unsupported photo.');

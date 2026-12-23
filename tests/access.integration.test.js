@@ -120,6 +120,36 @@ test('photo bytes and application logs require current assignment; metadata neve
   await assert.rejects(work.read(request('technician', { resource: 'serviceLogs', jobId: 'access-job' })), { code: 'permission-denied' });
   await db.doc('jobs/access-job').update({ assignedTo: 'access-technician' });
 });
+
+test('a finalized service report prevents photo deletion even by management', async () => {
+  const photoId = 'access-finalized-photo';
+  await db.doc(`photos/${photoId}`).set({ companyId: 'access-co', userId: 'access-technician', jobId: 'access-job', storagePath: `rlJobPhotos/access-co/access-job/${photoId}.jpg` });
+  await db.doc('rlJobServiceForms/access-job').set({ companyId: 'access-co', status: 'completed' });
+  await db.doc('rlJobServiceForms/access-job/reports/finalized-report').set({ companyId: 'access-co', status: 'completed', answers: { photos: [photoId] } });
+  let storageDeletes = 0;
+  const remove = jobPhotoHandler(db, () => ({ file: () => ({ delete: async () => { storageDeletes++; } }) }));
+  await assert.rejects(remove(request('manager', { action: 'delete', photoId })), { code: 'failed-precondition' });
+  await assert.rejects(remove(request('technician', { action: 'delete', photoId })), { code: 'failed-precondition' });
+  assert.equal((await db.doc(`photos/${photoId}`).get()).exists, true);
+  assert.equal(storageDeletes, 0);
+});
+
+test('assigned photographer may remove an uploaded photo before finalization with an audit record', async () => {
+  const photoId = 'access-unfinalized-photo', jobId = 'access-photo-delete-job';
+  await db.doc(`jobs/${jobId}`).set({ companyId: 'access-co', assignedTo: 'access-technician', status: 'scheduled' });
+  await db.doc(`photos/${photoId}`).set({ companyId: 'access-co', userId: 'access-technician', jobId, storagePath: `rlJobPhotos/access-co/${jobId}/${photoId}.jpg` });
+  await db.doc(`rlJobServiceForms/${jobId}`).set({ companyId: 'access-co', status: 'draft' });
+  let storageDeletes = 0;
+  const remove = jobPhotoHandler(db, () => ({ file: () => ({ delete: async () => { storageDeletes++; } }) }));
+  const otherPhotoId = 'access-other-photographer';
+  await db.doc(`photos/${otherPhotoId}`).set({ companyId: 'access-co', userId: 'access-owner', jobId, storagePath: `rlJobPhotos/access-co/${jobId}/${otherPhotoId}.jpg` });
+  await assert.rejects(remove(request('technician', { action: 'delete', photoId: otherPhotoId })), { code: 'permission-denied' });
+  assert.deepEqual(await remove(request('technician', { action: 'delete', photoId })), { deleted: true });
+  assert.equal((await db.doc(`photos/${photoId}`).get()).exists, false);
+  assert.equal(storageDeletes, 1);
+  const audits = await db.collection('rlAudit').where('photoId', '==', photoId).where('action', '==', 'photo.delete').get();
+  assert.equal(audits.size, 1);
+});
 test('offline replay rechecks membership and assignment before returning an idempotent result', async () => {
   const operation = request('technician', { operationId: 'offline-operation-000001', jobId: 'access-job', expectedVersion: '2026-11-13T00:00:00.000Z', patch: { status: 'en-route', notes: 'Field notes' } });
   const result = await offline(operation); assert.equal(result.status, 'synced'); assert.deepEqual(await offline(operation), result);

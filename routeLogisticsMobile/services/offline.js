@@ -537,26 +537,32 @@ export async function resumeShiftPausedWork() {
   await work.edit(rows => rows.forEach(row => { if (row.state === 'pending' && row.errorCode === 'shift-required') { row.nextAttempt = 0; row.error = ''; row.errorCode = null; } }));
   return flushOffline();
 }
-export const resolveOffline = (id, action) => saveWork(async () => {
-  const work = queue();
-  let operationId = id;
-  await work.edit((rows) => {
-    const row = rows.find((entry) => entry.id === id); if (!row) return;
-    if (row.kind === 'visit' && action === 'discard') throw new Error('Saved visit evidence is retained for management reconciliation. It cannot be discarded from the device queue.');
-    if (action === 'discard') { row.state = 'discarded'; return; }
-    const repaired = repairCompletionAfterDeparture(rows, id, Crypto.randomUUID());
-    if (repaired) { operationId = repaired.operationId; return; }
-    if (row.state === 'conflict' && row.kind !== 'visit') {
-      if (row.kind === 'service-form' && row.server?.assignmentVersion !== row.record.assignmentVersion) throw new Error('The assigned service template changed. Review the saved answers and current template before discarding this old change.');
-      row.id = Crypto.randomUUID(); row.expectedVersion = row.serverVersion;
-      if (row.kind === 'service-form') row.record.expectedVersion = row.serverVersion;
-      operationId = row.id;
-    }
-    row.state = 'pending'; row.attempts = 0; row.nextAttempt = 0; row.error = ''; row.errorCode = null;
+export const resolveOffline = async (id, action) => {
+  if (action === 'discard') {
+    const photo = (await queuedWork()).find(row => row.id === id && row.kind === 'photo');
+    if (photo) return retireFailedPhoto(photo.jobId, id);
+  }
+  return saveWork(async () => {
+    const work = queue();
+    let operationId = id;
+    await work.edit((rows) => {
+      const row = rows.find((entry) => entry.id === id); if (!row) return;
+      if (row.kind === 'visit' && action === 'discard') throw new Error('Saved visit evidence is retained for management reconciliation. It cannot be discarded from the device queue.');
+      if (action === 'discard') { row.state = 'discarded'; return; }
+      const repaired = repairCompletionAfterDeparture(rows, id, Crypto.randomUUID());
+      if (repaired) { operationId = repaired.operationId; return; }
+      if (row.state === 'conflict' && row.kind !== 'visit') {
+        if (row.kind === 'service-form' && row.server?.assignmentVersion !== row.record.assignmentVersion) throw new Error('The assigned service template changed. Review the saved answers and current template before discarding this old change.');
+        row.id = Crypto.randomUUID(); row.expectedVersion = row.serverVersion;
+        if (row.kind === 'service-form') row.record.expectedVersion = row.serverVersion;
+        operationId = row.id;
+      }
+      row.state = 'pending'; row.attempts = 0; row.nextAttempt = 0; row.error = ''; row.errorCode = null;
+    });
+    void flushOffline().catch(() => {});
+    return { operationId };
   });
-  void flushOffline().catch(() => {});
-  return { operationId };
-});
+};
 
 // Deletion must settle a send already in flight before invalidating the account.
 // New saves and cache writes stay blocked until deletion fails or the app exits.

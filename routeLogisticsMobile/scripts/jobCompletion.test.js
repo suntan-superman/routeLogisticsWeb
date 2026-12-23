@@ -603,6 +603,7 @@ test('Release 10 cannot remove a failed photo that reached the server or is requ
   f.files.delete(`file:///documents/rl-photos/${id}.jpg`);
   f.online(true); await f.flushOffline();
   await assert.rejects(f.retireFailedPhoto(f.job.id, id), /required evidence|service report/);
+  await assert.rejects(f.resolveOffline(id, 'discard'), /required evidence|service report/);
   assert.equal((await f.getQueuedOperation(id)).state, 'failed');
   const g = fixture(); g.online(false);
   const accepted = await g.savePhotoOffline({ ...g.job }, 'file:///photo.jpg');

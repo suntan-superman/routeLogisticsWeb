@@ -5,11 +5,16 @@ import { canManage } from '../services/tenancy';
 import { useConfirm } from './ConfirmProvider';
 import { useInvalidateWorkspace, useWorkspaceQuery } from '../hooks/useWorkspaceQuery';
 import AuthorizedPhotoPreview from './AuthorizedPhotoPreview';
+import { callWorkspace } from '../services/workspaceApi';
 
 const JobPhotos = ({ job }) => {
   const photosQuery = useWorkspaceQuery(['job-photos', job.id], () => listJobPhotos(job.id));
+  const reportQuery = useWorkspaceQuery(['service-forms', job.id], () => callWorkspace('rlServiceForms', { action: 'read', jobId: job.id }));
   const invalidate = useInvalidateWorkspace();
   const photos = photosQuery.data || [];
+  const photoRemovalAllowed = reportQuery.isSuccess && reportQuery.data?.form?.status !== 'completed'
+    && !reportQuery.data?.reports?.some(report => report.status === 'completed')
+    && !['completed', 'cancelled', 'canceled'].includes(String(job.status || '').toLowerCase());
   const [busy, setBusy] = useState(false);
   const inputRef = useRef(null);
   const confirm = useConfirm();
@@ -71,7 +76,7 @@ const JobPhotos = ({ job }) => {
             <figure key={photo.id} className="relative min-w-0 rounded-lg border border-gray-200 p-2">
               <AuthorizedPhotoPreview photo={photo} />
               <figcaption className="mt-2 truncate text-xs text-gray-700" title={photo.caption || 'Job evidence'}>{photo.caption || 'Job evidence'}</figcaption>
-              {canManage() && (
+              {canManage() && photoRemovalAllowed && (
                 <button
                   type="button"
                   onClick={() => remove(photo)}

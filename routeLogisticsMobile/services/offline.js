@@ -47,9 +47,14 @@ function notify() { listeners.forEach((callback) => { try { callback()?.catch?.(
 function queue(scope = offlineScope()) { if (!queues.has(scope)) queues.set(scope, createQueue(AsyncStorage, `${scope}:queue`, notify)); return queues.get(scope); }
 export const queuedWork = () => queue().read();
 export const getQueuedOperation = async id => (await queuedWork()).find(row => row.id === id) || null;
+export const photoNeedsRecovery = row => row?.kind === 'photo' && !['synced', 'discarded'].includes(row.state)
+  && (['failed', 'conflict'].includes(row.state) || ['photo-missing', 'photo-unreadable', 'photo-invalid-reference'].includes(row.errorCode)
+    || /Saved photo could not be located|Saved photo cannot be read|File is not readable|readAsStringAsync|ENOENT/i.test(row.error || ''));
 export async function checkFailedPhotoReplacement(jobId, id) {
+  const scope = offlineScope();
+  if (draining.has(scope)) await draining.get(scope);
   const row = (await queuedWork()).find(entry => entry.id === id);
-  if (!row || row.kind !== 'photo' || row.jobId !== jobId || !['failed', 'conflict'].includes(row.state)) throw new Error('This photo is no longer failed. Refresh job photos.');
+  if (!photoNeedsRecovery(row) || row.jobId !== jobId || row.state === 'syncing') throw new Error('This photo is no longer ready for recovery. Refresh job photos.');
   const claims = getClaims();
   if (!auth.currentUser?.emailVerified || row.attribution?.userId !== auth.currentUser.uid || row.attribution?.companyId !== (claims?.companyId || null))
     throw new Error('Only the verified photographer in the current company can replace this failed local photograph.');
@@ -68,7 +73,7 @@ export const retireFailedPhoto = (jobId, id) => saveWork(async () => {
   const scope = offlineScope(), work = queue(scope);
   if (draining.has(scope)) await draining.get(scope);
   const prior = (await work.read()).find(row => row.id === id);
-  if (!prior || prior.kind !== 'photo' || prior.jobId !== jobId || !['failed', 'conflict'].includes(prior.state)) throw new Error('This photo is no longer failed. Refresh the job photos.');
+  if (!photoNeedsRecovery(prior) || prior.jobId !== jobId || prior.state === 'syncing') throw new Error('This photo is no longer ready for recovery. Refresh the job photos.');
   const claims = getClaims();
   if (!auth.currentUser?.emailVerified || prior.attribution?.userId !== auth.currentUser.uid || prior.attribution?.companyId !== (claims?.companyId || null))
     throw new Error('Only the verified photographer in the current company can remove this failed local photograph.');
@@ -82,7 +87,7 @@ export const retireFailedPhoto = (jobId, id) => saveWork(async () => {
   }
   await work.edit(rows => {
     const row = rows.find(entry => entry.id === id);
-    if (!row || row.jobId !== jobId || !['failed', 'conflict'].includes(row.state)) throw new Error('Photo status changed. Refresh and try again.');
+    if (!photoNeedsRecovery(row) || row.jobId !== jobId || row.state === 'syncing') throw new Error('Photo status changed. Refresh and try again.');
     row.state = 'discarded'; row.discardedAt = Date.now(); row.discardedReason = 'technician-confirmed-failed-photo';
   });
   void flushOffline().catch(() => {});
@@ -508,7 +513,8 @@ export function flushOffline() {
         const shiftRequired = error.details?.reason === 'shift-required';
         const attempts = row.attempts + 1, retryable = ['functions/unavailable', 'functions/deadline-exceeded', 'functions/internal', 'functions/resource-exhausted', 'storage/retry-limit-exceeded', 'unavailable'].includes(error.code) || await isOffline();
         const conflict = row.kind === 'visit' && ['permission-denied','unauthenticated','aborted','failed-precondition'].includes(String(error.code || '').split('/').pop());
-        await work.patch(row.id, { state: shiftRequired ? 'pending' : conflict ? 'conflict' : retryable && attempts < 5 ? 'pending' : 'failed', attempts: shiftRequired ? row.attempts : attempts, nextAttempt: shiftRequired ? Date.now() + 12 * 3600000 : Date.now() + retryDelay(attempts), error: shiftRequired ? 'Saved on this device. Start your shift to synchronize this work.' : error.message || 'Photo could not be uploaded. Retry when connected.', errorCode: shiftRequired ? 'shift-required' : error.code || null });
+        const missingEvidence = row.kind === 'photo' && ['photo-missing', 'photo-unreadable', 'photo-invalid-reference'].includes(error.code);
+        await work.patch(row.id, { state: shiftRequired ? 'pending' : missingEvidence ? 'failed' : conflict ? 'conflict' : retryable && attempts < 5 ? 'pending' : 'failed', attempts: shiftRequired ? row.attempts : attempts, nextAttempt: shiftRequired ? Date.now() + 12 * 3600000 : Date.now() + retryDelay(attempts), error: shiftRequired ? 'Saved on this device. Start your shift to synchronize this work.' : error.message || 'Photo could not be uploaded. Retry when connected.', errorCode: shiftRequired ? 'shift-required' : error.code || null });
       }
     }
     } finally { notify(); }

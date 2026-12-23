@@ -619,6 +619,59 @@ test('historical native photo errors are presented as recovery guidance without 
   const f=fixture();const row={kind:'photo',id:'00000000-0000-4000-8000-000000000001',error:"Calling the 'readAsStringAsync' function has failed: File is not readable"};
   assert.match(f.queuedPhotoError(row),/Saved photo could not be located/);
   assert.match(row.error,/readAsStringAsync/);
+  assert.equal(f.photoNeedsRecovery({ ...row, state: 'pending' }), true);
+  assert.equal(f.photoNeedsRecovery({ ...row, state: 'synced' }), false);
+});
+
+test('Photos screen replacement releases the previously saved completion without duplicate server records', async () => {
+  const React = require('react');
+  const { create, act } = require('react-test-renderer');
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  const f = fixture(); f.online(false);
+  const missingId = await f.savePhotoOffline({ ...f.job }, 'file:///camera.jpg');
+  const completion = await f.completeJob({ ...f.job }, draft);
+  f.files.delete(`file:///documents/rl-photos/${missingId}.jpg`);
+  f.online(true); await f.flushOffline();
+  assert.equal((await f.getQueuedOperation(missingId)).state, 'failed');
+  const filename = path.resolve(root, 'components/JobPhotos.js');
+  const source = babel.transformSync(fs.readFileSync(filename, 'utf8'), { filename, configFile: false, babelrc: false, presets: [[require.resolve('babel-preset-expo'), { jsxRuntime: 'classic' }]], plugins: [require.resolve('@babel/plugin-transform-modules-commonjs')] }).code;
+  const photoModule = { exports: {} };
+  const requirePhoto = name => {
+    if (name === 'react') return React;
+    if (name.startsWith('@babel/runtime/')) return require(name);
+    if (name === 'react-native') return Object.fromEntries(['View', 'Text', 'Image', 'Pressable', 'Modal', 'ActivityIndicator'].map(type => [type, type]));
+    if (name === 'react-native-safe-area-context') return { SafeAreaView: 'SafeAreaView' };
+    if (name === './Glass') return { GlassButton: props => React.createElement('Button', props), GlassInput: props => React.createElement('TextInput', props) };
+    if (name === './MobileUI') return { ActionDialog: props => React.createElement('Dialog', props) };
+    if (name === '../services/offline') return f;
+    if (name === '../services/workspaceApi') return { readWorkspace: async () => ({ photos: [...f.remotePhotos] }), callWorkspace: async () => ({ dataUri: 'data:image/jpeg;base64,AAAA' }) };
+    if (name === '../services/nativeInteraction') return { beginNativeInteraction: () => () => {} };
+    if (name === '../theme/ThemeProvider') return { useTheme: () => ({ palette: { text: '#fff', secondary: '#bbb', danger: '#f99' } }) };
+    if (name === '../services/useJobResources') return { useJobResourceRefresh: (_key, id, load, { enabled }) => { React.useEffect(() => { if (enabled) void load({ query: true }); }, [id, enabled]); return { refetch: () => load() }; } };
+    if (name === 'expo-image-picker') return { UIImagePickerPresentationStyle: { FULL_SCREEN: 'fullScreen' }, launchImageLibraryAsync: async () => ({ canceled: false, assets: [{ uri: 'file:///replacement.jpg', width: 800, height: 600 }] }) };
+    if (name === 'expo-image-manipulator') return { SaveFormat: { JPEG: 'jpeg' }, manipulateAsync: async () => ({ uri: 'file:///compressed.jpg', width: 800, height: 600 }) };
+    throw new Error(`Unexpected photo dependency: ${name}`);
+  };
+  new Function('require', 'module', 'exports', source)(requirePhoto, photoModule, photoModule.exports);
+  f.files.set('file:///compressed.jpg', 'replacement-data');
+  let screen;
+  await act(async () => { screen = create(React.createElement(photoModule.exports.default, { job: f.job, active: true })); });
+  for (let i = 0; i < 4; i++) await act(async () => { await Promise.resolve(); });
+  assert.ok(screen.root.findByProps({ testID: `photo-recovery-${missingId}` }));
+  const replace = screen.root.findAll(node => node.type === 'Button' && node.props.title === 'Replace photo')[0];
+  assert.ok(replace && !replace.props.disabled);
+  if (process.env.RL_SCREENSHOT_TREE) fs.writeFileSync(process.env.RL_SCREENSHOT_TREE, JSON.stringify(screen.toJSON()));
+  await act(async () => { await replace.props.onPress(); });
+  await act(async () => { await f.flushOffline(); });
+  assert.equal((await f.getQueuedOperation(missingId)).state, 'discarded');
+  assert.equal((await f.getQueuedOperation(completion.operationId)).state, 'synced');
+  assert.equal(f.job.status, 'completed');
+  assert.equal(f.job.actualWorkDone, draft.actualWorkDone);
+  assert.equal(f.job.actualHours, Number(draft.actualHours));
+  assert.equal(f.job.completionNotes, draft.completionNotes);
+  assert.equal(f.remotePhotos.length, 1);
+  assert.equal(f.operations.size, 1);
+  await act(async () => { screen.unmount(); });
 });
 
 test('offline property reference proposal retains the job photo and stable operation across restart', async () => {

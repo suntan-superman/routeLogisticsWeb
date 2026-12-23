@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { GlassButton as Button, GlassInput } from './Glass';
 import * as ImagePicker from 'expo-image-picker';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
-import { cachedRead, savePhotoOffline, queuedWork, subscribeOffline, resolveOffline, checkFailedPhotoReplacement, retireFailedPhoto, queuedPhotoUri, queuedPhotoError } from '../services/offline';
+import { cachedRead, savePhotoOffline, queuedWork, subscribeOffline, resolveOffline, checkFailedPhotoReplacement, retireFailedPhoto, queuedPhotoUri, queuedPhotoError, photoNeedsRecovery } from '../services/offline';
 import { beginNativeInteraction } from '../services/nativeInteraction';
 import { useTheme } from '../theme/ThemeProvider';
 import { useJobResourceRefresh } from '../services/useJobResources';
@@ -13,6 +13,7 @@ import { ActionDialog } from './MobileUI';
 
 const accessDenied = error => ['functions/permission-denied', 'functions/unauthenticated', 'functions/not-found'].includes(error?.code);
 const photoState = photo => {
+  if (photoNeedsRecovery(photo) && !photo.metadata?.referenceCategory) return 'Upload needs attention';
   if (photo.metadata?.referenceCategory) {
     if (photo.state === 'synced') return 'Reference proposal submitted · check Property Profile for approval status';
     if (photo.uploadedAt) return ['failed', 'conflict'].includes(photo.state) ? 'Uploaded · proposal needs attention' : 'Uploaded · proposal pending synchronization';
@@ -55,11 +56,11 @@ export default function JobPhotos({ job, onBusyChange, onDraftChange, onLocalSav
     const photoRows = local.status === 'fulfilled' ? local.value.filter(row => row.kind === 'photo' && row.jobId === id && row.state !== 'discarded') : [];
     const merged = [...remote.map(photo => {
       const operation = photoRows.find(row => `${row.attribution?.userId}_${row.id}` === photo.id && row.metadata?.referenceCategory);
-      return operation ? { ...photo, state: operation.state, metadata: operation.metadata, uploadedAt: operation.uploadedAt, error: queuedPhotoError(operation) } : photo;
-    }), ...photoRows.filter(row => row.state !== 'synced' && !remote.some(photo => photo.id === `${row.attribution?.userId}_${row.id}`)).map(row => ({ id: row.id, url: queuedPhotoUri(row), state: row.state, error: queuedPhotoError(row), metadata: row.metadata, uploadedAt: row.uploadedAt }))];
+      return operation ? { ...photo, kind: 'photo', state: operation.state, metadata: operation.metadata, uploadedAt: operation.uploadedAt, error: queuedPhotoError(operation), errorCode: operation.errorCode } : photo;
+    }), ...photoRows.filter(row => row.state !== 'synced' && !remote.some(photo => photo.id === `${row.attribution?.userId}_${row.id}`)).map(row => ({ id: row.id, kind: 'photo', url: queuedPhotoUri(row), state: row.state, error: queuedPhotoError(row), errorCode: row.errorCode, metadata: row.metadata, uploadedAt: row.uploadedAt }))];
     setPhotos(merged);
     const states = merged.map(photo => photo.state).filter(Boolean);
-    const syncState = states.find(state => ['failed','conflict'].includes(state)) || states.find(state => ['pending','syncing'].includes(state)) || 'synced';
+    const syncState = merged.some(photoNeedsRecovery) ? 'failed' : states.find(state => ['pending','syncing'].includes(state)) || 'synced';
     callbacks.current.onProgressChange?.({ hasPhotos: merged.length > 0, count: merged.length, syncState });
     setLoadError([saved.status === 'rejected' ? `Could not load uploaded photos: ${saved.reason.message}` : '', local.status === 'rejected' ? `Could not read saved photos: ${local.reason.message}` : ''].filter(Boolean).join('\n'));
     if (query && saved.status === 'rejected') throw saved.reason;
@@ -158,6 +159,7 @@ export default function JobPhotos({ job, onBusyChange, onDraftChange, onLocalSav
   };
   if (!job?.id) return null;
   const error = [actionError, loadError].filter(Boolean).join('\n');
+  const recoverable = photos.filter(photoNeedsRecovery);
   return <View style={{ gap: 12 }}>
     <Text style={{ color: palette.text, fontWeight: '700', fontSize: 17 }}>Photo purpose: {referenceMode ? referenceCategory ? `Property reference · ${referenceCategory}` : 'Choose a reference category' : 'Job evidence'}</Text>
     {!readOnly && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}><Button title="Take photo" icon="camera-outline" iconPlacement="above" style={{ flexGrow: 1, minWidth: 120 }} disabled={busy || criticalPending || !!draft || referenceMode && !referenceCategory} onPress={() => capture(true)} /><Button title="Choose photo" icon="images-outline" iconPlacement="above" style={{ flexGrow: 1, minWidth: 120 }} disabled={busy || criticalPending || !!draft || referenceMode && !referenceCategory} onPress={() => capture(false)} /></View>}
@@ -174,7 +176,25 @@ export default function JobPhotos({ job, onBusyChange, onDraftChange, onLocalSav
     {!!message && <Text accessibilityLiveRegion="polite" style={{ color: palette.secondary }}>{message}</Text>}
     {!!error && <Text accessibilityRole="alert" style={{ color: palette.danger }}>{error}</Text>}
     {!!loadError && <Button title="Retry loading photos" disabled={busy} onPress={() => load({ force: true })} />}
-    {!!photos.length && <><Text style={{ color: palette.text, fontWeight: '700' }}>Job photos · {photos.length}</Text><View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>{photos.map((photo, index) => <View key={photo.id} style={{ width: '47%', minWidth: 116, maxWidth: 180, gap: 4 }}><PrivatePhoto photo={photo} label={`Open job photo ${index + 1}`} onOpen={uri => setViewer({ uri, label: photo.metadata?.referenceCaption || `Job photo ${index + 1}` })} style={{ width: '100%', height: 106, borderRadius: 9 }} /><Text style={{ color: palette.secondary, fontSize: 12 }}>{photo.metadata?.referenceCategory ? `${photo.metadata.referenceCategory} · ` : ''}{photoState(photo)}</Text>{!!photo.error && <Text accessibilityRole="alert" style={{ color: palette.danger }}>{photo.error}</Text>}{!readOnly && ['failed', 'conflict'].includes(photo.state) && <><Button title="Retry photo upload" disabled={busy} onPress={() => retryPhoto(photo.id)} />{!photo.uploadedAt && !photo.metadata?.referenceCategory && <><Button title="Replace with camera" secondary disabled={busy} onPress={() => capture(true, photo.id)} /><Button title="Replace from gallery" secondary disabled={busy} onPress={() => capture(false, photo.id)} /><Button title="Remove failed optional photo" secondary disabled={busy} onPress={() => setRemoveTarget(photo.id)} /></>}</>}</View>)}</View></>}
+    {!!recoverable.length && <View testID="photo-recovery-panel" style={{ gap: 8, borderWidth: 1, borderColor: palette.danger, borderRadius: 12, padding: 12 }}>
+      <Text style={{ color: palette.text, fontWeight: '700', fontSize: 17 }}>Photo needs attention</Text>
+      {recoverable.map(photo => <View key={photo.id} testID={`photo-recovery-${photo.id}`} style={{ gap: 8, paddingVertical: 8 }}>
+        <Text style={{ color: palette.text, fontWeight: '600' }}>Job photo {photos.indexOf(photo) + 1}</Text>
+        <Text accessibilityRole="alert" style={{ color: palette.danger }}>{photo.error || 'This photograph needs review before the visit can finish.'}</Text>
+        {readOnly ? <Text style={{ color: palette.secondary }}>Start your shift to recover this photo, or ask management to review job access.</Text>
+          : criticalPending ? <Text style={{ color: palette.secondary }}>Acknowledge the current critical alert before changing job evidence.</Text>
+            : <>
+              <Button title="Retry upload" disabled={busy} onPress={() => retryPhoto(photo.id)} />
+              {!photo.uploadedAt && !photo.metadata?.referenceCategory && <>
+                <Button title="Replace photo" accessibilityLabel={`Replace job photo ${photos.indexOf(photo) + 1} from gallery`} secondary disabled={busy} onPress={() => capture(false, photo.id)} />
+                <Button title="Replace with camera" secondary disabled={busy} onPress={() => capture(true, photo.id)} />
+                <Button title="Remove optional photo" secondary disabled={busy} onPress={() => setRemoveTarget(photo.id)} />
+              </>}
+              {(photo.uploadedAt || photo.metadata?.referenceCategory) && <Text style={{ color: palette.secondary }}>This photo may already be on the server or proposed as a property reference. Retry synchronization or ask management to review it.</Text>}
+            </>}
+      </View>)}
+    </View>}
+    {!!photos.length && <><Text style={{ color: palette.text, fontWeight: '700' }}>Job photos · {photos.length}</Text><View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>{photos.map((photo, index) => <View key={photo.id} style={{ width: '47%', minWidth: 116, maxWidth: 180, gap: 4 }}>{photoNeedsRecovery(photo) && /could not be located|cannot be read|invalid/i.test(photo.error || '') ? <View style={{ width: '100%', height: 106, borderRadius: 9, borderWidth: 1, borderColor: palette.border, justifyContent: 'center', alignItems: 'center', padding: 8 }}><Text style={{ color: palette.secondary, textAlign: 'center' }}>Photo unavailable</Text></View> : <PrivatePhoto photo={photo} label={`Open job photo ${index + 1}`} onOpen={uri => setViewer({ uri, label: photo.metadata?.referenceCaption || `Job photo ${index + 1}` })} style={{ width: '100%', height: 106, borderRadius: 9 }} />}<Text style={{ color: palette.secondary, fontSize: 12 }}>{photo.metadata?.referenceCategory ? `${photo.metadata.referenceCategory} · ` : ''}{photoState(photo)}</Text></View>)}</View></>}
     {!!removeTarget && <ActionDialog title="Remove failed optional photo?" message="The saved image cannot be uploaded. Remove only if this photograph is optional. Required evidence must be replaced first. This does not remove any photo already accepted by the server." tone="error" busy={busy} onClose={() => !busy && setRemoveTarget(null)}><Button title="Remove failed photo" disabled={busy} onPress={removeFailed} /><Button title="Keep photo" secondary disabled={busy} onPress={() => setRemoveTarget(null)} /></ActionDialog>}
     <Modal visible={!!viewer} transparent animationType="fade" onRequestClose={() => setViewer(null)}><SafeAreaView style={{ flex: 1, backgroundColor: '#07120ff2', padding: 20, gap: 12 }}><Button title="Close photo" secondary onPress={() => setViewer(null)} /><Text style={{ color: '#fff', textAlign: 'center' }}>{viewer?.label}</Text>{viewer?.uri && <Image source={{ uri: viewer.uri }} resizeMode="contain" style={{ width: '100%', flex: 1 }} />}</SafeAreaView></Modal>
   </View>;

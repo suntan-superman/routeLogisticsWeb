@@ -31,12 +31,13 @@ function load(relative) {
     if (name === 'expo-image-manipulator') return { SaveFormat: { JPEG: 'jpeg' }, manipulateAsync: (...args) => { manipulations.push(args); return compress(...args); } };
     if (name.endsWith('/workspaceApi')) return { readWorkspace: (...args) => read(...args), callWorkspace: async (...args) => { calls.push(args); return { dataUri: 'data:image/jpeg;base64,AAAA' }; } };
     if (name.endsWith('/offline')) return {
+      photoNeedsRecovery: row => row?.kind === 'photo' && !['synced', 'discarded'].includes(row.state) && (['failed', 'conflict'].includes(row.state) || ['photo-missing', 'photo-unreadable', 'photo-invalid-reference'].includes(row.errorCode) || /Saved photo could not be located|Saved photo cannot be read|File is not readable|readAsStringAsync|ENOENT/i.test(row.error || '')),
       cachedRead: (_name, loader) => loader(), queuedWork: async () => rows,
-      queuedPhotoUri: row => row.localUri, queuedPhotoError: row => row.error || '',
+      queuedPhotoUri: row => row.localUri, queuedPhotoError: row => /File is not readable|readAsStringAsync|ENOENT/.test(row.error || '') ? 'Saved photo could not be located. Review or replace the photograph before completing this visit.' : row.error || '',
       subscribeOffline: listener => { listeners.add(listener); return () => listeners.delete(listener); },
       savePhotoOffline: (...args) => { saves.push(args); return save(...args); },
       resolveOffline: async (id, action) => { retries.push({ id, action }); const row = rows.find(item => item.id === id); if (row) { row.state = 'pending'; row.error = ''; } },
-      checkFailedPhotoReplacement: async (jobId, id) => { const row = rows.find(item => item.id === id && item.jobId === jobId && item.state === 'failed'); if (!row) throw new Error('Photo status changed.'); return row; },
+      checkFailedPhotoReplacement: async (jobId, id) => { const row = rows.find(item => item.id === id && item.jobId === jobId && (item.state === 'failed' || item.errorCode === 'photo-missing' || /File is not readable/.test(item.error || ''))); if (!row) throw new Error('Photo status changed.'); return row; },
       retireFailedPhoto: async (jobId, id) => { retries.push({ id, action: 'retire', jobId }); const row = rows.find(item => item.id === id); if (row) row.state = 'discarded'; },
     };
     if (name.endsWith('/nativeInteraction')) return { beginNativeInteraction: () => { interactions++; let released = false; return () => { if (!released) { released = true; interactions--; } }; } };
@@ -163,8 +164,8 @@ test('compression failures retain the original selection until explicit discard 
 
 test('queued upload failures show the reason, can retry, and transition to an uploaded photo', async () => {
   rows.push({ id: 'failed-photo', kind: 'photo', jobId: 'job-one', localUri: 'file:///durable.jpg', state: 'failed', error: 'This job is no longer assigned to your workspace.' });
-  await render(); assert.match(text(), /Upload failed/); assert.match(text(), /no longer assigned/);
-  await press('Retry photo upload'); assert.deepEqual(retries, [{ id: 'failed-photo', action: 'retry' }]); assert.match(text(), /Queued on this device/);
+  await render(); assert.match(text(), /Upload needs attention/); assert.match(text(), /no longer assigned/);
+  await press('Retry upload'); assert.deepEqual(retries, [{ id: 'failed-photo', action: 'retry' }]); assert.match(text(), /Queued on this device/);
   rows[0].state = 'synced'; remote = [{ id: 'uploaded-photo', jobId: 'job-one' }];
   await act(async () => { await Promise.all([...listeners].map(listener => listener())); }); await settle();
   assert.match(text(), /Uploaded photo/); assert.doesNotMatch(text(), /Upload failed|Queued on this device/);
@@ -175,11 +176,29 @@ test('queued upload failures show the reason, can retry, and transition to an up
 
 test('Release 10 failed photo can be replaced from gallery without losing job association', async () => {
   rows = [{ id: 'failed-one', jobId: 'job-one', kind: 'photo', state: 'failed', localUri: 'file:///missing.jpg', error: 'Saved photo could not be located.' }];
-  await render(); await press('Replace from gallery');
+  await render(); await press('Replace photo');
   assert.equal(saves.length, 1); assert.equal(saves[0][0].id, 'job-one');
   assert.deepEqual(retries, [{ id: 'failed-one', action: 'retire', jobId: 'job-one' }]);
   assert.equal(rows[0].state, 'discarded');
   assert.equal(rows[1].state, 'pending');
+});
+
+test('historical pending missing photo and saved completion render full-width replacement on the Photos screen', async () => {
+  rows = [
+    { id: 'failed-one', jobId: 'job-one', kind: 'photo', state: 'pending', localUri: 'file:///Documents/rl-photos/failed-one.jpg', error: "Calling the 'readAsStringAsync' function has failed: File is not readable" },
+    { id: 'completion-one', jobId: 'job-one', kind: 'job', state: 'pending', patch: { status: 'completed', actualWorkDone: 'Completed treatment', actualHours: 1, completionNotes: 'Saved offline' } },
+  ];
+  await render();
+  assert.ok(tree.root.findByProps({ testID: 'photo-recovery-panel' }));
+  assert.ok(tree.root.findByProps({ testID: 'photo-recovery-failed-one' }));
+  assert.equal(button('Replace photo').props.disabled, false);
+  assert.equal(button('Retry upload').props.disabled, false);
+  assert.equal(button('Remove optional photo').props.disabled, false);
+  assert.equal(progressEvents.at(-1).syncState, 'failed');
+  await press('Replace photo');
+  assert.equal(rows[0].state, 'discarded');
+  assert.equal(rows[1].patch.completionNotes, 'Saved offline');
+  assert.equal(rows[2].jobId, 'job-one');
 });
 
 test('Release 10 canceling replacement retains the failed photo and saved completion dependency', async () => {
@@ -192,10 +211,10 @@ test('Release 10 canceling replacement retains the failed photo and saved comple
 
 test('Release 10 optional failed photo removal requires explicit confirmation and cancellation retains it', async () => {
   rows = [{ id: 'failed-one', jobId: 'job-one', kind: 'photo', state: 'failed', localUri: 'file:///missing.jpg' }];
-  await render(); await press('Remove failed optional photo');
+  await render(); await press('Remove optional photo');
   assert.equal(rows[0].state, 'failed');
   await press('Keep photo'); assert.equal(rows[0].state, 'failed');
-  await press('Remove failed optional photo'); await press('Remove failed photo');
+  await press('Remove optional photo'); await press('Remove failed photo');
   assert.equal(rows[0].state, 'discarded');
 });
 

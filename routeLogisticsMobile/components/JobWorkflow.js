@@ -14,7 +14,7 @@ import { isEstimateVisit, ESTIMATE_OUTCOMES, completionEstimateOutcome } from '.
 import { jobDestination, formatAppointment, formatDuration } from '../services/workPresentation';
 import { completeJob, reviseSavedCompletion } from '../services/jobCompletion';
 import { completionProblem } from '../services/completionValidation';
-import { getQueuedOperation, queuedWork, resolveOffline, readJobAlerts, saveAlertAcknowledgmentOffline, subscribeOffline, alertKey } from '../services/offline';
+import { getQueuedOperation, queuedWork, resolveOffline, readJobAlerts, saveAlertAcknowledgmentOffline, subscribeOffline, alertKey, photoNeedsRecovery } from '../services/offline';
 import NoteAudience from './NoteAudience';
 import { tokensForDensity, touchTarget } from '../theme/designTokens';
 import { subscribeWorkTracking, workTrackingSnapshot } from '../services/workTracking';
@@ -188,7 +188,7 @@ export default function JobWorkflow({ job, visible = true, onClose, onChanged, o
       }
       lastRecoveryState.current = latest?.state || null;
       setSavedCompletion(saved);
-      setFailedPhotos(rows.filter(row => row.kind === 'photo' && row.jobId === job.id && ['failed', 'conflict'].includes(row.state)).length);
+      setFailedPhotos(rows.filter(row => row.jobId === job.id && photoNeedsRecovery(row)).length);
     };
     void refresh().catch(() => {});
     const unsubscribe = subscribeOffline(() => { void refresh().catch(() => {}); });

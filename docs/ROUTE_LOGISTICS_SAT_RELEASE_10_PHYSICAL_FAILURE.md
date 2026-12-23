@@ -14,7 +14,7 @@ The exact state of the Theo Brooks queue row is device-private and cannot be rea
 
 - Recognize missing or unreadable photo errors across historical queue formats, even when the row remains pending. Future missing-file errors settle to `failed` instead of being treated as network retries.
 - Show a full-width **Photo needs attention** panel above thumbnails on Photos and evidence. It has **Retry upload**, **Replace photo** (gallery), **Replace with camera**, and **Remove optional photo**. The latter still requires confirmation and existing evidence checks. An unavailable thumbnail is labeled **Photo unavailable**.
-- Keep the panel visible when work is read-only, with an explanation to start the shift or ask management to review access. Existing authorization, critical-alert, required-evidence, and server-acceptance guards remain in force.
+- Keep the panel and its controls visible but disabled when work is read-only or a critical alert blocks evidence changes, with an explanation of the required action. Existing authorization, critical-alert, required-evidence, and server-acceptance guards remain in force.
 - Count historical missing-photo rows in the Review and completion recovery link. The saved completion continues to wait for the replacement upload, using its existing operation ID and preserved work data.
 
 ## Rendered screen evidence
@@ -29,8 +29,8 @@ The following are **component-tree fixture projections**, at standard and narrow
 - Screen-level fixture confirms the recovery panel and enabled **Replace photo**, **Retry upload**, and **Remove optional photo** for a pending historical missing-photo row with a saved completion.
 - Integrated screen and real offline queue test: capture offline → save completion offline → remove source photo → reconnect → observe failed photo → press **Replace photo** on the rendered Photos component → upload replacement → original completion reaches the server once. The work summary, labor hours, and completion notes remain intact; only one remote photo and one server completion exist.
 - Existing tests cover camera/gallery cancellation, optional-photo removal confirmation, required/report-referenced evidence protection, prior server acceptance, tenant/photographer authorization, retry, and independent synchronization of unrelated jobs.
-- Mobile suite: 503 passed, 0 failed. iOS and Android Expo/Hermes exports passed.
-- Local Android `assembleRelease` passed. APK: `routeLogisticsMobile/android/app/build/outputs/apk/release/app-release.apk`, 77,899,213 bytes, SHA-256 `002B49AEF76805412D37F0FD64B328B7CD006210BDBCCBF2B68A11DF0F5D8D64`. `aapt` confirms 1.0.4 code 14. The APK's embedded `assets/index.android.bundle` contains the new **Photo needs attention**, **Replace photo**, and **Retry upload** strings.
+- Mobile suite: 504 passed, 0 failed. iOS and Android Expo/Hermes exports passed.
+- Local Android `assembleRelease` passed. APK: `routeLogisticsMobile/android/app/build/outputs/apk/release/app-release.apk`, 77,899,289 bytes, SHA-256 `F383F72659F0BB2005A2087803AB5C42F0C63B5E48F4E5C2AA31DCE05AAB2969`. `aapt` confirms 1.0.4 code 14. The APK's embedded `assets/index.android.bundle` contains the new **Photo needs attention**, **Replace photo**, and **Retry upload** strings.
 
 Native Android/iOS screenshots and the exact Theo queue state remain unverified until physical acceptance. An Android emulator image is not installed on the development workstation. The fixture projections must not be mistaken for native layout validation.
 

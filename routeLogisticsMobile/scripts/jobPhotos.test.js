@@ -201,6 +201,18 @@ test('historical pending missing photo and saved completion render full-width re
   assert.equal(rows[2].jobId, 'job-one');
 });
 
+test('recovery actions remain visible but disabled when off duty or a critical alert blocks evidence changes', async () => {
+  rows = [{ id: 'failed-one', jobId: 'job-one', kind: 'photo', state: 'failed', localUri: 'file:///missing.jpg', error: 'Saved photo could not be located.' }];
+  await render('job-one', {}, { readOnly: true });
+  assert.ok(tree.root.findByProps({ testID: 'photo-recovery-panel' }));
+  assert.equal(button('Replace photo').props.disabled, true);
+  assert.match(text(), /Start your shift or ask management/);
+  await act(async () => tree.update(React.createElement(Photos, { ...props('job-one'), criticalPending: true })));
+  await settle();
+  assert.equal(button('Replace photo').props.disabled, true);
+  assert.match(text(), /Acknowledge the current critical alert/);
+});
+
 test('Release 10 canceling replacement retains the failed photo and saved completion dependency', async () => {
   rows = [{ id: 'failed-one', jobId: 'job-one', kind: 'photo', state: 'failed', localUri: 'file:///missing.jpg' }];
   pickerResult = { canceled: true, assets: [] };

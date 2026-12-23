@@ -181,17 +181,15 @@ export default function JobPhotos({ job, onBusyChange, onDraftChange, onLocalSav
       {recoverable.map(photo => <View key={photo.id} testID={`photo-recovery-${photo.id}`} style={{ gap: 8, paddingVertical: 8 }}>
         <Text style={{ color: palette.text, fontWeight: '600' }}>Job photo {photos.indexOf(photo) + 1}</Text>
         <Text accessibilityRole="alert" style={{ color: palette.danger }}>{photo.error || 'This photograph needs review before the visit can finish.'}</Text>
-        {readOnly ? <Text style={{ color: palette.secondary }}>Start your shift to recover this photo, or ask management to review job access.</Text>
-          : criticalPending ? <Text style={{ color: palette.secondary }}>Acknowledge the current critical alert before changing job evidence.</Text>
-            : <>
-              <Button title="Retry upload" disabled={busy} onPress={() => retryPhoto(photo.id)} />
-              {!photo.uploadedAt && !photo.metadata?.referenceCategory && <>
-                <Button title="Replace photo" accessibilityLabel={`Replace job photo ${photos.indexOf(photo) + 1} from gallery`} secondary disabled={busy} onPress={() => capture(false, photo.id)} />
-                <Button title="Replace with camera" secondary disabled={busy} onPress={() => capture(true, photo.id)} />
-                <Button title="Remove optional photo" secondary disabled={busy} onPress={() => setRemoveTarget(photo.id)} />
-              </>}
-              {(photo.uploadedAt || photo.metadata?.referenceCategory) && <Text style={{ color: palette.secondary }}>This photo may already be on the server or proposed as a property reference. Retry synchronization or ask management to review it.</Text>}
-            </>}
+        {readOnly && <Text style={{ color: palette.secondary }}>Photo changes are unavailable while this job is read-only. Start your shift or ask management to review access.</Text>}
+        {!readOnly && criticalPending && <Text style={{ color: palette.secondary }}>Acknowledge the current critical alert before changing job evidence.</Text>}
+        <Button title="Retry upload" disabled={busy || readOnly || criticalPending} onPress={() => retryPhoto(photo.id)} />
+        {!photo.uploadedAt && !photo.metadata?.referenceCategory && <>
+          <Button title="Replace photo" accessibilityLabel={`Replace job photo ${photos.indexOf(photo) + 1} from gallery`} secondary disabled={busy || readOnly || criticalPending} onPress={() => capture(false, photo.id)} />
+          <Button title="Replace with camera" secondary disabled={busy || readOnly || criticalPending} onPress={() => capture(true, photo.id)} />
+          <Button title="Remove optional photo" secondary disabled={busy || readOnly || criticalPending} onPress={() => setRemoveTarget(photo.id)} />
+        </>}
+        {(photo.uploadedAt || photo.metadata?.referenceCategory) && <Text style={{ color: palette.secondary }}>This photo may already be on the server or proposed as a property reference. Retry synchronization or ask management to review it.</Text>}
       </View>)}
     </View>}
     {!!photos.length && <><Text style={{ color: palette.text, fontWeight: '700' }}>Job photos · {photos.length}</Text><View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>{photos.map((photo, index) => <View key={photo.id} style={{ width: '47%', minWidth: 116, maxWidth: 180, gap: 4 }}>{photoNeedsRecovery(photo) && /could not be located|cannot be read|invalid/i.test(photo.error || '') ? <View style={{ width: '100%', height: 106, borderRadius: 9, borderWidth: 1, borderColor: palette.border, justifyContent: 'center', alignItems: 'center', padding: 8 }}><Text style={{ color: palette.secondary, textAlign: 'center' }}>Photo unavailable</Text></View> : <PrivatePhoto photo={photo} label={`Open job photo ${index + 1}`} onOpen={uri => setViewer({ uri, label: photo.metadata?.referenceCaption || `Job photo ${index + 1}` })} style={{ width: '100%', height: 106, borderRadius: 9 }} />}<Text style={{ color: palette.secondary, fontSize: 12 }}>{photo.metadata?.referenceCategory ? `${photo.metadata.referenceCategory} · ` : ''}{photoState(photo)}</Text></View>)}</View></>}

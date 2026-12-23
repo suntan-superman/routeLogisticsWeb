@@ -370,6 +370,19 @@ test('saved completion recovery action remains visible on the Android review scr
   assert.ok(control('Recover photograph in Photos'));
 });
 
+test('resuming saved completion asks before replacing newly typed completion details', async () => {
+  saved.set('theo-completion', { id: 'theo-completion', kind: 'job', jobId: 'assigned', state: 'pending', patch: { status: 'completed', actualWorkDone: 'Original saved work', actualHours: 1, completionNotes: 'Original note' } });
+  await render(job({ status: 'scheduled' }));
+  await press('Review and completion');
+  await input('Work completed', 'Additional work entered now');
+  await press('Resume saved completion');
+  assert.equal(calls.length, 0);
+  assert.match(displayed(), /Review your completion edits/);
+  assert.equal(tree.root.findByProps({ accessibilityLabel: 'Work completed' }).props.value, 'Additional work entered now');
+  await press('Keep editing');
+  assert.equal(tree.root.findByProps({ accessibilityLabel: 'Work completed' }).props.value, 'Additional work entered now');
+});
+
 test('pending completion always provides a direct Photos path even before photo failure classification settles', async () => {
   saved.set('pending-one', { id: 'pending-one', kind: 'job', jobId: 'assigned', state: 'pending', patch: { status: 'completed', actualWorkDone: 'Treated entry points', actualHours: 1, completionNotes: 'Gate closed' } });
   saved.set('pending-photo', { id: 'pending-photo', kind: 'photo', jobId: 'assigned', state: 'pending' });

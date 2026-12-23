@@ -7,19 +7,23 @@ import { reviewBlockingJobConflict, resolveBlockingJobConflict } from '../servic
 
 const value = input => input === null || input === undefined || input === '' ? 'Not recorded' : String(input);
 
-export default function JobConflictRecovery({ jobId, completionId, disabled = false, onResolved }) {
+export default function JobConflictRecovery({ jobId, completionId, disabled = false, disabledReason = '', onRefreshAuthorization, onResolved }) {
   const { palette } = useTheme();
   const [review, setReview] = useState(null), [error, setError] = useState(''), [busy, setBusy] = useState(false);
   const [confirmation, setConfirmation] = useState(null), [notice, setNotice] = useState('');
   const locked = useRef(false);
-  const refresh = async () => {
+  const refresh = async (checkAuthorization = false) => {
     if (locked.current) return;
     locked.current = true; setBusy(true); setError(''); setConfirmation(null);
-    try { setReview(await reviewBlockingJobConflict(jobId, completionId)); }
+    try {
+      if (checkAuthorization) await onRefreshAuthorization?.();
+      setReview(await reviewBlockingJobConflict(jobId, completionId));
+      if (checkAuthorization) setNotice('Current shift and saved change checked with the server.');
+    }
     catch (failure) { setReview(null); setError(failure.message || 'The saved change could not be reviewed. Ask management for help.'); }
     finally { locked.current = false; setBusy(false); }
   };
-  useEffect(() => { void refresh(); }, [jobId, completionId]);
+  useEffect(() => { void refresh(false); }, [jobId, completionId]);
   const resolve = async () => {
     if (locked.current || !confirmation || !review || disabled) return;
     locked.current = true; setBusy(true); setError('');
@@ -58,7 +62,7 @@ export default function JobConflictRecovery({ jobId, completionId, disabled = fa
         <GlassButton secondary title="Keep saved work unchanged" disabled={busy} onPress={() => setConfirmation(null)} />
       </View>}
     </>}
-    <GlassButton secondary title="Refresh conflict review" disabled={busy} onPress={() => void refresh()} />
-    {disabled && <Text style={{ color: palette.danger }}>Work access or shift authorization is unavailable. Ask management to review the saved change; it remains on this device.</Text>}
+    <GlassButton secondary title="Refresh conflict review" disabled={busy} onPress={() => void refresh(true)} />
+    {disabled && <Text style={{ color: palette.danger }}>{disabledReason || 'Another work action is still finishing. Wait for it, then refresh. If it stays busy, reopen this work order; saved work remains on this device.'}</Text>}
   </View>;
 }

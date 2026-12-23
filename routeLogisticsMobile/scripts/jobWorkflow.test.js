@@ -6,10 +6,11 @@ const React = require('react');
 const { create, act } = require('react-test-renderer');
 const babel = require('@babel/core');
 const { workspacePermissions } = require('../services/workspacePolicy');
+const { fixture } = require('./helpers/jobCompletionFixture');
 global.IS_REACT_ACT_ENVIRONMENT = true;
 let account, tree, photoProps, workProps, checklistProps, requestProps, photoMounts, photoUnmounts, calls, loader, savedRead, alertRead, reads, changes, closes, interactions, discarded, navigationCalls, scrollCommands;
 let workDrafts, checklistDrafts, savedDraftCalls, discardedDraftCalls, saveWorkDrafts, saveChecklistDrafts, discardWorkDrafts, visitStatus, departureOpened;
-let shiftSnapshot, copiedDiagnostics;
+let shiftSnapshot, serverShiftSnapshot, copiedDiagnostics, recoveryFixture, shiftReads;
 const shiftListeners = new Set();
 const saved = new Map();
 const native = Object.fromEntries(['View', 'Text', 'Pressable', 'ScrollView', 'ActivityIndicator'].map(name => [name, name]));
@@ -48,7 +49,25 @@ function load() {
       return { Card: panel, ScreenHeader: panel, SectionHeader: panel, InlineNotice: panel, ConfirmationPanel: panel, ActionDialog: panel, KeyboardAwareScrollView, StatusBadge: ({ status, syncState }) => React.createElement('Text', null, status || syncState) };
     }
     if (specifier === './JobPhotos') return Photos;
-    if (specifier === './JobConflictRecovery') return props => React.createElement('ConflictRecoveryPanel', { jobId: props.jobId, completionId: props.completionId });
+    if (specifier === './JobConflictRecovery') {
+      const filename = path.resolve(__dirname, '../components/JobConflictRecovery.js'), module = { exports: {} };
+      const source = babel.transformSync(fs.readFileSync(filename, 'utf8'), { filename, configFile: false, babelrc: false,
+        presets: [[require.resolve('babel-preset-expo'), { jsxRuntime: 'classic' }]], plugins: [require.resolve('@babel/plugin-transform-modules-commonjs')] }).code;
+      const childRequire = name => {
+        if (name.startsWith('@babel/runtime/')) return require(name);
+        if (name === 'react') return React;
+        if (name === 'react-native') return native;
+        if (name === '../theme/ThemeProvider') return { useTheme: () => ({ palette }) };
+        if (name === './Glass' || name === './MobileUI') return requireMock(name);
+        if (name === '../services/offline') return {
+          reviewBlockingJobConflict: (...args) => recoveryFixture.reviewBlockingJobConflict(...args),
+          resolveBlockingJobConflict: (...args) => recoveryFixture.resolveBlockingJobConflict(...args),
+        };
+        throw new Error(`Unexpected recovery dependency: ${name}`);
+      };
+      new Function('require', 'module', 'exports', source)(childRequire, module, module.exports);
+      return props => recoveryFixture ? React.createElement(module.exports.default, props) : React.createElement('ConflictRecoveryPanel', props);
+    }
     if (specifier === './CompletionSyncDiagnostics') {
       const diagnosticFile = path.resolve(__dirname, '../components/CompletionSyncDiagnostics.js'), diagnosticModule = { exports: {} };
       const diagnosticSource = babel.transformSync(fs.readFileSync(diagnosticFile, 'utf8'), { filename: diagnosticFile, configFile: false, babelrc: false,
@@ -84,8 +103,8 @@ function load() {
     };
     if (specifier.endsWith('/services/jobCompletion')) return { completeJob: async (job, draft, options) => { calls.push({ job, draft, options }); return loader(job, draft, options); }, reviseSavedCompletion: async (job, draft, id) => { calls.push({ revised: true, job, draft, id }); return { operationId: id }; } };
     if (specifier.endsWith('/services/completionValidation')) return require('../services/completionValidation');
-    if (specifier.endsWith('/services/offline')) return { photoNeedsRecovery: row => row?.kind === 'photo' && !['synced', 'discarded'].includes(row.state) && (['failed', 'conflict'].includes(row.state) || ['photo-missing', 'photo-unreadable', 'photo-invalid-reference'].includes(row.errorCode)), getQueuedOperation: async id => { reads.push(id); return savedRead(id); }, queuedWork: async () => [...saved.values()], resolveOffline: async (id, action) => { discarded.push({ id, action }); saved.delete(id); }, alertKey: alert => `${alert.source}:${alert.id}:${alert.version}`, readJobAlerts: async (_id, alerts) => alertRead(alerts), saveAlertAcknowledgmentOffline: async () => ({ state: 'pending' }), subscribeOffline: () => () => {} };
-    if (specifier.endsWith('/services/workTracking')) return { workTrackingSnapshot: () => shiftSnapshot, subscribeWorkTracking: listener => { shiftListeners.add(listener); listener(shiftSnapshot); return () => shiftListeners.delete(listener); } };
+    if (specifier.endsWith('/services/offline')) return { photoNeedsRecovery: row => row?.kind === 'photo' && !['synced', 'discarded'].includes(row.state) && (['failed', 'conflict'].includes(row.state) || ['photo-missing', 'photo-unreadable', 'photo-invalid-reference'].includes(row.errorCode)), getQueuedOperation: async id => { reads.push(id); return recoveryFixture ? recoveryFixture.getQueuedOperation(id) : savedRead(id); }, queuedWork: async () => recoveryFixture ? recoveryFixture.queuedWork() : [...saved.values()], resolveOffline: async (id, action) => { discarded.push({ id, action }); saved.delete(id); }, alertKey: alert => `${alert.source}:${alert.id}:${alert.version}`, readJobAlerts: async (_id, alerts) => alertRead(alerts), saveAlertAcknowledgmentOffline: async () => ({ state: 'pending' }), subscribeOffline: listener => recoveryFixture ? recoveryFixture.subscribeOffline(listener) : () => {} };
+    if (specifier.endsWith('/services/workTracking')) return { workTrackingSnapshot: () => shiftSnapshot, subscribeWorkTracking: listener => { shiftListeners.add(listener); listener(shiftSnapshot); return () => shiftListeners.delete(listener); }, refreshWorkShift: async () => { shiftReads++; shiftSnapshot = serverShiftSnapshot; shiftListeners.forEach(listener => listener(shiftSnapshot)); return shiftSnapshot; } };
     throw new Error(`Unexpected dependency ${specifier}`);
   };
   const transformed = babel.transformSync(fs.readFileSync(filename, 'utf8'), { filename, configFile: false, babelrc: false, presets: [[require.resolve('babel-preset-expo'), { jsxRuntime: 'classic' }]], plugins: [require.resolve('@babel/plugin-transform-modules-commonjs')] }).code;
@@ -110,7 +129,8 @@ beforeEach(() => {
   const user = { id: 'technician', companyId: 'acme', membershipId: 'member', role: 'technician', emailVerified: true, workspace: { status: 'company' } };
   account = { user, permissions: workspacePermissions(user.workspace, user) };
   shiftSnapshot = { shift: { status: 'on-duty', expiresAt: new Date(Date.now() + 3600000).toISOString() } };
-  tree = null; photoProps = workProps = requestProps = null; navigationCalls = []; scrollCommands = []; photoMounts = photoUnmounts = changes = closes = 0; calls = []; interactions = []; discarded = []; reads = []; saved.clear(); savedRead = async id => saved.get(id); copiedDiagnostics = null;
+  serverShiftSnapshot = shiftSnapshot;
+  tree = null; photoProps = workProps = requestProps = null; navigationCalls = []; scrollCommands = []; photoMounts = photoUnmounts = changes = closes = 0; calls = []; interactions = []; discarded = []; reads = []; saved.clear(); savedRead = async id => saved.get(id); copiedDiagnostics = null; recoveryFixture = null; shiftReads = 0;
   loader = async selected => ({ status: 'synced', operationId: 'operation', jobId: selected.id, message: 'Job completed and synchronized.' });
   alertRead = async alerts => ({ alerts, acknowledgments: [], local: [] }); native.Platform.OS = 'ios';
   workDrafts = checklistDrafts = undefined; savedDraftCalls = []; discardedDraftCalls = []; checklistProps = null;
@@ -151,6 +171,79 @@ test('pending completion with a conflicting earlier job change mounts the recove
   const panels = tree.root.findAll(node => node.type === 'ConflictRecoveryPanel');
   assert.equal(panels.length, 1);
   assert.equal(panels[0].props.completionId, 'saved-completion');
+});
+
+test('conflict review can refresh a newly started shift without changing saved work', async () => {
+  shiftSnapshot = { shift: { status: 'off-duty', expiresAt: new Date(Date.now() + 3600000).toISOString() } };
+  saved.set('earlier-job', { id: 'earlier-job', kind: 'job', jobId: 'assigned', state: 'conflict', patch: { notes: 'Retained work' } });
+  saved.set('saved-completion', { id: 'saved-completion', kind: 'job', jobId: 'assigned', state: 'pending', versionDependency: 'earlier-job', patch: { status: 'completed', actualWorkDone: 'Done', actualHours: 1 } });
+  await render();
+  await press('Review and completion');
+  const panel = () => tree.root.findByType('ConflictRecoveryPanel');
+  assert.equal(panel().props.disabled, true);
+  assert.match(panel().props.disabledReason, /Off Duty/);
+  await act(async () => panel().props.onRefreshAuthorization());
+  assert.equal(panel().props.disabled, false);
+  assert.equal(panel().props.disabledReason, '');
+  assert.equal(saved.get('earlier-job').state, 'conflict');
+  assert.equal(saved.get('saved-completion').state, 'pending');
+});
+
+test('rendered previous-day conflict recovery resubmits saved notes then synchronizes the original completion', async () => {
+  const f = fixture();
+  Object.assign(f.job, { status: 'scheduled', date: '2026-12-22', updatedAt: '2026-12-22T22:14:42.833Z', workNotes: '' });
+  f.serviceView({ form: { status: 'completed', responseVersion: 1, template: { fields: [] }, answers: {} }, reports: [{ status: 'completed', responseVersion: 1 }] });
+  f.online(false);
+  f.files.set('file:///photo-one.jpg', 'photo-one');
+  f.files.set('file:///photo-two.jpg', 'photo-two');
+  const photoOne = await f.savePhotoOffline({ ...f.job }, 'file:///photo-one.jpg');
+  const photoTwo = await f.savePhotoOffline({ ...f.job }, 'file:///photo-two.jpg');
+  f.online(true); await f.flushOffline();
+  assert.equal((await f.getQueuedOperation(photoOne)).state, 'synced');
+  assert.equal((await f.getQueuedOperation(photoTwo)).state, 'synced');
+  assert.equal(f.remotePhotos.length, 2);
+  f.online(false);
+  const earlier = await f.saveJobOffline('job', { notes: 'SAT before offline restart' }, { baseJob: { ...f.job } });
+  const completion = await f.completeJob({ ...f.job }, { actualWorkDone: 'Done', actualHours: 1, completionNotes: '' });
+  f.job.updatedAt = '2026-12-22T23:00:13.138Z';
+  f.online(true); await f.flushOffline();
+  assert.equal((await f.getQueuedOperation(earlier.operationId)).state, 'conflict');
+  assert.equal((await f.getQueuedOperation(completion.operationId)).attempts, 0);
+  f.setDuty(false);
+  shiftSnapshot = { shift: { status: 'off-duty', expiresAt: new Date(Date.now() + 3600000).toISOString() } };
+  serverShiftSnapshot = shiftSnapshot;
+  recoveryFixture = f;
+  await render({ ...f.job, customerName: 'Synthetic Customer', serviceType: 'General pest treatment' });
+  await press('Review and completion');
+  assert.match(displayed(), /SAT before offline restart/);
+  assert.match(displayed(), /On server: Not recorded/);
+  assert.equal(control('Review resubmission').props.disabled, true);
+  assert.match(displayed(), /Off Duty/);
+  const beforeShiftCalls = f.calls.filter(call => call.name === 'rlApplyJobOperation').length;
+  serverShiftSnapshot = { shift: { status: 'on-duty', expiresAt: new Date(Date.now() + 3600000).toISOString() } };
+  f.setDuty(true);
+  await press('Refresh conflict review');
+  assert.equal(shiftReads, 1);
+  assert.equal(f.calls.filter(call => call.name === 'rlApplyJobOperation').length, beforeShiftCalls);
+  assert.equal(!!control('Review resubmission').props.disabled, false);
+  await press('Review resubmission');
+  await press('Confirm resubmission');
+  await act(async () => { await f.flushOffline(); });
+  const rows = await f.queuedWork(), original = rows.find(row => row.id === earlier.operationId), savedCompletion = rows.find(row => row.id === completion.operationId);
+  assert.equal(original.supersededReason, 'explicit-reviewed-conflict-resubmission');
+  assert.equal(rows.find(row => row.id === original.supersededBy).state, 'synced');
+  assert.equal(savedCompletion.state, 'synced');
+  assert.equal(savedCompletion.attempts, 0);
+  assert.equal(f.job.status, 'completed');
+  assert.equal(f.job.notes, 'SAT before offline restart');
+  assert.equal(f.operations.size, 2);
+  assert.equal(f.remotePhotos.length, 2);
+  assert.equal(f.calls.filter(call => call.name === 'rlJobPhoto' && call.action === 'upload').length, 2);
+  assert.equal(f.calls.filter(call => call.name === 'rlServiceForms' && call.action === 'save').length, 0);
+  assert.equal(f.calls.filter(call => call.name === 'rlApplyJobOperation' && call.operationId === completion.operationId).length, 1);
+  await act(async () => tree.update(React.createElement(Workflow, props({ ...f.job, customerName: 'Synthetic Customer', serviceType: 'General pest treatment' }))));
+  assert.match(displayed(), /Completed visit/);
+  assert.match(displayed(), /Completion confirmed by server/);
 });
 
 test('current critical alert blocks normal stages until a durable local acknowledgment is saved', async () => {

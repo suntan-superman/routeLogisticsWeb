@@ -19,7 +19,7 @@ import NoteAudience from './NoteAudience';
 import CompletionSyncDiagnostics from './CompletionSyncDiagnostics';
 import JobConflictRecovery from './JobConflictRecovery';
 import { tokensForDensity, touchTarget } from '../theme/designTokens';
-import { subscribeWorkTracking, workTrackingSnapshot } from '../services/workTracking';
+import { refreshWorkShift, subscribeWorkTracking, workTrackingSnapshot } from '../services/workTracking';
 
 const emptyDraft = () => ({ actualWorkDone: '', actualHours: '', completionNotes: '', departureExceptionReason: '' });
 const workflowSteps = [
@@ -621,6 +621,8 @@ export default function JobWorkflow({ job, visible = true, onClose, onChanged, o
               <Text style={{ color: palette.text, ...tokens.type.support }}>Labor hours: {savedCompletion.patch?.actualHours ?? 'Not entered'}</Text>
               <Text style={{ color: palette.text, ...tokens.type.support }}>Completion notes: {savedCompletion.patch?.completionNotes || 'None'}</Text>
               {!!blockingJobOperation && <JobConflictRecovery jobId={job.id} completionId={savedCompletion.id} disabled={busy || workReadOnly}
+                disabledReason={accessReason || dutyReason || (['completed', 'cancelled', 'canceled'].includes(job?.status) ? 'This work order is closed. Refresh it; if it remains closed, ask management to review its status before resubmitting. Saved work remains on this device.' : '')}
+                onRefreshAuthorization={async () => { const current = await refreshWorkShift(user, { reconfigure: false }); setShift(current); setShiftClock(Date.now()); }}
                 onResolved={() => { setNotice('Earlier saved work reviewed. Synchronization is continuing.'); void onChanged?.(); }} />}
               {!!savedCompletion.patch?.departureExceptionReason && <Text style={{ color: palette.text, ...tokens.type.support }}>Departure exception: {savedCompletion.patch.departureExceptionReason}</Text>}
               {!!failedPhotos && <Text style={{ color: palette.danger, ...tokens.type.support }}>{failedPhotos} photograph{failedPhotos === 1 ? '' : 's'} {failedPhotos === 1 ? 'needs' : 'need'} attention. A photo outside an existing finalized report will not block completion after the server verifies the report and accepted evidence.</Text>}

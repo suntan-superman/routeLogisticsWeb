@@ -12,9 +12,9 @@ import ServiceChecklist from './ServiceChecklist';
 import JobReassignmentRequest from './JobReassignmentRequest';
 import { isEstimateVisit, ESTIMATE_OUTCOMES, completionEstimateOutcome } from '../services/estimateVisitPolicy';
 import { jobDestination, formatAppointment, formatDuration } from '../services/workPresentation';
-import { completeJob } from '../services/jobCompletion';
+import { completeJob, reviseSavedCompletion } from '../services/jobCompletion';
 import { completionProblem } from '../services/completionValidation';
-import { getQueuedOperation, resolveOffline, readJobAlerts, saveAlertAcknowledgmentOffline, subscribeOffline, alertKey } from '../services/offline';
+import { getQueuedOperation, queuedWork, resolveOffline, readJobAlerts, saveAlertAcknowledgmentOffline, subscribeOffline, alertKey } from '../services/offline';
 import NoteAudience from './NoteAudience';
 import { tokensForDensity, touchTarget } from '../theme/designTokens';
 import { subscribeWorkTracking, workTrackingSnapshot } from '../services/workTracking';
@@ -74,6 +74,9 @@ export default function JobWorkflow({ job, visible = true, onClose, onChanged, o
   const [serviceStatus, setServiceStatus] = useState(null), [fieldError, setFieldError] = useState(null);
   const [requestBusy,setRequestBusy]=useState(false),[requestDraft,setRequestDraft]=useState(false);
   const [retryOperationId, setRetryOperationId] = useState(null), [savedChange, setSavedChange] = useState(null);
+  const [savedCompletion, setSavedCompletion] = useState(null);
+  const [failedPhotos, setFailedPhotos] = useState(0);
+  const lastRecoveryState = useRef(null);
   const [submitted, setSubmitted] = useState(null), [closeRequested, setCloseRequested] = useState(false);
   const [completionDialog, setCompletionDialog] = useState(null), [resolvingDrafts, setResolvingDrafts] = useState(false);
   const [alertStatus, setAlertStatus] = useState({ jobId: job?.id, alerts: job?.operationalAlerts || [], acknowledgments: [], local: [] });
@@ -171,6 +174,26 @@ export default function JobWorkflow({ job, visible = true, onClose, onChanged, o
     setRetryOperationId(null); setSavedChange(null); setSubmitted(null); setCloseRequested(false);
     draftAction.current = null; setCompletionDialog(null); setResolvingDrafts(false);
   }, [job?.id]);
+  useEffect(() => {
+    let live = true;
+    if (!job?.id || !visible) return undefined;
+    const refresh = async () => {
+      const rows = await queuedWork();
+      if (!live) return;
+      const completions = rows.filter(row => row.kind === 'job' && row.jobId === job.id && row.patch?.status === 'completed');
+      const saved = [...completions].reverse().find(row => !['synced', 'discarded'].includes(row.state)) || null;
+      const latest = completions.at(-1);
+      if (lastRecoveryState.current && latest?.state === 'synced' && lastRecoveryState.current !== 'synced') {
+        setNotice('Completion confirmed by server.'); void onChanged?.();
+      }
+      lastRecoveryState.current = latest?.state || null;
+      setSavedCompletion(saved);
+      setFailedPhotos(rows.filter(row => row.kind === 'photo' && row.jobId === job.id && ['failed', 'conflict'].includes(row.state)).length);
+    };
+    void refresh().catch(() => {});
+    const unsubscribe = subscribeOffline(() => { void refresh().catch(() => {}); });
+    return () => { live = false; lastRecoveryState.current = null; unsubscribe(); };
+  }, [job?.id, visible]);
   useEffect(() => {
     if (!submitted || submitted.jobId !== job?.id) return;
     if (['failed', 'conflict'].includes(job.syncState)) {
@@ -285,6 +308,24 @@ export default function JobWorkflow({ job, visible = true, onClose, onChanged, o
     setError(message); setFieldError(field ? { field, message } : null); setCloseRequested(false); setCompletionDialog({ kind, title: 'Completion needs attention', message: message || 'Review the highlighted completion field and retry.', tone: 'error' });
     if (field) { setActiveStep('review'); requestScroll('stage:review'); }
   };
+  const savedDraft = row => ({ actualWorkDone: row?.patch?.actualWorkDone || '', actualHours: row?.patch?.actualHours == null ? '' : String(row.patch.actualHours), completionNotes: row?.patch?.completionNotes || '', departureExceptionReason: row?.patch?.departureExceptionReason || '', ...(row?.patch?.estimateOutcome ? { estimateOutcome: row.patch.estimateOutcome } : {}) });
+  const resumeSaved = () => {
+    if (!savedCompletion || busy) return;
+    setDraft(savedDraft(savedCompletion)); setRetryOperationId(savedCompletion.id); setCompletionDialog(null);
+    setMode('details'); setActiveStep('review'); requestScroll('stage:review');
+    setNotice('Saved completion details restored. Review them, recover any failed photos, then select Complete Visit.');
+  };
+  const updateSaved = async () => {
+    if (!savedCompletion || busy) return;
+    const ticket = generation.current; setSaving(true); setCompletionDialog(null); setError('');
+    try {
+      const result = await reviseSavedCompletion(job, draft, savedCompletion.id);
+      if (!mounted.current || generation.current !== ticket) return;
+      setRetryOperationId(result.operationId);
+      setNotice('Updated completion saved on this device. It will synchronize after this job’s photograph evidence is resolved.');
+    } catch (failure) { if (mounted.current && generation.current === ticket) showCompletionProblem(failure.message || 'Could not update the saved completion. Your earlier version remains saved.', 'recovery'); }
+    finally { if (mounted.current && generation.current === ticket) setSaving(false); }
+  };
   const showDrafts = (message = '') => {
     const current = inspectDrafts();
     setCloseRequested(false);
@@ -325,16 +366,21 @@ export default function JobWorkflow({ job, visible = true, onClose, onChanged, o
     const ticket = generation.current;
     reviewPending.current = ticket; setReviewing(true);
     try {
-      const saved = retryOperationId ? await getQueuedOperation(retryOperationId) : null;
+      const saved = savedCompletion || (retryOperationId ? await getQueuedOperation(retryOperationId) : null);
       if (!mounted.current || generation.current !== ticket) return;
       setDraft(nextDraft);
+      if (saved?.patch?.status === 'completed' && JSON.stringify(savedDraft(saved)) !== JSON.stringify({ ...nextDraft, ...(saved.patch?.estimateOutcome ? { estimateOutcome: nextDraft.estimateOutcome } : {}) })) {
+        setCompletionDialog({ kind: 'recovery', title: 'Saved completion needs review', tone: 'info', message: 'An earlier completion is saved for this job. Use its details, or explicitly update that unsynchronized completion with the details shown here.' });
+        return;
+      }
+      if (saved?.id) setRetryOperationId(saved.id);
       if (saved?.server && !savedChange) {
         setSavedChange(saved);
         setCompletionDialog({ kind: 'latest', title: 'Review the latest online work', tone: 'error', message: 'The online work order changed after this completion was saved. Review the server details in Review & Complete, then select Complete Visit again. Authorization and assignment will be checked again.' });
         return;
       }
       setSavedChange(saved);
-      await submit(nextDraft);
+      await submit(nextDraft, saved?.id || retryOperationId);
     } catch (failure) {
       if (mounted.current && generation.current === ticket) showCompletionProblem(failure.message || 'Could not read the saved completion. Reopen the job and check saved work.');
     } finally {
@@ -367,12 +413,12 @@ export default function JobWorkflow({ job, visible = true, onClose, onChanged, o
     if (reason.length < 5 || reason.length > 1000) { setCompletionDialog(current => ({ ...current, tone: 'error', message: 'Enter a specific departure exception reason between 5 and 1,000 characters, or record departure.' })); return; }
     setCompletionDialog(null); await prepareReview({ ...draft, departureExceptionReason: reason });
   };
-  const submit = async (completionDraft = draft) => {
+  const submit = async (completionDraft = draft, operationId = retryOperationId) => {
     if (submitting.current !== null || explainBlockedPhoto()) return;
     const ticket = generation.current, selected = job;
     submitting.current = ticket; setSaving(true); setError('');
     try {
-      const result = await completeJob(selected, completionDraft, { retryOperationId });
+      const result = await completeJob(selected, completionDraft, { retryOperationId: operationId });
       if (!mounted.current || generation.current !== ticket) return;
       const completedDraft = { ...completionDraft };
       setSubmitted({ ...result, jobId: selected.id, draft: completedDraft, baseVersion: selected.updatedAt });
@@ -559,6 +605,18 @@ export default function JobWorkflow({ job, visible = true, onClose, onChanged, o
             {!!displayJob.completedAt&&<Text style={{color:palette.secondary,fontSize:14,lineHeight:22}}>Completed: {new Date(displayJob.completedAt).toLocaleString(undefined, { timeZone: user?.companyTimeZone || user?.timeZone || 'America/Los_Angeles' })}</Text>}
             {submitted?.status==='queued'&&<InlineNotice message="Saved on Device — Awaiting Synchronization"/>}
           </View> : <View style={{gap:12}}>
+            {!!savedCompletion && <InlineNotice tone={['failed', 'conflict'].includes(savedCompletion.state) ? 'error' : 'info'}>
+              <SectionHeader title="Saved completion on this device" subtitle={`Status: ${savedCompletion.state === 'failed' || savedCompletion.state === 'conflict' ? 'Needs attention' : 'Awaiting synchronization'}`} />
+              <Text style={{ color: palette.text, ...tokens.type.support }}>Work completed: {savedCompletion.patch?.actualWorkDone || 'Not entered'}</Text>
+              <Text style={{ color: palette.text, ...tokens.type.support }}>Labor hours: {savedCompletion.patch?.actualHours ?? 'Not entered'}</Text>
+              <Text style={{ color: palette.text, ...tokens.type.support }}>Completion notes: {savedCompletion.patch?.completionNotes || 'None'}</Text>
+              {!!savedCompletion.patch?.departureExceptionReason && <Text style={{ color: palette.text, ...tokens.type.support }}>Departure exception: {savedCompletion.patch.departureExceptionReason}</Text>}
+              {!!failedPhotos && <Text style={{ color: palette.danger, ...tokens.type.support }}>{failedPhotos} failed photograph{failedPhotos === 1 ? '' : 's'} must be retried, replaced, or explicitly removed if optional.</Text>}
+              <GlassButton secondary title="Review work details and checklist" disabled={busy} onPress={() => openStage('work')} />
+              <GlassButton secondary title="Use saved completion details" disabled={busy} onPress={resumeSaved} />
+              {!!failedPhotos && <GlassButton secondary title="Recover photograph in Photos" disabled={busy} onPress={() => openStage('photos')} />}
+              <GlassButton secondary title="Update saved completion with these details" disabled={busy || workReadOnly || retryOperationId !== savedCompletion.id} onPress={updateSaved} />
+            </InlineNotice>}
             {estimateVisit&&<View style={{gap:8}}><SectionHeader title="Visit outcome" subtitle="Quote needed is selected by default. Customer delivery remains a management action."/>{Object.entries(ESTIMATE_OUTCOMES).filter(([value])=>value!=='estimate_pending').map(([value,label])=><GlassButton key={value} secondary={completionEstimateOutcome(displayJob,draft.estimateOutcome)!==value} title={label} accessibilityLabel={`Completion outcome: ${label}`} disabled={saving || workReadOnly} onPress={()=>setDraft(current=>({...current,estimateOutcome:value}))}/>)}</View>}
             {!!suggestedCompletion && <GlassButton secondary title="Use checklist answers as work summary" disabled={saving || workReadOnly} onPress={() => setDraft(current => ({ ...current, actualWorkDone: suggestedCompletion }))} />}
             <Text style={{ color: palette.secondary, ...tokens.type.support }}>Work completed is required. Actual labor hours and completion notes are optional; zero hours is allowed.</Text>
@@ -578,10 +636,17 @@ export default function JobWorkflow({ job, visible = true, onClose, onChanged, o
     {closeRequested&&!completionDialog&&<ActionDialog testID="close-work-drafts-dialog" title="Keep your work?" message="Save supported work drafts before closing. A failed save keeps the work order open and retains your text." busy={busy} onClose={()=>{if(!busy)setCloseRequested(false);}}>
       {(hasCompletionDraft||retryOperationId)&&<InlineNotice message="Resume or cancel the completion draft before saving and closing. Previously queued work remains on the device."/>}
       <GlassButton title="Save drafts and close" disabled={busy||hasCompletionDraft||!!retryOperationId||!inspectDrafts().canSave} busy={resolvingDrafts} onPress={()=>resolveDrafts(false,true)}/>
+      {!!savedCompletion && <GlassButton secondary title="Keep saved completion and return to My Work" disabled={busy || photoDraft || workDraft || serviceDraft || requestDraft} onPress={() => { setCloseRequested(false); onClose?.(); }} />}
       <GlassButton secondary title="Keep editing" disabled={busy} onPress={()=>setCloseRequested(false)}/>
       <GlassButton secondary title="Discard draft and close" disabled={busy||!inspectDrafts().canDiscard} onPress={discardAndClose}/>
     </ActionDialog>}
     {!!completionDialog && <ActionDialog testID="completion-action-dialog" title={completionDialog.title} message={completionDialog.message} tone={completionDialog.tone} busy={busy} onClose={() => { if (!busy) setCompletionDialog(null); }}>
+      {!!savedCompletion && !['success','departure'].includes(completionDialog.kind) && <>
+        <GlassButton title="Review saved completion" disabled={busy} onPress={resumeSaved} />
+        {!!failedPhotos && <GlassButton secondary title="Recover photograph" disabled={busy} onPress={() => { setCompletionDialog(null); openStage('photos'); }} />}
+        {completionDialog.kind === 'recovery' && <GlassButton secondary title="Update saved completion" disabled={busy} onPress={updateSaved} />}
+        <GlassButton secondary title="Return to My Work with saved work" disabled={busy || photoDraft || workDraft || serviceDraft || requestDraft} onPress={() => { setCompletionDialog(null); onClose?.(); }} />
+      </>}
       {completionDialog.kind === 'drafts' && <>
         <GlassButton title="Save drafts and continue" busy={resolvingDrafts} disabled={busy || !inspectDrafts().canSave} onPress={() => resolveDrafts(false)} />
         <GlassButton secondary title="Discard unsaved drafts and continue" disabled={busy || !inspectDrafts().canDiscard} onPress={() => resolveDrafts(true)} />

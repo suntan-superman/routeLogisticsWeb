@@ -2,7 +2,7 @@ import * as Crypto from 'expo-crypto';
 import { auth } from '../constants/firebase';
 import { getClaims, requireWorkspace } from './tenancy';
 import { readWorkspace } from './workspaceApi';
-import { offlineScope, isOffline, readCache, writeCache, saveJobOffline, queuedWork, getQueuedOperation, resolveOffline, flushOffline } from './offline';
+import { offlineScope, isOffline, readCache, writeCache, saveJobOffline, queuedWork, getQueuedOperation, resolveOffline, flushOffline, updateQueuedCompletion } from './offline';
 import { isEstimateVisit, completionEstimateOutcome } from './estimateVisitPolicy';
 import { completionProblem } from './completionValidation';
 
@@ -76,4 +76,19 @@ export function completeJob(job, draft, options = {}) {
   })().finally(() => { active.delete(key); });
   active.set(key, promise);
   return promise;
+}
+export async function reviseSavedCompletion(job, draft, operationId) {
+  if (!operationId) throw fail('Open a saved completion before updating it.');
+  validateJob(job, true);
+  const fields = completionFields(draft, job);
+  const saved = await getQueuedOperation(operationId);
+  if (!saved || saved.kind !== 'job' || saved.jobId !== job.id || saved.patch?.status !== 'completed') throw fail('This completion does not belong to the current job.', 'not-found');
+  if (!(await isOffline())) {
+    const current = (await readWorkspace('jobs', { id: job.id })).job;
+    validateJob(current, true);
+    if (current.status === 'completed') throw fail('The server already accepted this completion. Refresh the work order.', 'failed-precondition');
+    if (isEstimateVisit(current) !== isEstimateVisit(job)) throw fail('Appointment classification changed. Reopen the visit.');
+    completionFields(draft, current);
+  }
+  return updateQueuedCompletion(job.id, operationId, fields);
 }

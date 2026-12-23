@@ -63,9 +63,9 @@ function load() {
       if (props.draftActionsRef) props.draftActionsRef.current = { getDrafts: () => checklistDrafts, saveDrafts: () => saveChecklistDrafts(), discardDrafts: () => { discardedDraftCalls.push('checklist'); checklistDrafts = { checklist: false, hasDraft: false }; props.onDraftChange(false); return { success: true }; } };
       return React.createElement('ServiceChecklist');
     };
-    if (specifier.endsWith('/services/jobCompletion')) return { completeJob: async (job, draft, options) => { calls.push({ job, draft, options }); return loader(job, draft, options); } };
+    if (specifier.endsWith('/services/jobCompletion')) return { completeJob: async (job, draft, options) => { calls.push({ job, draft, options }); return loader(job, draft, options); }, reviseSavedCompletion: async (job, draft, id) => { calls.push({ revised: true, job, draft, id }); return { operationId: id }; } };
     if (specifier.endsWith('/services/completionValidation')) return require('../services/completionValidation');
-    if (specifier.endsWith('/services/offline')) return { getQueuedOperation: async id => { reads.push(id); return savedRead(id); }, resolveOffline: async (id, action) => { discarded.push({ id, action }); saved.delete(id); }, alertKey: alert => `${alert.source}:${alert.id}:${alert.version}`, readJobAlerts: async (_id, alerts) => alertRead(alerts), saveAlertAcknowledgmentOffline: async () => ({ state: 'pending' }), subscribeOffline: () => () => {} };
+    if (specifier.endsWith('/services/offline')) return { getQueuedOperation: async id => { reads.push(id); return savedRead(id); }, queuedWork: async () => [...saved.values()], resolveOffline: async (id, action) => { discarded.push({ id, action }); saved.delete(id); }, alertKey: alert => `${alert.source}:${alert.id}:${alert.version}`, readJobAlerts: async (_id, alerts) => alertRead(alerts), saveAlertAcknowledgmentOffline: async () => ({ state: 'pending' }), subscribeOffline: () => () => {} };
     if (specifier.endsWith('/services/workTracking')) return { workTrackingSnapshot: () => shiftSnapshot, subscribeWorkTracking: listener => { shiftListeners.add(listener); listener(shiftSnapshot); return () => shiftListeners.delete(listener); } };
     throw new Error(`Unexpected dependency ${specifier}`);
   };
@@ -321,6 +321,27 @@ test('queued completion is explicit and later synchronization failure restores i
   await press('Keep editing');
   loader = async () => ({ status: 'synced', operationId: 'offline-completion' });await press('Complete Visit');
   assert.equal(calls.at(-1).options.retryOperationId, 'offline-completion');
+});
+
+test('Release 10 review shows queued contents and offers job-specific recovery, update, and safe exit', async () => {
+  saved.set('pending-one', { id: 'pending-one', kind: 'job', jobId: 'assigned', state: 'pending', patch: { status: 'completed', actualWorkDone: 'Treated entry points', actualHours: 1, completionNotes: 'Gate closed' } });
+  saved.set('failed-photo', { id: 'failed-photo', kind: 'photo', jobId: 'assigned', state: 'failed' });
+  await render(); await press('Review and completion');
+  assert.match(displayed(), /Treated entry points/); assert.match(displayed(), /Gate closed/);
+  assert.ok(control('Recover photograph in Photos'));
+  await press('Use saved completion details');
+  assert.equal(tree.root.findByProps({ accessibilityLabel: 'Work completed' }).props.value, 'Treated entry points');
+  await input('Completion notes', 'Gate secured and customer informed');
+  await press('Update saved completion with these details');
+  assert.equal(calls.at(-1).revised, true); assert.equal(calls.at(-1).id, 'pending-one');
+  assert.equal(calls.at(-1).draft.actualWorkDone, 'Treated entry points');
+  await press('Recover photograph in Photos');
+  assert.ok(control('Mark evidence reviewed and return'));
+  await press('Back to Visit Workflow');
+  await press('Close job details');
+  assert.ok(control('Keep saved completion and return to My Work'));
+  await press('Keep saved completion and return to My Work');
+  assert.equal(closes, 1);
 });
 
 test('unauthorized, unverified and cross-company jobs cannot submit completion or show management actions', async () => {

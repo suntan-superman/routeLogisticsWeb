@@ -1,5 +1,9 @@
 # Route Logistics — system acceptance reconciliation
 
+## December 22 Release 10 owner finding
+
+The owner confirmed that Release 9 presents a readable missing-photo error but no in-visit replacement path, and changed details cannot replace the earlier pending completion. Theo Brooks remains Scheduled on the server. RL-SAT-058 and RL-SAT-059 remain open. Release 10 implements job-specific recovery for physical retest; no formal case becomes PASS from local automated validation alone. Formal totals remain **5 owner PASS, 4 automated PASS, 39 PARTIAL, 7 PENDING**. See [Release 10](ROUTE_LOGISTICS_SAT_CORRECTION_RELEASE_10.md).
+
 ## December 22 Release 9 owner finding
 
 Release 8 physical testing passed Android offline restart, On Duty · Offline restoration, further editing and synchronization. iOS restored workspace, shift and editing but a retained Theo Brooks photograph failed to read during upload, leaving completion pending and web Scheduled. RL-SAT-058 is open; the file's current physical availability is unverified. Release 9 corrects mobile media reference resolution and completion dependency handling for physical retest. No additional formal case is marked PASS from this partial sequence; M11, M12 and X09 remain PARTIAL and formal totals stay **5 owner PASS, 4 automated PASS, 39 PARTIAL, 7 PENDING**.

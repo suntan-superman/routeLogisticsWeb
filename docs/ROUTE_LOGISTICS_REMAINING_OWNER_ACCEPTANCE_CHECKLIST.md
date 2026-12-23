@@ -1,5 +1,9 @@
 # Route Logistics — remaining owner acceptance
 
+## Release 10 in-visit recovery retest
+
+Install iOS 1.0.4 (11) and Android 1.0.4 (13) over the existing installations, preserving saved work. In the Theo Brooks visit, use Review and completion to inspect the saved operation and open Photos and evidence. Retry or replace the failed photo; canceling a picker must retain it. Remove only optional failed evidence through explicit confirmation. Return to the saved completion, verify work, hours and notes, update it if needed, and finish synchronization. Confirm web Completed with one photo and one completion. Confirm Return to My Work retains pending work. RL-SAT-058 and RL-SAT-059 remain open until the owner verifies this on the physical iPhone and a fresh scenario on Android. See [Release 10](ROUTE_LOGISTICS_SAT_CORRECTION_RELEASE_10.md).
+
 ## Release 9 photo and completion retest
 
 Install iOS 1.0.4 (10) and Android 1.0.4 (12) over the existing apps without clearing data. Inspect the retained Theo Brooks photo before retrying. If its same-ID file exists in current Documents, retry and confirm one upload, then one accepted completion and matching web status. If absent, keep the failed entry for review, capture a replacement only through the authorized job, and explicitly decide whether to discard the missing entry. Test a fresh offline photo and completion across restart and reconnection on each device. Keep RL-SAT-058 open until the owner verifies these results.

@@ -1,5 +1,9 @@
 # Route Logistics acceptance execution checklist
 
+## December 22 Release 10 recovery finding
+
+Physical iOS testing found that a failed Theo Brooks photograph and an earlier saved completion could not be resolved from the visit screen. RL-SAT-058 and RL-SAT-059 remain open. Release 10 adds in-visit photo retry/replacement/confirmed optional removal, saved completion review and update, and safe return with saved work. Install the new build over the existing app and follow [Release 10](ROUTE_LOGISTICS_SAT_CORRECTION_RELEASE_10.md); do not clear local data. Formal acceptance totals are unchanged until physical verification.
+
 ## December 22 Release 9 physical regression finding
 
 Release 8 restored offline shift state on both platforms. Android passed the owner's offline restart and synchronization check; iOS restored duty and work but the existing Theo Brooks photo could not be read during upload, leaving completion pending and web Scheduled. RL-SAT-058 is open pending physical confirmation with iOS 1.0.4 (10) and Android 1.0.4 (12). Preserve the original queued photo and the unrelated Priya Shah assignment-conflict evidence. See [Release 9](ROUTE_LOGISTICS_SAT_CORRECTION_RELEASE_9.md).

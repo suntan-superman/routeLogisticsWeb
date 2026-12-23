@@ -22,6 +22,7 @@ function load(relative) {
     if (name === 'react-native') return Object.fromEntries(['View', 'Text', 'Button', 'Image', 'ScrollView', 'Pressable', 'Modal', 'ActivityIndicator'].map(key => [key, key]));
     if (name === 'react-native-safe-area-context') return { SafeAreaView: 'SafeAreaView' };
     if (name === './Glass') return { GlassButton: props => React.createElement('Button', props), GlassInput: props => React.createElement('TextInput', props) };
+    if (name === './MobileUI') return { ActionDialog: props => React.createElement('Dialog', props) };
     if (name === 'expo-image-picker') return {
       UIImagePickerPresentationStyle: { FULL_SCREEN: 'fullScreen' }, requestCameraPermissionsAsync: async () => permission,
       launchCameraAsync: options => { calls.push({ source: 'camera', options }); return picker(); },
@@ -35,6 +36,8 @@ function load(relative) {
       subscribeOffline: listener => { listeners.add(listener); return () => listeners.delete(listener); },
       savePhotoOffline: (...args) => { saves.push(args); return save(...args); },
       resolveOffline: async (id, action) => { retries.push({ id, action }); const row = rows.find(item => item.id === id); if (row) { row.state = 'pending'; row.error = ''; } },
+      checkFailedPhotoReplacement: async (jobId, id) => { const row = rows.find(item => item.id === id && item.jobId === jobId && item.state === 'failed'); if (!row) throw new Error('Photo status changed.'); return row; },
+      retireFailedPhoto: async (jobId, id) => { retries.push({ id, action: 'retire', jobId }); const row = rows.find(item => item.id === id); if (row) row.state = 'discarded'; },
     };
     if (name.endsWith('/nativeInteraction')) return { beginNativeInteraction: () => { interactions++; let released = false; return () => { if (!released) { released = true; interactions--; } }; } };
     if (name.endsWith('/ThemeProvider')) return { useTheme: () => ({ palette: { text: '#fff', secondary: '#ccc', danger: '#f66' } }) };
@@ -168,6 +171,32 @@ test('queued upload failures show the reason, can retry, and transition to an up
   const thumbnail = tree.root.findByProps({ accessibilityLabel: 'Open job photo 1' });
   await act(async () => thumbnail.props.onPress());
   assert.equal(tree.root.findAllByType('Image')[0].props.source.uri, 'data:image/jpeg;base64,AAAA');
+});
+
+test('Release 10 failed photo can be replaced from gallery without losing job association', async () => {
+  rows = [{ id: 'failed-one', jobId: 'job-one', kind: 'photo', state: 'failed', localUri: 'file:///missing.jpg', error: 'Saved photo could not be located.' }];
+  await render(); await press('Replace from gallery');
+  assert.equal(saves.length, 1); assert.equal(saves[0][0].id, 'job-one');
+  assert.deepEqual(retries, [{ id: 'failed-one', action: 'retire', jobId: 'job-one' }]);
+  assert.equal(rows[0].state, 'discarded');
+  assert.equal(rows[1].state, 'pending');
+});
+
+test('Release 10 canceling replacement retains the failed photo and saved completion dependency', async () => {
+  rows = [{ id: 'failed-one', jobId: 'job-one', kind: 'photo', state: 'failed', localUri: 'file:///missing.jpg' }];
+  pickerResult = { canceled: true, assets: [] };
+  await render(); await press('Replace with camera');
+  assert.equal(rows[0].state, 'failed'); assert.equal(saves.length, 0); assert.equal(retries.length, 0);
+  assert.match(text(), /Photo selection cancelled/);
+});
+
+test('Release 10 optional failed photo removal requires explicit confirmation and cancellation retains it', async () => {
+  rows = [{ id: 'failed-one', jobId: 'job-one', kind: 'photo', state: 'failed', localUri: 'file:///missing.jpg' }];
+  await render(); await press('Remove failed optional photo');
+  assert.equal(rows[0].state, 'failed');
+  await press('Keep photo'); assert.equal(rows[0].state, 'failed');
+  await press('Remove failed optional photo'); await press('Remove failed photo');
+  assert.equal(rows[0].state, 'discarded');
 });
 
 test('double taps launch one picker and a late result cannot attach to another job', async () => {

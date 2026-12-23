@@ -5,10 +5,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { GlassButton as Button, GlassInput } from './Glass';
 import * as ImagePicker from 'expo-image-picker';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
-import { cachedRead, savePhotoOffline, queuedWork, subscribeOffline, resolveOffline, queuedPhotoUri, queuedPhotoError } from '../services/offline';
+import { cachedRead, savePhotoOffline, queuedWork, subscribeOffline, resolveOffline, checkFailedPhotoReplacement, retireFailedPhoto, queuedPhotoUri, queuedPhotoError } from '../services/offline';
 import { beginNativeInteraction } from '../services/nativeInteraction';
 import { useTheme } from '../theme/ThemeProvider';
 import { useJobResourceRefresh } from '../services/useJobResources';
+import { ActionDialog } from './MobileUI';
 
 const accessDenied = error => ['functions/permission-denied', 'functions/unauthenticated', 'functions/not-found'].includes(error?.code);
 const photoState = photo => {
@@ -29,6 +30,7 @@ export default function JobPhotos({ job, onBusyChange, onDraftChange, onLocalSav
   const [actionError, setActionError] = useState(''), [loadError, setLoadError] = useState(''), [message, setMessage] = useState('');
   const [referenceCategory, setReferenceCategory] = useState(''), [referenceCaption, setReferenceCaption] = useState(''), [referenceMode, setReferenceMode] = useState(false);
   const [viewer, setViewer] = useState(null);
+  const [removeTarget, setRemoveTarget] = useState(null);
   const [ready, setReady] = useState(null), refresh = useRef(null);
   const mounted = useRef(false), generation = useRef(0), loading = useRef(0), locked = useRef(false), selected = useRef(null), retrying = useRef(new Set());
   const deniedRead = useRef(null);
@@ -67,7 +69,7 @@ export default function JobPhotos({ job, onBusyChange, onDraftChange, onLocalSav
   const resource = useJobResourceRefresh('photos', job?.id, load, { enabled: ready === job?.id && active }); refresh.current = resource.refetch;
   useEffect(() => {
     mounted.current = true; generation.current++; locked.current = false; selected.current = null; deniedRead.current = null;
-    setPhotos([]); setDraft(null); setViewer(null); setBusy(false); setActionError(''); setLoadError(''); setMessage(''); setReferenceMode(false); setReferenceCategory(''); setReferenceCaption('');
+    setPhotos([]); setDraft(null); setViewer(null); setRemoveTarget(null); setBusy(false); setActionError(''); setLoadError(''); setMessage(''); setReferenceMode(false); setReferenceCategory(''); setReferenceCaption('');
     callbacks.current.onBusyChange?.(false); callbacks.current.onDraftChange?.(false); callbacks.current.onProgressChange?.({ hasPhotos: false, count: 0 });
     setReady(job?.id);
     const unsubscribe = subscribeOffline(() => refresh.current?.());
@@ -93,15 +95,22 @@ export default function JobPhotos({ job, onBusyChange, onDraftChange, onLocalSav
       ...(value.referenceCategory ? { referenceCategory: value.referenceCategory, referenceCaption: value.referenceCaption } : {}),
     });
     if (!current(ticket, work.id)) return;
+    if (value.replaceId) {
+      try { await retireFailedPhoto(work.id, value.replaceId); }
+      catch (failure) { setActionError(`Replacement photo was saved. Earlier photo still needs review: ${failure.message}`); }
+    }
+    if (!current(ticket, work.id)) return;
     remember(null); setReferenceMode(false); setReferenceCategory(''); setReferenceCaption(''); setMessage(value.referenceCategory ? 'Photo and property reference proposal saved on this device. Management must approve it after synchronization.' : 'Photo saved on this device. Upload status is shown below.'); callbacks.current.onLocalSave?.({ state: 'pending' }); await load();
   };
-  const capture = async camera => {
+  const capture = async (camera, replaceId = null) => {
     if (readOnly) { setActionError('Start your work shift before adding job photos.'); return; }
     if (criticalPending) { setActionError('Acknowledge the current critical alert before capturing job evidence.'); return; }
     if (locked.current || selected.current || viewer || !target.current?.id) return;
     const work = { ...target.current }, ticket = generation.current, release = beginNativeInteraction();
     activity(true); setActionError(''); setMessage('');
     try {
+      if (replaceId) await checkFailedPhotoReplacement(work.id, replaceId);
+      if (!current(ticket, work.id)) return;
       if (camera) {
         const permission = await ImagePicker.requestCameraPermissionsAsync();
         if (!current(ticket, work.id)) return;
@@ -114,7 +123,7 @@ export default function JobPhotos({ job, onBusyChange, onDraftChange, onLocalSav
       if (result.canceled) { setMessage('Photo selection cancelled. You can continue with this job.'); return; }
       const asset = result.assets?.[0];
       if (!asset?.uri) throw new Error('The picker returned no photo. Please take or select the photo again.');
-      const value = { asset: { ...asset }, source: camera ? 'camera' : 'library', referenceCategory, referenceCaption };
+      const value = { asset: { ...asset }, source: camera ? 'camera' : 'library', referenceCategory, referenceCaption, replaceId };
       remember(value); await persist(value, work, ticket);
     } catch (error) {
       if (current(ticket, work.id)) setActionError(`${error.message || 'Could not save this photo.'}${selected.current ? ' Your selected photo is retained. Retry saving it below.' : ' Please try again, or choose a gallery photo.'}`);
@@ -139,6 +148,14 @@ export default function JobPhotos({ job, onBusyChange, onDraftChange, onLocalSav
     catch (error) { if (current(ticket, workId)) setActionError(error.message || 'Could not retry this photo. Try again.'); }
     finally { retrying.current.delete(id); }
   };
+  const removeFailed = async () => {
+    const id = removeTarget; if (!id || busy) return;
+    const workId = target.current?.id, ticket = generation.current;
+    activity(true); setActionError('');
+    try { await retireFailedPhoto(workId, id); if (current(ticket, workId)) { setRemoveTarget(null); setMessage('Failed optional photo removed from this visit. Other saved evidence is unchanged.'); await load(); } }
+    catch (failure) { if (current(ticket, workId)) setActionError(failure.message || 'Could not remove this failed photo.'); }
+    finally { if (current(ticket, workId)) activity(false); }
+  };
   if (!job?.id) return null;
   const error = [actionError, loadError].filter(Boolean).join('\n');
   return <View style={{ gap: 12 }}>
@@ -157,7 +174,8 @@ export default function JobPhotos({ job, onBusyChange, onDraftChange, onLocalSav
     {!!message && <Text accessibilityLiveRegion="polite" style={{ color: palette.secondary }}>{message}</Text>}
     {!!error && <Text accessibilityRole="alert" style={{ color: palette.danger }}>{error}</Text>}
     {!!loadError && <Button title="Retry loading photos" disabled={busy} onPress={() => load({ force: true })} />}
-    {!!photos.length && <><Text style={{ color: palette.text, fontWeight: '700' }}>Job photos · {photos.length}</Text><View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>{photos.map((photo, index) => <View key={photo.id} style={{ width: '47%', minWidth: 116, maxWidth: 180, gap: 4 }}><PrivatePhoto photo={photo} label={`Open job photo ${index + 1}`} onOpen={uri => setViewer({ uri, label: photo.metadata?.referenceCaption || `Job photo ${index + 1}` })} style={{ width: '100%', height: 106, borderRadius: 9 }} /><Text style={{ color: palette.secondary, fontSize: 12 }}>{photo.metadata?.referenceCategory ? `${photo.metadata.referenceCategory} · ` : ''}{photoState(photo)}</Text>{!!photo.error && <Text accessibilityRole="alert" style={{ color: palette.danger }}>{photo.error}</Text>}{!readOnly && ['failed', 'conflict'].includes(photo.state) && <Button title="Retry photo upload" onPress={() => retryPhoto(photo.id)} />}</View>)}</View></>}
+    {!!photos.length && <><Text style={{ color: palette.text, fontWeight: '700' }}>Job photos · {photos.length}</Text><View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>{photos.map((photo, index) => <View key={photo.id} style={{ width: '47%', minWidth: 116, maxWidth: 180, gap: 4 }}><PrivatePhoto photo={photo} label={`Open job photo ${index + 1}`} onOpen={uri => setViewer({ uri, label: photo.metadata?.referenceCaption || `Job photo ${index + 1}` })} style={{ width: '100%', height: 106, borderRadius: 9 }} /><Text style={{ color: palette.secondary, fontSize: 12 }}>{photo.metadata?.referenceCategory ? `${photo.metadata.referenceCategory} · ` : ''}{photoState(photo)}</Text>{!!photo.error && <Text accessibilityRole="alert" style={{ color: palette.danger }}>{photo.error}</Text>}{!readOnly && ['failed', 'conflict'].includes(photo.state) && <><Button title="Retry photo upload" disabled={busy} onPress={() => retryPhoto(photo.id)} />{!photo.uploadedAt && !photo.metadata?.referenceCategory && <><Button title="Replace with camera" secondary disabled={busy} onPress={() => capture(true, photo.id)} /><Button title="Replace from gallery" secondary disabled={busy} onPress={() => capture(false, photo.id)} /><Button title="Remove failed optional photo" secondary disabled={busy} onPress={() => setRemoveTarget(photo.id)} /></>}</>}</View>)}</View></>}
+    {!!removeTarget && <ActionDialog title="Remove failed optional photo?" message="The saved image cannot be uploaded. Remove only if this photograph is optional. Required evidence must be replaced first. This does not remove any photo already accepted by the server." tone="error" busy={busy} onClose={() => !busy && setRemoveTarget(null)}><Button title="Remove failed photo" disabled={busy} onPress={removeFailed} /><Button title="Keep photo" secondary disabled={busy} onPress={() => setRemoveTarget(null)} /></ActionDialog>}
     <Modal visible={!!viewer} transparent animationType="fade" onRequestClose={() => setViewer(null)}><SafeAreaView style={{ flex: 1, backgroundColor: '#07120ff2', padding: 20, gap: 12 }}><Button title="Close photo" secondary onPress={() => setViewer(null)} /><Text style={{ color: '#fff', textAlign: 'center' }}>{viewer?.label}</Text>{viewer?.uri && <Image source={{ uri: viewer.uri }} resizeMode="contain" style={{ width: '100%', flex: 1 }} />}</SafeAreaView></Modal>
   </View>;
 }

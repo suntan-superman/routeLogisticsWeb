@@ -47,6 +47,47 @@ function notify() { listeners.forEach((callback) => { try { callback()?.catch?.(
 function queue(scope = offlineScope()) { if (!queues.has(scope)) queues.set(scope, createQueue(AsyncStorage, `${scope}:queue`, notify)); return queues.get(scope); }
 export const queuedWork = () => queue().read();
 export const getQueuedOperation = async id => (await queuedWork()).find(row => row.id === id) || null;
+export async function checkFailedPhotoReplacement(jobId, id) {
+  const row = (await queuedWork()).find(entry => entry.id === id);
+  if (!row || row.kind !== 'photo' || row.jobId !== jobId || !['failed', 'conflict'].includes(row.state)) throw new Error('This photo is no longer failed. Refresh job photos.');
+  const claims = getClaims();
+  if (!auth.currentUser?.emailVerified || row.attribution?.userId !== auth.currentUser.uid || row.attribution?.companyId !== (claims?.companyId || null))
+    throw new Error('Only the verified photographer in the current company can replace this failed local photograph.');
+  if (row.uploadedAt || row.metadata?.referenceCategory) throw new Error('This photo may already be stored or proposed as a property reference. Retry its proposal or ask management to review it.');
+  if (await isOffline()) {
+    if (row.submittedAt) throw new Error('Connect to verify that this photograph did not reach the server before replacing it.');
+  } else {
+    const remote = await readWorkspace('photos', { jobId });
+    if ((remote.photos || []).some(photo => photo.id === `${row.attribution.userId}_${id}`)) throw new Error('The original photograph already reached the server. Refresh photos instead of taking a duplicate.');
+  }
+  return row;
+}
+// A failed photo remains in the queue audit. Its replacement is a new photo
+// operation; the original is retired only after the new file is durable.
+export const retireFailedPhoto = (jobId, id) => saveWork(async () => {
+  const scope = offlineScope(), work = queue(scope);
+  if (draining.has(scope)) await draining.get(scope);
+  const prior = (await work.read()).find(row => row.id === id);
+  if (!prior || prior.kind !== 'photo' || prior.jobId !== jobId || !['failed', 'conflict'].includes(prior.state)) throw new Error('This photo is no longer failed. Refresh the job photos.');
+  const claims = getClaims();
+  if (!auth.currentUser?.emailVerified || prior.attribution?.userId !== auth.currentUser.uid || prior.attribution?.companyId !== (claims?.companyId || null))
+    throw new Error('Only the verified photographer in the current company can remove this failed local photograph.');
+  if (prior.uploadedAt || prior.metadata?.referenceCategory) throw new Error('This photo may already be stored or proposed as a property reference. Ask management to review it before removing it.');
+  if (prior.metadata?.requiredEvidence || (await work.read()).some(row => row.kind === 'service-form' && row.jobId === jobId && row.state !== 'discarded' && JSON.stringify(row.record || {}).includes(id)))
+    throw new Error('This photograph is referenced by a service report or required evidence. Replace it before completing the visit.');
+  if (await isOffline() && prior.submittedAt) throw new Error('Connect to verify that this photograph did not reach the server before removing it.');
+  if (!(await isOffline())) {
+    const remote = await readWorkspace('photos', { jobId });
+    if ((remote.photos || []).some(photo => photo.id === `${prior.attribution?.userId}_${id}`)) throw new Error('This photograph is already on the server. Refresh photos; it cannot be removed as a failed upload.');
+  }
+  await work.edit(rows => {
+    const row = rows.find(entry => entry.id === id);
+    if (!row || row.jobId !== jobId || !['failed', 'conflict'].includes(row.state)) throw new Error('Photo status changed. Refresh and try again.');
+    row.state = 'discarded'; row.discardedAt = Date.now(); row.discardedReason = 'technician-confirmed-failed-photo';
+  });
+  void flushOffline().catch(() => {});
+  return { operationId: id };
+});
 export const alertKey = alert => `${alert.source}:${alert.id}:${alert.version}`;
 export async function readJobAlerts(jobId, fallbackAlerts = null) {
   const scope = offlineScope();
@@ -222,6 +263,35 @@ export const saveJobOffline = (jobId, patch, options = {}) => saveWork(async () 
   });
   recordOfflineTiming(patch.status === 'completed' ? 'completion' : Object.hasOwn(patch,'notes') ? 'notes' : 'job','local-save',timing); void flushOffline().catch(() => {});
   return { success: true, queued: true, operationId: id };
+});
+export const updateQueuedCompletion = (jobId, id, fields) => saveWork(async () => {
+  const scope = offlineScope(), work = queue(scope);
+  if (draining.has(scope)) await draining.get(scope);
+  const saved = (await work.read()).find(row => row.id === id);
+  if (!saved || saved.kind !== 'job' || saved.jobId !== jobId || saved.patch?.status !== 'completed' || ['synced', 'discarded'].includes(saved.state)) throw new Error('This saved completion is no longer pending. Refresh the work order.');
+  let current = null;
+  if (saved.submittedAt || saved.attempts || saved.state === 'syncing') {
+    if (await isOffline()) throw new Error('Connect before changing a completion that may already have reached the server. Your saved work is retained.');
+    current = (await readWorkspace('jobs', { id: jobId })).job;
+    if (current.status === 'completed') throw new Error('The server already accepted this completion. Refresh the work order; it cannot be replaced.');
+    if (!['scheduled', 'en-route', 'in-progress'].includes(current.status)) throw new Error('This job changed on the server. Ask management to review it before completing.');
+  }
+  const nextId = saved.submittedAt || saved.attempts ? Crypto.randomUUID() : id;
+  await work.edit(rows => {
+    const row = rows.find(entry => entry.id === id);
+    if (!row || row.state === 'syncing' || ['synced', 'discarded'].includes(row.state)) throw new Error('Completion status changed. Refresh and try again.');
+    const patch = { ...fields, completedAt: row.patch.completedAt || new Date().toISOString() };
+    if (nextId === id) { row.patch = patch; row.state = 'pending'; row.error = ''; row.errorCode = null; row.nextAttempt = 0; return; }
+    row.state = 'discarded'; row.supersededBy = nextId; row.supersededReason = 'technician-updated-unsynchronized-completion';
+    const replacement = { ...row, id: nextId, patch, state: 'pending', attempts: 0, nextAttempt: 0,
+      expectedVersion: offlineVersion(current.updatedAt), baseVersion: offlineVersion(current.updatedAt), createdAt: Date.now() };
+    delete replacement.submittedAt; delete replacement.server; delete replacement.serverVersion;
+    delete replacement.supersededBy; delete replacement.supersededReason; delete replacement.versionDependency;
+    rows.push(replacement);
+    for (const other of rows) if (other.versionDependency === id && other.state === 'pending' && !other.submittedAt) other.versionDependency = nextId;
+  });
+  void flushOffline().catch(() => {});
+  return { operationId: nextId };
 });
 export const savePhotoOffline = (job, uri, metadata = {}) => saveWork(async () => {
   const timing = Date.now();

@@ -614,7 +614,7 @@ export default function JobWorkflow({ job, visible = true, onClose, onChanged, o
               {!!failedPhotos && <Text style={{ color: palette.danger, ...tokens.type.support }}>{failedPhotos} failed photograph{failedPhotos === 1 ? '' : 's'} must be retried, replaced, or explicitly removed if optional.</Text>}
               <GlassButton secondary title="Review work details and checklist" disabled={busy} onPress={() => openStage('work')} />
               <GlassButton secondary title="Use saved completion details" disabled={busy} onPress={resumeSaved} />
-              {!!failedPhotos && <GlassButton secondary title="Recover photograph in Photos" disabled={busy} onPress={() => openStage('photos')} />}
+              <GlassButton secondary title={failedPhotos ? 'Recover photograph in Photos' : 'Review photos and evidence'} disabled={busy} onPress={() => openStage('photos')} />
               <GlassButton secondary title="Update saved completion with these details" disabled={busy || workReadOnly || retryOperationId !== savedCompletion.id} onPress={updateSaved} />
             </InlineNotice>}
             {estimateVisit&&<View style={{gap:8}}><SectionHeader title="Visit outcome" subtitle="Quote needed is selected by default. Customer delivery remains a management action."/>{Object.entries(ESTIMATE_OUTCOMES).filter(([value])=>value!=='estimate_pending').map(([value,label])=><GlassButton key={value} secondary={completionEstimateOutcome(displayJob,draft.estimateOutcome)!==value} title={label} accessibilityLabel={`Completion outcome: ${label}`} disabled={saving || workReadOnly} onPress={()=>setDraft(current=>({...current,estimateOutcome:value}))}/>)}</View>}
@@ -643,7 +643,7 @@ export default function JobWorkflow({ job, visible = true, onClose, onChanged, o
     {!!completionDialog && <ActionDialog testID="completion-action-dialog" title={completionDialog.title} message={completionDialog.message} tone={completionDialog.tone} busy={busy} onClose={() => { if (!busy) setCompletionDialog(null); }}>
       {!!savedCompletion && !['success','departure'].includes(completionDialog.kind) && <>
         <GlassButton title="Review saved completion" disabled={busy} onPress={resumeSaved} />
-        {!!failedPhotos && <GlassButton secondary title="Recover photograph" disabled={busy} onPress={() => { setCompletionDialog(null); openStage('photos'); }} />}
+        <GlassButton secondary title={failedPhotos ? 'Recover photograph' : 'Review photos and evidence'} disabled={busy} onPress={() => { setCompletionDialog(null); openStage('photos'); }} />
         {completionDialog.kind === 'recovery' && <GlassButton secondary title="Update saved completion" disabled={busy} onPress={updateSaved} />}
         <GlassButton secondary title="Return to My Work with saved work" disabled={busy || photoDraft || workDraft || serviceDraft || requestDraft} onPress={() => { setCompletionDialog(null); onClose?.(); }} />
       </>}

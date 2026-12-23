@@ -344,6 +344,15 @@ test('Release 10 review shows queued contents and offers job-specific recovery, 
   assert.equal(closes, 1);
 });
 
+test('pending completion always provides a direct Photos path even before photo failure classification settles', async () => {
+  saved.set('pending-one', { id: 'pending-one', kind: 'job', jobId: 'assigned', state: 'pending', patch: { status: 'completed', actualWorkDone: 'Treated entry points', actualHours: 1, completionNotes: 'Gate closed' } });
+  saved.set('pending-photo', { id: 'pending-photo', kind: 'photo', jobId: 'assigned', state: 'pending' });
+  await render(); await press('Review and completion');
+  assert.ok(control('Review photos and evidence'));
+  await press('Review photos and evidence');
+  assert.ok(control('Mark evidence reviewed and return'));
+});
+
 test('unauthorized, unverified and cross-company jobs cannot submit completion or show management actions', async () => {
   for (const selected of [job({ assignedTo: 'another-member' }), job({ companyId: 'another-company' })]) {
     if (tree) await act(async () => tree.unmount());

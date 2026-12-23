@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { GlassButton as Button, GlassInput } from './Glass';
 import * as ImagePicker from 'expo-image-picker';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
-import { cachedRead, savePhotoOffline, queuedWork, subscribeOffline, resolveOffline, checkFailedPhotoReplacement, retireFailedPhoto, queuedPhotoUri, queuedPhotoError, photoNeedsRecovery } from '../services/offline';
+import { cachedRead, savePhotoOffline, queuedWork, subscribeOffline, resolveOffline, checkFailedPhotoReplacement, retireFailedPhoto, queuedPhotoUri, queuedPhotoError, photoNeedsRecovery, inspectQueuedPhoto } from '../services/offline';
 import { beginNativeInteraction } from '../services/nativeInteraction';
 import { useTheme } from '../theme/ThemeProvider';
 import { useJobResourceRefresh } from '../services/useJobResources';
@@ -53,7 +53,8 @@ export default function JobPhotos({ job, onBusyChange, onDraftChange, onLocalSav
       setPhotos([]); setLoadError(saved.reason.message); if (query) throw saved.reason; return;
     }
     const remote = saved.status === 'fulfilled' ? saved.value : [];
-    const photoRows = local.status === 'fulfilled' ? local.value.filter(row => row.kind === 'photo' && row.jobId === id && row.state !== 'discarded') : [];
+    const photoRows = local.status === 'fulfilled' ? await Promise.all(local.value.filter(row => row.kind === 'photo' && row.jobId === id && row.state !== 'discarded').map(inspectQueuedPhoto)) : [];
+    if (!current(ticket, id) || request !== loading.current) return;
     const merged = [...remote.map(photo => {
       const operation = photoRows.find(row => `${row.attribution?.userId}_${row.id}` === photo.id && row.metadata?.referenceCategory);
       return operation ? { ...photo, kind: 'photo', state: operation.state, metadata: operation.metadata, uploadedAt: operation.uploadedAt, error: queuedPhotoError(operation), errorCode: operation.errorCode } : photo;

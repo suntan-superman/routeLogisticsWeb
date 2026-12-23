@@ -2,13 +2,13 @@
 
 RL-SAT-058 and RL-SAT-059 remain **open** pending owner physical acceptance.
 
-## Confirmed cause
+## Rendering investigation after failed physical acceptance
 
-The installed Android APK contains the Release 10 `Replace from gallery` and `Replace with camera` JavaScript strings. Android version code 13 and iOS build 11 therefore do not by themselves explain the missing controls. The iOS binary was not available locally for direct extraction.
+The Release 10 Android code 13 APK included the replacement strings. The connected Android device now has code 14; its installed APK hash exactly matches the locally built code 14 APK and contains **Photo needs attention** and **Replace photo**. That device is signed in to the separate pest-control demonstration company, so it cannot expose Theo Brooks's device-private photo queue. The iOS build 11 binary is unavailable on this workstation and its embedded JavaScript has not been independently verified.
 
-In the Release 10 Photos component, recovery buttons rendered only for queue rows whose `state` was exactly `failed` or `conflict`. A historical missing-photo row can carry the missing-file error while still `pending`, especially when connectivity changes during the failed attempt. The error text was visible, but the recovery buttons were absent. The buttons were also placed within a 47%-width thumbnail column, below the thumbnail. `readOnly` (including Off Duty) hid them entirely. Pending completion did not directly hide them. An active critical alert still correctly prevents changes to evidence until acknowledged.
+The original Release 10 control existed in `components/JobPhotos.js`, which `JobWorkflow` exposes only in the **Photos and evidence** stage, not the photographed **Review and completion** stage. It rendered only for queue rows with `state` exactly `failed` or `conflict`. A historical missing-photo row can carry the missing-file error while still `pending`; that row showed an error but no replacement. The buttons were also inside a 47%-width thumbnail column. `readOnly` (including Off Duty) hid them. Pending completion did not directly hide them. An active critical alert correctly prevents evidence changes until acknowledged.
 
-The exact state of the Theo Brooks queue row is device-private and cannot be read from the production server. The screen fixture reproduces the owner-observed missing-control behavior with the historical `readAsStringAsync` error, a pending photo row, and a pending completion.
+The exact state of Theo Brooks's queue row is device-private and cannot be read from the production server. The pending-row rendering defect is confirmed by a screen fixture; it remains a candidate explanation, not a confirmed diagnosis of Theo's installed device.
 
 ## Targeted correction
 
@@ -16,6 +16,7 @@ The exact state of the Theo Brooks queue row is device-private and cannot be rea
 - Show a full-width **Photo needs attention** panel above thumbnails on Photos and evidence. It has **Retry upload**, **Replace photo** (gallery), **Replace with camera**, and **Remove optional photo**. The latter still requires confirmation and existing evidence checks. An unavailable thumbnail is labeled **Photo unavailable**.
 - Keep the panel and its controls visible but disabled when work is read-only or a critical alert blocks evidence changes, with an explanation of the required action. Existing authorization, critical-alert, required-evidence, and server-acceptance guards remain in force.
 - Count historical missing-photo rows in the Review and completion recovery link. The saved completion continues to wait for the replacement upload, using its existing operation ID and preserved work data.
+- A subsequent local correction checks whether a pending queued photo's current file exists even before the worker records an error, and provides a **Review photos and evidence** action from a pending completion regardless of the photo's current queue classification. This has passed local tests but has not yet been demonstrated on Theo's physical device.
 
 ## Rendered screen evidence
 
@@ -32,7 +33,7 @@ The following are **component-tree fixture projections**, at standard and narrow
 - Mobile suite: 504 passed, 0 failed. iOS and Android Expo/Hermes exports passed.
 - Local Android `assembleRelease` passed. APK: `routeLogisticsMobile/android/app/build/outputs/apk/release/app-release.apk`, 77,899,289 bytes, SHA-256 `F383F72659F0BB2005A2087803AB5C42F0C63B5E48F4E5C2AA31DCE05AAB2969`. `aapt` confirms 1.0.4 code 14. The APK's embedded `assets/index.android.bundle` contains the new **Photo needs attention**, **Replace photo**, and **Retry upload** strings.
 
-Native Android/iOS screenshots and the exact Theo queue state remain unverified until physical acceptance. An Android emulator image is not installed on the development workstation. The fixture projections must not be mistaken for native layout validation.
+Native Android/iOS screenshots of Theo's recovery state and the exact Theo queue state remain unverified. An Android emulator image is not installed on the development workstation. The fixture projections must not be mistaken for native layout validation. RL-SAT-058 and RL-SAT-059 remain open.
 
 ## Targeted physical check
 

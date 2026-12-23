@@ -32,12 +32,13 @@ function load(relative) {
     if (name.endsWith('/workspaceApi')) return { readWorkspace: (...args) => read(...args), callWorkspace: async (...args) => { calls.push(args); return { dataUri: 'data:image/jpeg;base64,AAAA' }; } };
     if (name.endsWith('/offline')) return {
       photoNeedsRecovery: row => row?.kind === 'photo' && !['synced', 'discarded'].includes(row.state) && (['failed', 'conflict'].includes(row.state) || ['photo-missing', 'photo-unreadable', 'photo-invalid-reference'].includes(row.errorCode) || /Saved photo could not be located|Saved photo cannot be read|File is not readable|readAsStringAsync|ENOENT/i.test(row.error || '')),
+      inspectQueuedPhoto: async row => row.missing ? { ...row, errorCode: 'photo-missing', error: 'Saved photo could not be located. Review or replace the photograph before completing this visit.' } : row,
       cachedRead: (_name, loader) => loader(), queuedWork: async () => rows,
       queuedPhotoUri: row => row.localUri, queuedPhotoError: row => /File is not readable|readAsStringAsync|ENOENT/.test(row.error || '') ? 'Saved photo could not be located. Review or replace the photograph before completing this visit.' : row.error || '',
       subscribeOffline: listener => { listeners.add(listener); return () => listeners.delete(listener); },
       savePhotoOffline: (...args) => { saves.push(args); return save(...args); },
       resolveOffline: async (id, action) => { retries.push({ id, action }); const row = rows.find(item => item.id === id); if (row) { row.state = 'pending'; row.error = ''; } },
-      checkFailedPhotoReplacement: async (jobId, id) => { const row = rows.find(item => item.id === id && item.jobId === jobId && (item.state === 'failed' || item.errorCode === 'photo-missing' || /File is not readable/.test(item.error || ''))); if (!row) throw new Error('Photo status changed.'); return row; },
+      checkFailedPhotoReplacement: async (jobId, id) => { const row = rows.find(item => item.id === id && item.jobId === jobId && (item.state === 'failed' || item.missing || item.errorCode === 'photo-missing' || /File is not readable/.test(item.error || ''))); if (!row) throw new Error('Photo status changed.'); return row; },
       retireFailedPhoto: async (jobId, id) => { retries.push({ id, action: 'retire', jobId }); const row = rows.find(item => item.id === id); if (row) row.state = 'discarded'; },
     };
     if (name.endsWith('/nativeInteraction')) return { beginNativeInteraction: () => { interactions++; let released = false; return () => { if (!released) { released = true; interactions--; } }; } };
@@ -199,6 +200,14 @@ test('historical pending missing photo and saved completion render full-width re
   assert.equal(rows[0].state, 'discarded');
   assert.equal(rows[1].patch.completionNotes, 'Saved offline');
   assert.equal(rows[2].jobId, 'job-one');
+});
+
+test('Photos screen detects an absent queued file before any upload error has been recorded', async () => {
+  rows = [{ id: 'pending-missing', jobId: 'job-one', kind: 'photo', state: 'pending', missing: true, localUri: 'file:///Documents/rl-photos/pending-missing.jpg' }];
+  await render();
+  assert.ok(tree.root.findByProps({ testID: 'photo-recovery-pending-missing' }));
+  assert.equal(button('Replace photo').props.disabled, false);
+  assert.match(text(), /Saved photo could not be located/);
 });
 
 test('recovery actions remain visible but disabled when off duty or a critical alert blocks evidence changes', async () => {

@@ -50,10 +50,20 @@ export const getQueuedOperation = async id => (await queuedWork()).find(row => r
 export const photoNeedsRecovery = row => row?.kind === 'photo' && !['synced', 'discarded'].includes(row.state)
   && (['failed', 'conflict'].includes(row.state) || ['photo-missing', 'photo-unreadable', 'photo-invalid-reference'].includes(row.errorCode)
     || /Saved photo could not be located|Saved photo cannot be read|File is not readable|readAsStringAsync|ENOENT/i.test(row.error || ''));
+// Inspect only this account's queued file. Older records can have a missing
+// file without a settled error/state, so a queue-status check alone is not
+// sufficient to render recovery actions.
+export async function inspectQueuedPhoto(row) {
+  if (row?.kind !== 'photo' || row.uploadedAt || ['synced', 'discarded', 'syncing'].includes(row.state)) return row;
+  const uri = queuedPhotoUri(row);
+  if (!uri) return { ...row, errorCode: 'photo-invalid-reference', error: 'Saved photo reference is invalid. Review or replace the photograph before completing this visit.' };
+  const info = await FileSystem.getInfoAsync(uri).catch(() => null);
+  return info?.exists && !info.isDirectory ? row : { ...row, errorCode: 'photo-missing', error: 'Saved photo could not be located. Review or replace the photograph before completing this visit.' };
+}
 export async function checkFailedPhotoReplacement(jobId, id) {
   const scope = offlineScope();
   if (draining.has(scope)) await draining.get(scope);
-  const row = (await queuedWork()).find(entry => entry.id === id);
+  const row = await inspectQueuedPhoto((await queuedWork()).find(entry => entry.id === id));
   if (!photoNeedsRecovery(row) || row.jobId !== jobId || row.state === 'syncing') throw new Error('This photo is no longer ready for recovery. Refresh job photos.');
   const claims = getClaims();
   if (!auth.currentUser?.emailVerified || row.attribution?.userId !== auth.currentUser.uid || row.attribution?.companyId !== (claims?.companyId || null))
@@ -72,7 +82,7 @@ export async function checkFailedPhotoReplacement(jobId, id) {
 export const retireFailedPhoto = (jobId, id) => saveWork(async () => {
   const scope = offlineScope(), work = queue(scope);
   if (draining.has(scope)) await draining.get(scope);
-  const prior = (await work.read()).find(row => row.id === id);
+  const prior = await inspectQueuedPhoto((await work.read()).find(row => row.id === id));
   if (!photoNeedsRecovery(prior) || prior.jobId !== jobId || prior.state === 'syncing') throw new Error('This photo is no longer ready for recovery. Refresh the job photos.');
   const claims = getClaims();
   if (!auth.currentUser?.emailVerified || prior.attribution?.userId !== auth.currentUser.uid || prior.attribution?.companyId !== (claims?.companyId || null))
@@ -87,7 +97,7 @@ export const retireFailedPhoto = (jobId, id) => saveWork(async () => {
   }
   await work.edit(rows => {
     const row = rows.find(entry => entry.id === id);
-    if (!photoNeedsRecovery(row) || row.jobId !== jobId || row.state === 'syncing') throw new Error('Photo status changed. Refresh and try again.');
+    if ((!photoNeedsRecovery(row) && !(photoNeedsRecovery(prior) && row.state === prior.state && row.localUri === prior.localUri)) || row.jobId !== jobId || row.state === 'syncing') throw new Error('Photo status changed. Refresh and try again.');
     row.state = 'discarded'; row.discardedAt = Date.now(); row.discardedReason = 'technician-confirmed-failed-photo';
   });
   void flushOffline().catch(() => {});

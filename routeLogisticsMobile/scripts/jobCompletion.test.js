@@ -492,6 +492,21 @@ test('missing photo remains reviewable, blocks its completion, and does not bloc
   assert.equal(f.calls.filter(call=>call.name==='rlApplyJobOperation'&&call.patch?.status==='completed').length,0);
 });
 
+test('an older pending photo with a missing local file is recoverable before an upload error is recorded', async () => {
+  const f = fixture(); f.online(false);
+  const id = await f.savePhotoOffline({ ...f.job }, 'file:///camera.jpg');
+  await f.completeJob({ ...f.job }, draft);
+  f.files.delete(`file:///documents/rl-photos/${id}.jpg`);
+  const before = await f.getQueuedOperation(id);
+  assert.equal(before.state, 'pending'); assert.equal(before.errorCode, undefined);
+  const inspected = await f.inspectQueuedPhoto(before);
+  assert.equal(inspected.errorCode, 'photo-missing');
+  assert.equal(f.photoNeedsRecovery(inspected), true);
+  const replacement = await f.checkFailedPhotoReplacement(f.job.id, id);
+  assert.equal(replacement.id, id);
+  assert.equal((await f.getQueuedOperation(id)).state, 'pending');
+});
+
 test('an existing but unreadable photo shows actionable guidance and retains the original queue entry', async () => {
   const f=fixture();f.online(false);const id=await f.savePhotoOffline({...f.job},'file:///camera.jpg');
   const completion=await f.completeJob({...f.job},draft);

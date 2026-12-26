@@ -7,3 +7,4 @@ Disallow: /signup
 Disallow: /accept-invite
 Sitemap: https://route-logistics.com/sitemap.xml
 Sitemap: https://route-logistics.com/compare/sitemap.xml
+Sitemap: https://route-logistics.com/articles/sitemap.xml

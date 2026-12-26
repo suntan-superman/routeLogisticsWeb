@@ -3,6 +3,8 @@ const assert=require('node:assert/strict');
 const req=require('node:module').createRequire(require('node:path').resolve(__dirname,'../functions/package.json'));
 const {initializeApp,deleteApp}=req('firebase-admin/app'),{getFirestore}=req('firebase-admin/firestore');
 const {locationHandlers}=require('../functions/locations'),{offlineHandler}=require('../functions/offline');
+const {projectJob}=require('../functions/workData');
+const {compatibleJobState}=require('../routeLogisticsMobile/services/offlineQueueCore');
 const {hash}=require('../functions/security');
 let app,db,sequence=0;
 before(()=>{if(!process.env.FIRESTORE_EMULATOR_HOST)throw Error('Local Firestore emulator required; production is forbidden.');app=initializeApp({projectId:'demo-routelogistics'},'offline-visit-tests');db=getFirestore(app);});
@@ -51,6 +53,60 @@ test('append-only visit evidence safely reconciles a compatible revision while r
  const f=await fixture(),data=f.payload();await f.job.update({updatedAt:'2026-11-16T17:00:00.000Z',workNotes:'New online work'});
  const result=await f.handlers.visit(f.request(data));assert.equal(result.status,'synced');assert.equal(result.reconciled,true);assert.equal(result.event.occurredAt,data.occurredAt);assert.equal((await f.job.get()).get('workNotes'),'New online work');
  const event=await db.doc(`rlJobVisits/${result.event.id}`).get();assert.equal(event.get('originalJobVersion'),f.version);assert.equal(event.get('reconciledJobVersion'),'2026-11-16T17:00:00.000Z');assert.equal(event.get('revisionReconciled'),true);
+});
+async function a1VisitFixture(){
+ const f=await fixture(),revision='2026-12-23T20:28:45.9436705Z';
+ await f.job.set({companyId:f.companyId,customerId:`${f.companyId}-customer`,assignedTo:f.memberId,assignedToUid:f.uid,
+  status:'scheduled',date:'2026-12-28',time:'09:00',estimatedDuration:1,appointmentKind:'service',
+  serviceType:'General pest treatment',serviceCategory:'General pest treatment',servicePropertyId:`${f.companyId}-property`,
+  address:'3401 Mall View Road, Bakersfield, CA 93306-3060, USA',
+  serviceProperty:{address:'3401 Mall View Road, Bakersfield, CA 93306-3060, USA',postalCode:'93306'},updatedAt:revision});
+ const stored=(await f.job.get()).data(),projected=projectJob(f.jobId,stored,'technician');
+ assert.equal(stored.city,undefined);assert.equal(stored.zipCode,undefined);
+ assert.equal(projected.city,'');assert.equal(projected.zipCode,'93306');
+ const expectedJobState=compatibleJobState(projected),occurredAt='2026-12-26T16:30:27.000Z';
+ const data=f.payload('arrived',{expectedVersion:revision,expectedJobState,occurredAt});
+ const handlers=locationHandlers(db,{now:()=>Date.parse('2026-12-26T16:45:00.000Z')});
+ return {...f,revision,stored,projected,expectedJobState,occurredAt,data,handlers};
+}
+test('A1 seven-digit fixture revision and property-enriched mobile snapshot accept the original arrival exactly once',async()=>{
+ const f=await a1VisitFixture();
+ const first=await f.handlers.visit(f.request(f.data));
+ assert.equal(first.status,'synced');assert.equal(first.reconciled,false);assert.equal(first.event.occurredAt,f.occurredAt);
+ assert.equal((await f.job.get()).get('visitEvidence.arrivedAt'),f.occurredAt);
+ const receipt=await db.doc(`rlJobVisits/${first.event.id}`).get();
+ assert.equal(receipt.get('originalJobVersion'),f.revision);
+ const duplicate=await f.handlers.visit(f.request(f.data));
+ assert.equal(duplicate.duplicate,true);assert.equal(duplicate.event.id,first.event.id);
+ assert.equal((await db.collection('rlJobVisits').where('jobId','==',f.jobId).get()).size,1);
+ await assert.rejects(f.handlers.visit(f.request({...f.data,note:'Different saved arrival'})),{code:'already-exists'});
+});
+test('equivalent three- and seven-digit revisions compare as the same instant in either direction',async()=>{
+ const f=await a1VisitFixture();
+ await f.job.update({updatedAt:'2026-12-23T20:28:45.943Z'});
+ const result=await f.handlers.visit(f.request(f.data));
+ assert.equal(result.status,'synced');assert.equal(result.reconciled,false);
+ const other=await a1VisitFixture();
+ const reverse={...other.data,expectedVersion:'2026-12-23T20:28:45.943Z'};
+ const accepted=await other.handlers.visit(other.request(reverse));
+ assert.equal(accepted.status,'synced');assert.equal(accepted.reconciled,false);
+});
+test('property-enriched snapshots reconcile unrelated job revisions but reject material schedule, property, customer and service changes',async()=>{
+ const compatible=await a1VisitFixture();
+ await compatible.job.update({updatedAt:'2026-12-23T20:29:45.943Z',workNotes:'Unrelated saved work'});
+ const accepted=await compatible.handlers.visit(compatible.request(compatible.data));
+ assert.equal(accepted.status,'synced');assert.equal(accepted.reconciled,true);
+ for(const [field,value] of [
+  ['date','2026-12-29'],['time','10:00'],['estimatedDuration',2],
+  ['servicePropertyId','different-property'],['serviceProperty',{address:'Different property',postalCode:'93306'}],
+  ['customerId','different-customer'],['serviceType','Termite inspection'],['serviceCategory','Termite inspection']
+ ]){
+  const f=await a1VisitFixture();await f.job.update({[field]:value,updatedAt:'2026-12-23T20:29:45.943Z'});
+  const rejected=await f.handlers.visit(f.request(f.data));
+  assert.equal(rejected.status,'conflict',`${field} must remain protected`);
+  assert.match(rejected.message,/schedule, service property, customer or service details/);
+  assert.equal((await db.collection('rlJobVisits').where('jobId','==',f.jobId).get()).size,0);
+ }
 });
 test('a changed service date or property remains a genuine conflict even when the technician is still assigned',async()=>{
  const f=await fixture(),data=f.payload();await f.job.update({updatedAt:'2026-11-16T17:00:00.000Z',date:'2026-11-17',address:'A different service property'});

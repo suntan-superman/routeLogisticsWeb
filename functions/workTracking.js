@@ -24,7 +24,10 @@ const { requireTechnicianOnDuty } = require('./shared/workDuty');
 const ms = value => value?.toMillis ? value.toMillis() : value instanceof Date ? value.getTime() : typeof value === 'string' ? Date.parse(value) : NaN;
 const iso = value => Number.isFinite(ms(value)) ? new Date(ms(value)).toISOString() : null;
 const compatibleJobState = job => {
-  const data = typeof job?.data === 'function' ? job.data() : job || {}, address = data.address && typeof data.address === 'object' ? data.address : {};
+  const stored = typeof job?.data === 'function' ? job.data() : job || {};
+  // Work-data projects the selected service property onto these fields before
+  // mobile saves its visit snapshot. Compare the same representation here.
+  const data = { ...stored, ...(servicePropertySite(stored) || {}) }, address = data.address && typeof data.address === 'object' ? data.address : {};
   const value = key => data[key] ?? address[key] ?? null;
   return {
     customerId: data.customerId ?? null,
@@ -687,7 +690,7 @@ function workTrackingHandlers(db, legacy, {
         }
         const currentVersion=iso(job.get('updatedAt')) || job.get('updatedAt') || null;
         const assignmentChanged = durable && (job.get('assignedTo') || null) !== payload.expectedAssignee,
-          revisionChanged = durable && currentVersion !== expectedVersion,
+          revisionChanged = durable && currentVersion !== iso(expectedVersion),
           businessStateChanged = revisionChanged && (!expectedJobState || JSON.stringify(compatibleJobState(job)) !== JSON.stringify(expectedJobState));
         if (assignmentChanged || revisionChanged && (!allowCompatibleRevision || businessStateChanged)) return {status:'conflict',version:currentVersion,server:{status:job.get('status'),updatedAt:currentVersion},message:assignmentChanged?'The job assignment changed while this evidence was saved. Management review is required; the original event remains on the device.':businessStateChanged?'The job schedule, service property, customer or service details changed while this evidence was saved. Management review is required; the original event remains on the device.':'The job revision changed while this evidence was saved. The original event remains on the device.'};
         const occurred = durable ? typeof payload.occurredAt === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(payload.occurredAt) ? Date.parse(payload.occurredAt) : NaN : time;
